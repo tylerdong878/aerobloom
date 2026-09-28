@@ -1,0 +1,9 @@
+# Ask the drone to fly an inspection pass. Called by the bridge on behalf of
+# the dashboard.
+
+# Who asked for it, for logging ("dashboard", "schedule", "moisture_threshold").
+string requested_by
+---
+# False when the drone cannot fly right now (low battery, already in flight).
+bool accepted
+string message
