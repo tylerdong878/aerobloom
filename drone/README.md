@@ -36,7 +36,20 @@ python scripts/camera_feed.py
 | `scripts/camera_feed.py` | Live camera, no takeoff. `q` to quit |
 | `scripts/hover.py` | Takeoff, hover 5s, land |
 | `scripts/hover_camera.py` | Takeoff and hover with camera until `q`, then land |
-| `scripts/fly.py` | Keyboard control: `T` takeoff, `L` land, `WASD` move, arrows up/down/rotate, `Esc` land + quit, `Backspace` emergency motor stop |
+| `scripts/fly_cv.py` | Keyboard control, OpenCV window + pynput (same keys as `fly.py`). Box or Windows only: pip's OpenCV hangs on Fedora |
+| `scripts/fly.py` | Keyboard control, pygame window: `T` takeoff, `L` land, `WASD` move, arrows up/down/rotate, `Esc` land + quit, `Backspace` emergency motor stop |
+
+## Without the box (Windows / Mac)
+
+The scripts don't need ROS, so they run anywhere with [uv](https://docs.astral.sh/uv/):
+
+```bash
+cd drone
+uv sync
+uv run scripts/fly.py
+```
+
+ROS itself needs Ubuntu 24.04: use this distrobox on Linux, or WSL2 (Ubuntu 24.04) on Windows.
 
 ## Notes
 
