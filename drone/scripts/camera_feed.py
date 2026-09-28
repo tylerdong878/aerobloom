@@ -1,5 +1,7 @@
 from djitellopy import Tello
-import cv2
+import pygame
+
+# pygame instead of cv2.imshow: cv2's window hangs on Fedora once PyAV is decoding
 
 tello = Tello()
 tello.connect()
@@ -7,12 +9,23 @@ tello.connect()
 tello.streamon()
 reader = tello.get_frame_read()
 
-while True:
+pygame.init()
+screen = pygame.display.set_mode((960, 720))
+pygame.display.set_caption("Tello - q to quit")
+clock = pygame.time.Clock()
+
+running = True
+while running:
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_q):
+            running = False
+
     frame = reader.frame
-    frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
-    cv2.imshow("Tello", frame)
-    if cv2.waitKey(1) & 0xFF == ord("q"):
-        break
+    h, w = frame.shape[:2]
+    surface = pygame.image.frombuffer(frame.tobytes(), (w, h), "RGB")
+    screen.blit(pygame.transform.scale(surface, screen.get_size()), (0, 0))
+    pygame.display.flip()
+    clock.tick(30)
 
 tello.streamoff()
-cv2.destroyAllWindows()
+pygame.quit()
