@@ -9,7 +9,11 @@ Left / Right  rotate left / right
 Esc        land and quit
 Backspace  EMERGENCY: cut motors (drone drops)
 """
-from djitellopy import Tello
+import os
+if os.environ.get("TELLO_SIM"):
+    from sim import SimTello as Tello  # fake drone, see sim/ at repo root
+else:
+    from djitellopy import Tello
 import logging
 import pygame
 

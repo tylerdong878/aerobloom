@@ -1,4 +1,8 @@
-from djitellopy import Tello
+import os
+if os.environ.get("TELLO_SIM"):
+    from sim import SimTello as Tello  # fake drone, see sim/ at repo root
+else:
+    from djitellopy import Tello
 import pygame
 
 # pygame instead of cv2.imshow: cv2's window hangs on Fedora once PyAV is decoding
