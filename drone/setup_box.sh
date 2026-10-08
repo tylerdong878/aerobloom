@@ -14,10 +14,12 @@ python3 -m venv --system-site-packages .venv-ros
 # --no-deps so djitellopy doesn't pull in pip opencv-python/numpy
 .venv-ros/bin/pip install -q --no-deps "djitellopy>=2.5.0"
 .venv-ros/bin/pip install -q av pillow "pygame-ce>=2.5.8" pynput uv
+# simulator from ../sim (editable, for `import sim`); --no-deps for the same reason as above
+.venv-ros/bin/pip install -q --no-deps -e ../sim
 
 touch .venv-ros/COLCON_IGNORE
 
 set +u  # ROS setup.bash uses unset vars
 source /opt/ros/jazzy/setup.bash
-.venv-ros/bin/python -c "import cv2, numpy, djitellopy, pygame, rclpy, cv_bridge" \
+.venv-ros/bin/python -c "import cv2, numpy, djitellopy, pygame, pynput, sim, rclpy, cv_bridge" \
   && echo "Done. Activate with: source .venv-ros/bin/activate"
