@@ -20,9 +20,14 @@ CMake even in an otherwise all-Python workspace.
 source /opt/ros/jazzy/setup.bash
 cd drone/ros2_ws
 rosdep install --from-paths src --ignore-src -r -y   # first time only
+sudo apt install python3-av                          # first time only
+pip install --user --break-system-packages --no-deps djitellopy==2.5.0   # first time only
 colcon build --symlink-install
 source install/setup.bash
 ```
+
+`djitellopy` has no rosdep key, so it's installed with pip. `--no-deps` stops it from
+pulling the `opencv-python` wheel, which would shadow the apt OpenCV that ROS uses.
 
 `--symlink-install` means edits to Python nodes take effect without rebuilding.
 You still need to rebuild after touching `package.xml`, `setup.py`, or anything in
@@ -38,12 +43,19 @@ ros2 run aerobloom_drone camera_feed_publisher
 ros2 launch aerobloom_bringup camera_feed.launch.py
 ```
 
+Requires being on the Tello's WiFi. If NetworkManager hops back to another network the
+node stays up but frames stop.
+
 Check it from another sourced shell:
 
 ```bash
 ros2 topic list
-ros2 topic echo /camera_feed_publisher
+ros2 topic echo --qos-reliability best_effort --field header /camera/image_raw/compressed
 ```
+
+View the feed in RViz with `rviz2 -d drone_camera_feed.rviz`. If you set it up by hand, use
+an Image display (not Camera, which needs TF and `camera_info`) with Reliability Policy set
+to Best Effort, or no frames will arrive.
 
 ## Python version
 
