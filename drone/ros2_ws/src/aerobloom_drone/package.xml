@@ -15,6 +15,11 @@
   <depend>sensor_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>aerobloom_interfaces</depend>
+  <depend>python3-numpy</depend>
+  <depend>python3-opencv</depend>
+
+  <!-- djitellopy has no rosdep key; install it with pip into the same
+       interpreter ROS uses. See ../../README.md. -->
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
