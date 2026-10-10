@@ -5,6 +5,7 @@ description = "Fake Tello with a simple 3D world, for testing drone code without
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "moderngl>=5.10",
     "numpy",
     "opencv-python",
 ]
