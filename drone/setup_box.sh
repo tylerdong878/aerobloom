@@ -1,0 +1,25 @@
+#!/bin/bash
+# Sets up the drone Python env inside the ros2-jazzy distrobox (Ubuntu 24.04 + ROS 2 Jazzy).
+# Run from inside the box:  bash setup_box.sh
+#
+# OpenCV and numpy come from apt so they match what ROS is built against.
+# pip's opencv-python/numpy 2 break cv_bridge, and cv2.imshow from pip hangs alongside PyAV.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+sudo apt-get install -y python3-venv python3-opencv python3-numpy libegl1  # libegl1: GPU rendering in the sim
+
+python3 -m venv --system-site-packages .venv-ros
+.venv-ros/bin/pip install -q --upgrade pip
+# --no-deps so djitellopy doesn't pull in pip opencv-python/numpy
+.venv-ros/bin/pip install -q --no-deps "djitellopy>=2.5.0"
+.venv-ros/bin/pip install -q av pillow "pygame-ce>=2.5.8" pynput moderngl uv
+# simulator from ../sim (editable, for `import sim`); --no-deps for the same reason as above
+.venv-ros/bin/pip install -q --no-deps -e ../sim
+
+touch .venv-ros/COLCON_IGNORE
+
+set +u  # ROS setup.bash uses unset vars
+source /opt/ros/jazzy/setup.bash
+.venv-ros/bin/python -c "import cv2, numpy, djitellopy, pygame, pynput, sim, rclpy, cv_bridge" \
+  && echo "Done. Activate with: source .venv-ros/bin/activate"
