@@ -1,7 +1,12 @@
 """Bring up the Tello camera feed publisher.
 
     ros2 launch aerobloom_bringup camera_feed.launch.py
+    ros2 launch aerobloom_bringup camera_feed.launch.py camera:=downward
     ros2 launch aerobloom_bringup camera_feed.launch.py publish_raw:=true
+
+Switch cameras while it runs:
+
+    ros2 param set /camera_feed_publisher camera downward
 
 Requires being on the Tello's WiFi.
 """
@@ -13,6 +18,14 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
+    camera = DeclareLaunchArgument(
+        'camera',
+        default_value='forward',
+        description="Which camera to stream: 'forward' (960x720 colour) or "
+                    "'downward' (320x240 greyscale IR).",
+        choices=['forward', 'downward'],
+    )
+
     publish_raw = DeclareLaunchArgument(
         'publish_raw',
         default_value='false',
@@ -41,11 +54,12 @@ def generate_launch_description():
             'publish_raw': LaunchConfiguration('publish_raw'),
             'jpeg_quality': LaunchConfiguration('jpeg_quality'),
             'fps': LaunchConfiguration('fps'),
-            'frame_id': 'tello_camera',
+            'camera': LaunchConfiguration('camera'),
         }],
     )
 
     return LaunchDescription([
+        camera,
         publish_raw,
         jpeg_quality,
         fps,
