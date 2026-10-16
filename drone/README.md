@@ -34,9 +34,10 @@ python scripts/camera_feed.py
 | Script | What it does |
 |---|---|
 | `scripts/camera_feed.py` | Live camera, no takeoff. `q` to quit |
+| `scripts/sensor_feed.py` | Live sensor readout in the terminal, no takeoff. `--csv` also logs to `media/`. Ctrl+C to quit |
 | `scripts/hover.py` | Takeoff, hover 5s, land |
 | `scripts/hover_camera.py` | Takeoff and hover with camera until `q`, then land |
-| `scripts/fly_fullcontrol_drone.py` | Keyboard control with photo and video (saved to `media/`), `B` swaps front and bottom camera. `H` shows the controls. Box or Windows only: pip's OpenCV hangs on Fedora |
+| `scripts/fly_fullcontrol_drone.py` | Keyboard control with photo and video (saved to `media/`), `B` swaps front and bottom camera, `I` shows sensors, `G` logs them to CSV. `H` shows the controls. Box or Windows only: pip's OpenCV hangs on Fedora |
 | `scripts/fly.py` | Keyboard control, pygame window: `T` takeoff, `L` land, `WASD` move, arrows up/down/rotate, `Esc` land + quit, `Backspace` emergency motor stop |
 
 ## Simulator

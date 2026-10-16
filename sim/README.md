@@ -5,7 +5,8 @@ the drone scripts use from `djitellopy.Tello`, and its camera shows a 3D garden.
 
 It's not a physics simulation: the drone has inertia and bumps into solid objects, but
 that's it. Like the real Tello, it lands itself on low battery or after 15 s with no
-commands.
+commands. It also reports the same sensor state (height, ToF, barometer, attitude,
+speed, acceleration, temperature) through `get_current_state()` and the `get_*` methods.
 
 ## Setup
 
@@ -26,8 +27,9 @@ $env:TELLO_SIM=1; uv run scripts/fly_fullcontrol_drone.py  # Windows PowerShell
 ```
 
 Uses the GPU if it can and falls back to a basic renderer otherwise
-(`TELLO_SIM_RENDER=basic` forces it). Renders at 1440x1080; `TELLO_SIM_RES=1920x1440` is
-sharper but drops to about 17 fps while recording.
+(`TELLO_SIM_RENDER=basic` forces it). Renders at 1440x1080 in a separate process, about
+45 fps (55 fps window) on an Intel Arc iGPU, 40 while recording. `TELLO_SIM_RES=1920x1440`
+is sharper but drops to about 25 fps.
 
 ## Controls
 
@@ -42,6 +44,7 @@ Click the window first. `H`, `Tab` or the tab on the left edge shows the control
 | `1` `2` `3` | Speed |
 | `P` / `V` | Photo / start-stop video (saved to `drone/media/`) |
 | `B` | Front / bottom camera (grey 320x240, like the real one) |
+| `I` / `G` | Show sensors / log them to CSV |
 | `C` | First person / chase cam (sim only) |
 | `-` / `=` | Field of view (sim only) |
 | `R` | Reset to the pad (sim only) |
@@ -55,5 +58,6 @@ src/sim/tello.py       SimTello and physics
 src/sim/world.py       the garden
 src/sim/render_gl.py   GPU renderer
 src/sim/render_cv.py   fallback renderer
+src/sim/render_worker.py  render process (frames via shared memory)
 src/sim/hud.py         on-screen text and minimap
 ```

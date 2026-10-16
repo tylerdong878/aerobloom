@@ -9,15 +9,20 @@ OpenGL isn't available.
     TELLO_SIM_RENDER=basic                                  # force the OpenCV renderer
     TELLO_SIM_RES=1920x1440                                 # GPU render size (default 1440x1080)
 """
+import atexit
 import logging
 import math
 import os
+import random
+import subprocess
+import sys
 import threading
 import time
+from multiprocessing import shared_memory
 
-import cv2
+import numpy as np
 
-from . import hud, world
+from . import render_worker, world
 
 W, H = (int(v) for v in os.environ.get("TELLO_SIM_RES", "1440x1080").lower().split("x"))
 MAX_SPEED = 1.0       # m/s at rc 100
@@ -27,8 +32,11 @@ MAX_ALT = 10.0
 AUTO_LAND_S = 15      # real Tello lands after 15s without a command
 LOW_BATTERY = 5
 FOV_RANGE = (30, 120)
-DOWN_RES = (320, 240)  # real downward camera: grey, IR-sensitive
 RADIUS = 0.24         # drone collision radius, m
+PHYSICS_HZ = 200
+RENDER_FPS = 60
+BARO_BASE = 50.0      # m above sea level at the pad
+G = 9.81
 
 COLLIDERS = world.colliders()
 
@@ -59,6 +67,7 @@ class SimTello:
         self.fpv = os.environ.get("TELLO_SIM") == "fpv"
         self.rc = (0, 0, 0, 0)
         self.camera = self.CAMERA_FORWARD
+        self.temp = 55.0
         self._reset_state()
         threading.Thread(target=self._physics, daemon=True).start()
 
@@ -70,16 +79,23 @@ class SimTello:
         self.flying = False
         self.battery = 100.0
         self.trail = []
+        self.accel = (0.0, 0.0, 0.0)  # body frame: forward, right, up, m/s^2
+        self.takeoff_z = 0.0
+        self.flight_time = 0.0
         self.bump_until = 0.0
         self.last_cmd = time.time()
 
     def _physics(self):
-        dt = 0.02
+        last = time.perf_counter()
         while True:
-            time.sleep(dt)
+            time.sleep(1 / PHYSICS_HZ)
+            now_pc = time.perf_counter()
+            dt, last = min(0.05, now_pc - last), now_pc
             with self.lock:
+                self.temp += ((85.0 if self.flying else 60.0) - self.temp) * _ease(dt, 120)
                 if not self.flying:
                     self.vx = self.vy = self.vz = self.vyaw = self.pitch = self.roll = 0.0
+                    self.accel = (0.0, 0.0, 0.0)
                     continue
                 now = time.time()
                 if now - self.last_cmd > AUTO_LAND_S:
@@ -96,6 +112,7 @@ class SimTello:
                 tx = (fb * math.sin(h) + lr * math.cos(h)) * MAX_SPEED
                 ty = (fb * math.cos(h) - lr * math.sin(h)) * MAX_SPEED
                 k, kz, kyaw = _ease(dt, 0.35), _ease(dt, 0.25), _ease(dt, 0.15)
+                pvx, pvy, pvz = self.vx, self.vy, self.vz
                 self.vx += (tx - self.vx) * k
                 self.vy += (ty - self.vy) * k
                 self.vz += (ud * MAX_SPEED - self.vz) * kz
@@ -123,6 +140,10 @@ class SimTello:
                 if bumped:
                     self.bump_until = now + 0.6
                 self.heading = (self.heading + self.vyaw * dt) % 360
+                ax, ay = (self.vx - pvx) / dt, (self.vy - pvy) / dt
+                self.accel = (ax * math.sin(h) + ay * math.cos(h), ax * math.cos(h) - ay * math.sin(h),
+                              (self.vz - pvz) / dt)
+                self.flight_time += dt
 
                 vf = self.vx * math.sin(h) + self.vy * math.cos(h)
                 vr = self.vx * math.cos(h) - self.vy * math.sin(h)
@@ -161,6 +182,48 @@ class SimTello:
     def streamoff(self):
         pass
 
+    def get_current_state(self):
+        """Same fields as the Tello's state packets (SDK 2.0 names and units)."""
+        with self.lock:
+            ground = _ground(self.x, self.y)
+            fwd, right, up = self.accel
+            return {
+                "pitch": round(self.pitch), "roll": round(self.roll),
+                "yaw": round((self.heading + 180) % 360 - 180),
+                # Tello reports these in dm/s, relative to the heading at power-on
+                "vgx": round(self.vy * 10), "vgy": round(self.vx * 10), "vgz": round(self.vz * 10),
+                "templ": int(self.temp), "temph": int(self.temp) + 2,
+                "tof": round((self.z - ground) * 100) + 10,
+                "h": round((self.z - self.takeoff_z) * 100) if self.flying else 0,
+                "bat": int(self.battery),
+                "baro": round(BARO_BASE + self.z + random.gauss(0, 0.05), 2),
+                "time": int(self.flight_time),
+                # milli-g, body frame; resting reads agz around -1000 like the real sensor
+                "agx": round(fwd / G * 1000 + random.gauss(0, 4), 2),
+                "agy": round(right / G * 1000 + random.gauss(0, 4), 2),
+                "agz": round(-1000 - up / G * 1000 + random.gauss(0, 4), 2),
+            }
+
+    def get_state_field(self, key):
+        return self.get_current_state()[key]
+
+    def get_pitch(self): return self.get_state_field("pitch")
+    def get_roll(self): return self.get_state_field("roll")
+    def get_yaw(self): return self.get_state_field("yaw")
+    def get_speed_x(self): return self.get_state_field("vgx")
+    def get_speed_y(self): return self.get_state_field("vgy")
+    def get_speed_z(self): return self.get_state_field("vgz")
+    def get_acceleration_x(self): return self.get_state_field("agx")
+    def get_acceleration_y(self): return self.get_state_field("agy")
+    def get_acceleration_z(self): return self.get_state_field("agz")
+    def get_lowest_temperature(self): return self.get_state_field("templ")
+    def get_highest_temperature(self): return self.get_state_field("temph")
+    def get_temperature(self): return (self.get_lowest_temperature() + self.get_highest_temperature()) / 2
+    def get_height(self): return self.get_state_field("h")
+    def get_distance_tof(self): return self.get_state_field("tof")
+    def get_barometer(self): return self.get_state_field("baro") * 100
+    def get_flight_time(self): return self.get_state_field("time")
+
     def get_frame_read(self):
         return _FrameRead(self)
 
@@ -170,7 +233,8 @@ class SimTello:
 
     def takeoff(self):
         with self.lock:
-            self.flying, self.z = True, _ground(self.x, self.y) + 0.2
+            self.takeoff_z = _ground(self.x, self.y)
+            self.flying, self.z = True, self.takeoff_z + 0.2
         self._animate((0, 0, 60, 0), 1.4)
 
     def land(self):
@@ -222,34 +286,71 @@ class SimTello:
             self.rc = (0, 0, 0, 0)
 
 
-def _make_renderer():
-    if os.environ.get("TELLO_SIM_RENDER", "gpu") != "basic":
-        try:
-            from .render_gl import GLRenderer
-            r = GLRenderer(W, H)
-            print(f"sim: GPU renderer ({r.gpu})")
-            return r
-        except Exception as e:
-            print(f"sim: GPU renderer unavailable ({e}), using basic renderer")
-    from .render_cv import CVRenderer
-    return CVRenderer(960, 720)
-
-
 class _FrameRead:
+    """Like djitellopy's BackgroundFrameRead: .frame is always the latest frame."""
+
     def __init__(self, sim):
         self.sim = sim
-        self.renderer = None  # GL context has to be created in the thread that reads frames
+        self._frame = None
+        self._ready = threading.Event()
+        self._closing = False
+        threading.Thread(target=self._run, daemon=True).start()
+        self._ready.wait()
 
     @property
     def frame(self):
-        if self.renderer is None:
-            self.renderer = _make_renderer()
-        s = self.sim._snapshot()
-        img = self.renderer.render(s, s["fpv"])
-        if s["down"]:
-            h, w = img.shape[:2]
-            grey = cv2.cvtColor(cv2.resize(img, DOWN_RES, interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY)
-            img = cv2.resize(cv2.cvtColor(grey, cv2.COLOR_GRAY2RGB), (w, h), interpolation=cv2.INTER_LINEAR)
-        view = "downward camera" if s["down"] else "first person" if s["fpv"] else "chase cam"
-        hud.draw(img, s, f"SIMULATOR ({view}, {self.renderer.name})")
-        return img
+        return self._frame
+
+    def _run(self):
+        try:
+            self._run_worker()
+        except Exception as e:
+            if self._closing:
+                return
+            print(f"sim: render process failed ({e}), rendering in this process (slower)")
+            self._run_inline()
+
+    def _run_worker(self):
+        proc = subprocess.Popen([sys.executable, "-c", "from sim.render_worker import main; main()", str(W), str(H)],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        atexit.register(self._stop, proc)
+        hello = render_worker.recv(proc.stdout)
+        if hello is None:
+            raise RuntimeError("render process exited")
+        name, shape = hello
+        shm = shared_memory.SharedMemory(name=name)
+        if os.name == "posix":
+            # the worker owns the segment; without this the parent's tracker warns about a leak at exit
+            from multiprocessing import resource_tracker
+            resource_tracker.unregister(shm._name, "shared_memory")
+        slots = np.ndarray((2, *shape), np.uint8, shm.buf)
+        sent = time.perf_counter()
+        render_worker.send(proc.stdin, self.sim._snapshot())
+        while True:
+            slot = render_worker.recv(proc.stdout)
+            if slot is None:
+                print("sim: render process exited")
+                return
+            time.sleep(max(0.0, sent + 1 / RENDER_FPS - time.perf_counter()))
+            # start the next frame before copying this one; the worker draws into the other slot
+            sent = time.perf_counter()
+            render_worker.send(proc.stdin, self.sim._snapshot())
+            self._frame = slots[slot].copy()
+            self._ready.set()
+
+    def _stop(self, proc):
+        # closing stdin lets the worker free its shared memory before exiting
+        self._closing = True
+        try:
+            proc.stdin.close()
+            proc.wait(timeout=2)
+        except Exception:
+            proc.kill()
+
+    def _run_inline(self):
+        renderer = render_worker.make_renderer(W, H)  # the GL context belongs to this thread
+        while True:
+            start = time.perf_counter()
+            self._frame = render_worker.render(renderer, self.sim._snapshot())
+            self._ready.set()
+            time.sleep(max(0.0, start + 1 / RENDER_FPS - time.perf_counter()))
