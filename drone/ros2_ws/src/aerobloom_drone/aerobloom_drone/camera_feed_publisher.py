@@ -2,9 +2,18 @@ import cv2
 import numpy as np
 import rclpy
 from djitellopy import Tello
+from rcl_interfaces.msg import SetParametersResult
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CompressedImage, Image
+
+# The Tello streams from one camera at a time. 'downvision 0/1' switches.
+#   forward  -- 960x720 colour
+#   downward -- 320x240 greyscale, IR sensitive
+CAMERAS = {
+    "forward": Tello.CAMERA_FORWARD,
+    "downward": Tello.CAMERA_DOWNWARD,
+}
 
 
 class CameraFeedPublisher(Node):
@@ -15,6 +24,9 @@ class CameraFeedPublisher(Node):
     ``np.array(frame.to_image())``, and PIL images are RGB. That maps directly
     onto sensor_msgs/Image with encoding 'rgb8', and onto
     sensor_msgs/CompressedImage once JPEG encoded.
+
+    The downward camera is greyscale, but PyAV still decodes to RGB, so the
+    shape and encoding are the same either way -- only the content is grey.
     """
 
     def __init__(self):
@@ -22,12 +34,24 @@ class CameraFeedPublisher(Node):
         super().__init__("camera_feed_publisher")
 
         # Parameters, so the launch file can retune without editing code
-        self.declare_parameter("frame_id", "tello_camera")
+        self.declare_parameter("camera", "forward")
+        self.declare_parameter("forward_frame_id", "tello_camera_forward")
+        self.declare_parameter("downward_frame_id", "tello_camera_downward")
         self.declare_parameter("fps", 30.0)
         self.declare_parameter("jpeg_quality", 80)
         self.declare_parameter("publish_raw", False)
 
-        self.frame_id_ = self.get_parameter("frame_id").value
+        camera = self.get_parameter("camera").value
+        if camera not in CAMERAS:
+            raise ValueError(
+                f"camera must be one of {sorted(CAMERAS)}, got {camera!r}")
+
+        # The two cameras sit in different places and have different
+        # intrinsics, so they get different frames. tf2 and any calibration
+        # will need to tell them apart.
+        self.forward_frame_id_ = self.get_parameter("forward_frame_id").value
+        self.downward_frame_id_ = self.get_parameter("downward_frame_id").value
+
         fps = self.get_parameter("fps").value
         self.jpeg_quality_ = self.get_parameter("jpeg_quality").value
         publish_raw = self.get_parameter("publish_raw").value
@@ -37,11 +61,15 @@ class CameraFeedPublisher(Node):
         # Sensor-data QoS is best-effort with a shallow queue. The default
         # reliable profile would retransmit dropped frames and grow the queue
         # without bound -- a video frame that arrives late is worthless.
+        #
+        # Both cameras share one topic, because only one of them streams at a
+        # time. Subscribers tell them apart by header.frame_id.
         self.compressed_pub_ = self.create_publisher(
             CompressedImage, "camera/image_raw/compressed", qos_profile_sensor_data)
 
-        # Raw frames are 960*720*3 = ~2 MB each, about 62 MB/s at 30fps
-        # The dashboard should take the compressed topic.
+        # Raw frames are 960*720*3 = ~2 MB each, about 62 MB/s at 30fps, so
+        # this stays off unless something downstream genuinely needs pixels
+        # (VSLAM will). The dashboard should take the compressed topic.
         self.raw_pub_ = None
         if publish_raw:
             self.raw_pub_ = self.create_publisher(
@@ -55,6 +83,15 @@ class CameraFeedPublisher(Node):
         self.tello_.streamon()
         self.reader_ = self.tello_.get_frame_read()
 
+        self.camera_ = None
+        self.frame_id_ = self.forward_frame_id_
+        self.last_shape_ = None
+        self.select_camera(camera)
+
+        # Registered after the first switch so startup is not applied twice.
+        # This is what makes `ros2 param set ... camera downward` work.
+        self.add_on_set_parameters_callback(self.on_set_parameters)
+
         # get_frame_read() returns a black 300x400 placeholder until the
         # decoder produces a real frame. Holding onto it lets the identity
         # check in the callback skip it: update_frame assigns a brand new
@@ -67,19 +104,67 @@ class CameraFeedPublisher(Node):
         self.get_logger().info(f"Publishing Tello video at up to {fps:.0f} fps")
 
 
+    def select_camera(self, camera: str):
+        """Point the video stream at one of the two cameras.
+
+        Sends 'downvision' and waits for the drone to acknowledge, so this
+        blocks for a moment. The H.264 stream changes resolution, and the
+        decoder usually drops a frame or two across the switch.
+        """
+        self.tello_.set_video_direction(CAMERAS[camera])
+        self.camera_ = camera
+        self.frame_id_ = (self.forward_frame_id_ if camera == "forward"
+                          else self.downward_frame_id_)
+        self.last_shape_ = None    # re-log the resolution after the switch
+        self.get_logger().info(
+            f"Streaming from the {camera} camera (frame_id {self.frame_id_})")
+
+
+    def on_set_parameters(self, params):
+        """Handle `ros2 param set /camera_feed_publisher camera downward`."""
+        for param in params:
+            if param.name != "camera":
+                continue
+            if param.value not in CAMERAS:
+                return SetParametersResult(
+                    successful=False,
+                    reason=f"camera must be one of {sorted(CAMERAS)}")
+            if param.value == self.camera_:
+                continue
+            try:
+                self.select_camera(param.value)
+            except Exception as exc:
+                # Rejecting here leaves the parameter at its old value, which
+                # is honest: the drone did not switch.
+                return SetParametersResult(
+                    successful=False, reason=f"switch failed: {exc}")
+        return SetParametersResult(successful=True)
+
+
     def timer_callback(self):
         frame = self.reader_.frame
 
-        # Skipps previous frames
+        # None is only reachable via get_frame_read(with_queue=True), where
+        # the getter pops an empty deque. Skipping a repeat of the previous
+        # frame avoids republishing when the timer outruns the decoder.
         if frame is None or frame is self.last_frame_:
             return
         self.last_frame_ = frame
+
+        # Confirms a camera switch actually took effect downstream
+        if frame.shape != self.last_shape_:
+            self.last_shape_ = frame.shape
+            self.get_logger().info(
+                f"{self.camera_} camera frame size "
+                f"{frame.shape[1]}x{frame.shape[0]}")
 
         # One timestamp for both topics so they stay correlated
         stamp = self.get_clock().now().to_msg()
 
         # cv2.imencode assumes its input is BGR, so RGB has to be flipped or
-        # the JPEG comes out with red and blue swapped.
+        # the JPEG comes out with red and blue swapped. This is why the sample
+        # script's cvtColor is still needed here -- though for a different
+        # reason than it was there (cv2.imshow also wants BGR).
         bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
         ok, jpeg = cv2.imencode(
             ".jpg", bgr, [int(cv2.IMWRITE_JPEG_QUALITY), self.jpeg_quality_])
