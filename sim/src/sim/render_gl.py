@@ -669,7 +669,14 @@ class GLRenderer:
         h = math.radians(s["heading"])
         fwd = np.array([math.sin(h), math.cos(h), 0], "f4")
         drone = np.array([s["x"], s["y"], s["z"] + 0.06], "f4")
-        if fpv:
+        down = s.get("down", False)
+        if down:
+            rot = self._drone_pose(s, tilt=0.4)[:3, :3]
+            eye = drone + rot @ np.array([0, 0.02, 0], "f4")
+            target, up = eye + rot @ np.array([0, 0, -1], "f4"), rot @ np.array([0, 1, 0], "f4")
+            fpv = True
+            self.chase = None
+        elif fpv:
             # camera is on the body but partly stabilized, like the Tello's
             rot = self._drone_pose(s, tilt=0.4)[:3, :3]
             look = rot @ np.array([0, 1, -0.1], "f4")

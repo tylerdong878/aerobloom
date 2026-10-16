@@ -46,6 +46,7 @@ CONTROLS = [
     ("1 2 3", "speed: slow, normal, fast"),
     ("P", "photo"),
     ("V", "start / stop video"),
+    ("B", "front / bottom camera"),
     ("H or Tab", "show / hide this"),
     ("Esc", "land and quit"),
     ("Backspace", "EMERGENCY motor stop"),
@@ -187,9 +188,8 @@ class Recorder:
         self.thread.join(timeout=10)
 
 
-def start_video(frame):
+def start_video(w, h):
     path = media_path("mp4")
-    h, w = frame.shape[:2]
     try:
         writer = Recorder(path, w, h)
     except Exception as e:
@@ -278,6 +278,7 @@ listener.start()
 is_focused = focus_checker()
 
 flying = False
+camera = Tello.CAMERA_FORWARD
 last_rc = None
 video, video_start = None, 0.0
 message, message_until = "", 0.0
@@ -331,12 +332,23 @@ try:
                 message, message_until = f"Saved {path.name}", time.time() + 2
             elif key == "v":
                 if video is None:
-                    video, video_start = start_video(reader.frame)
+                    video, video_start = start_video(fw, fh)
                 else:
                     video.release()
                     video = None
                     print("video stopped")
                     message, message_until = "Video saved", time.time() + 2
+            elif key == "b":
+                # the downward camera is a 320x240 grey stream; not every Tello supports it
+                new = Tello.CAMERA_DOWNWARD if camera == Tello.CAMERA_FORWARD else Tello.CAMERA_FORWARD
+                try:
+                    tello.set_video_direction(new)
+                    camera = new
+                    message = "Bottom camera" if camera == Tello.CAMERA_DOWNWARD else "Front camera"
+                except Exception as e:
+                    print("camera switch failed:", e)
+                    message = "Camera switch not supported"
+                message_until = time.time() + 1.5
             elif SIM and key == "c":
                 message, message_until = ("First person" if tello.toggle_view() else "Chase cam"), time.time() + 1.5
             elif SIM and key in ("-", "=", "+"):
@@ -357,6 +369,9 @@ try:
             tello.send_rc_control(*rc)
 
         frame = cv2.cvtColor(reader.frame, cv2.COLOR_RGB2BGR)
+        if frame.shape[:2] != (fh, fw):
+            # keeps the window and any recording the same size across camera switches
+            frame = cv2.resize(frame, (fw, fh), interpolation=cv2.INTER_LINEAR)
         if video is not None:
             video.write(frame)
 
@@ -386,6 +401,11 @@ finally:
             tello.land()
         except Exception as e:
             print("land reply error:", e)
+    if camera != Tello.CAMERA_FORWARD:
+        try:
+            tello.set_video_direction(Tello.CAMERA_FORWARD)
+        except Exception:
+            pass
     listener.stop()
     tello.streamoff()
     cv2.destroyAllWindows()

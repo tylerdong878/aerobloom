@@ -20,9 +20,9 @@ Set `TELLO_SIM` to run any drone script against the sim: `1` for chase cam, `fpv
 first person.
 
 ```bash
-TELLO_SIM=1 python scripts/fly_cv.py          # Linux, in the box with .venv-ros active
-TELLO_SIM=1 uv run scripts/fly_cv.py          # Mac
-$env:TELLO_SIM=1; uv run scripts/fly_cv.py    # Windows PowerShell
+TELLO_SIM=1 python scripts/fly_fullcontrol_drone.py        # Linux, in the box with .venv-ros active
+TELLO_SIM=1 uv run scripts/fly_fullcontrol_drone.py        # Mac
+$env:TELLO_SIM=1; uv run scripts/fly_fullcontrol_drone.py  # Windows PowerShell
 ```
 
 Uses the GPU if it can and falls back to a basic renderer otherwise
@@ -41,6 +41,7 @@ Click the window first. `H`, `Tab` or the tab on the left edge shows the control
 | `←` / `→` | Rotate |
 | `1` `2` `3` | Speed |
 | `P` / `V` | Photo / start-stop video (saved to `drone/media/`) |
+| `B` | Front / bottom camera (grey 320x240, like the real one) |
 | `C` | First person / chase cam (sim only) |
 | `-` / `=` | Field of view (sim only) |
 | `R` | Reset to the pad (sim only) |
