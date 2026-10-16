@@ -221,5 +221,5 @@ __marimo__/
 
 .venv-ros/
 
-# photos/videos from fly_cv.py
+# photos/videos from fly_fullcontrol_drone.py
 media/

@@ -39,12 +39,12 @@ def _shade(color, normal):
 
 
 class _Camera:
-    def __init__(self, pos, target, w, h, fov=FOV):
+    def __init__(self, pos, target, w, h, fov=FOV, up=(0, 0, 1)):
         self.w, self.h = w, h
         self.pos = np.asarray(pos, float)
         f = np.asarray(target, float) - self.pos
         self.f = f / np.linalg.norm(f)
-        r = np.cross(self.f, (0, 0, 1))
+        r = np.cross(self.f, up)
         self.r = r / np.linalg.norm(r)
         self.u = np.cross(self.r, self.f)
         self.focal = (w / 2) / math.tan(math.radians(fov / 2))
@@ -97,7 +97,11 @@ class CVRenderer:
         right = np.array([math.cos(h), -math.sin(h), 0.0])
         drone = np.array([x, y, z])
 
-        if fpv:
+        if s.get("down"):
+            eye = drone + (0, 0, 0.06)
+            cam = _Camera(eye, eye - (0, 0, 1), self.w, self.h, s.get("fov", FOV), up=fwd)
+            fpv = True
+        elif fpv:
             eye = drone + fwd * 0.1 + (0, 0, 0.02)
             cam = _Camera(eye, eye + fwd, self.w, self.h, s.get("fov", FOV))
         else:

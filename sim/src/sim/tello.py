@@ -4,16 +4,18 @@ Same methods the scripts use from djitellopy.Tello. The camera frame is a 3D
 garden rendered on the GPU (render_gl), or with plain OpenCV (render_cv) when
 OpenGL isn't available.
 
-    TELLO_SIM=1   python scripts/fly_cv.py   # chase cam
-    TELLO_SIM=fpv python scripts/fly_cv.py   # first person
-    TELLO_SIM_RENDER=basic                    # force the OpenCV renderer
-    TELLO_SIM_RES=1920x1440                   # GPU render size (default 1440x1080)
+    TELLO_SIM=1   python scripts/fly_fullcontrol_drone.py   # chase cam
+    TELLO_SIM=fpv python scripts/fly_fullcontrol_drone.py   # first person
+    TELLO_SIM_RENDER=basic                                  # force the OpenCV renderer
+    TELLO_SIM_RES=1920x1440                                 # GPU render size (default 1440x1080)
 """
 import logging
 import math
 import os
 import threading
 import time
+
+import cv2
 
 from . import hud, world
 
@@ -25,6 +27,7 @@ MAX_ALT = 10.0
 AUTO_LAND_S = 15      # real Tello lands after 15s without a command
 LOW_BATTERY = 5
 FOV_RANGE = (30, 120)
+DOWN_RES = (320, 240)  # real downward camera: grey, IR-sensitive
 RADIUS = 0.24         # drone collision radius, m
 
 COLLIDERS = world.colliders()
@@ -47,12 +50,15 @@ def _ground(x, y):
 
 class SimTello:
     LOGGER = logging.getLogger("sim")
+    CAMERA_FORWARD = 0
+    CAMERA_DOWNWARD = 1
 
     def __init__(self, *args, **kwargs):
         self.lock = threading.Lock()
         self.fov = 80.0
         self.fpv = os.environ.get("TELLO_SIM") == "fpv"
         self.rc = (0, 0, 0, 0)
+        self.camera = self.CAMERA_FORWARD
         self._reset_state()
         threading.Thread(target=self._physics, daemon=True).start()
 
@@ -133,7 +139,7 @@ class SimTello:
             return {"x": self.x, "y": self.y, "z": self.z, "heading": self.heading,
                     "pitch": self.pitch, "roll": self.roll, "flying": self.flying,
                     "rc": self.rc, "trail": list(self.trail), "t": time.time(), "fov": self.fov,
-                    "fpv": self.fpv, "battery": self.battery, "bump": time.time() < self.bump_until,
+                    "fpv": self.fpv, "down": self.camera == self.CAMERA_DOWNWARD, "battery": self.battery, "bump": time.time() < self.bump_until,
                     "speed": math.hypot(self.vx, self.vy)}
 
     def _animate(self, rc, seconds):
@@ -157,6 +163,10 @@ class SimTello:
 
     def get_frame_read(self):
         return _FrameRead(self)
+
+    def set_video_direction(self, direction):
+        with self.lock:
+            self.camera = direction
 
     def takeoff(self):
         with self.lock:
@@ -236,6 +246,10 @@ class _FrameRead:
             self.renderer = _make_renderer()
         s = self.sim._snapshot()
         img = self.renderer.render(s, s["fpv"])
-        view = "first person" if s["fpv"] else "chase cam"
+        if s["down"]:
+            h, w = img.shape[:2]
+            grey = cv2.cvtColor(cv2.resize(img, DOWN_RES, interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY)
+            img = cv2.resize(cv2.cvtColor(grey, cv2.COLOR_GRAY2RGB), (w, h), interpolation=cv2.INTER_LINEAR)
+        view = "downward camera" if s["down"] else "first person" if s["fpv"] else "chase cam"
         hud.draw(img, s, f"SIMULATOR ({view}, {self.renderer.name})")
         return img
