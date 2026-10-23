@@ -333,6 +333,7 @@ is_focused = focus_checker()
 
 flying = False
 camera = Tello.CAMERA_FORWARD
+bottom_supported = True
 last_rc = None
 video, video_start = None, 0.0
 show_sensors = True
@@ -406,16 +407,20 @@ try:
                     message = f"Saved {sensor_log.path.name}"
                     sensor_log = None
                 message_until = time.time() + 2
+            elif key == "b" and not bottom_supported:
+                message, message_until = "Bottom camera not supported on this Tello", time.time() + 1.5
             elif key == "b":
-                # the downward camera is a 320x240 grey stream; not every Tello supports it
                 new = Tello.CAMERA_DOWNWARD if camera == Tello.CAMERA_FORWARD else Tello.CAMERA_FORWARD
                 try:
                     tello.set_video_direction(new)
                     camera = new
                     message = "Bottom camera" if camera == Tello.CAMERA_DOWNWARD else "Front camera"
                 except Exception as e:
+                    # non-EDU firmware answers 'unknown command: downvision'; each try blocks
+                    # the loop (and the rc stream) through djitellopy's retries, so don't retry
                     print("camera switch failed:", e)
-                    message = "Camera switch not supported"
+                    bottom_supported = False
+                    message = "Bottom camera not supported on this Tello"
                 message_until = time.time() + 1.5
             elif SIM and key == "c":
                 message, message_until = ("First person" if tello.toggle_view() else "Chase cam"), time.time() + 1.5

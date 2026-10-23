@@ -63,7 +63,7 @@ class SimTello:
 
     def __init__(self, *args, **kwargs):
         self.lock = threading.Lock()
-        self.fov = 80.0
+        self.fov = 70.0  # horizontal; the Tello's 82.6 deg is diagonal
         self.fpv = os.environ.get("TELLO_SIM") == "fpv"
         self.rc = (0, 0, 0, 0)
         self.camera = self.CAMERA_FORWARD

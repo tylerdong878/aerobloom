@@ -9,7 +9,7 @@ import numpy as np
 
 from . import world
 
-FOV = 80     # deg, horizontal
+FOV = 70     # deg, horizontal
 NEAR = 0.05  # m
 GRID = 10    # grid spans -GRID..GRID m
 LIGHT = np.array([0.4, -0.5, 0.75]) / np.linalg.norm([0.4, -0.5, 0.75])

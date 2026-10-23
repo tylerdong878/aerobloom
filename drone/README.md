@@ -37,7 +37,7 @@ python scripts/camera_feed.py
 | `scripts/sensor_feed.py` | Live sensor readout in the terminal, no takeoff. `--csv` also logs to `media/`. Ctrl+C to quit |
 | `scripts/hover.py` | Takeoff, hover 5s, land |
 | `scripts/hover_camera.py` | Takeoff and hover with camera until `q`, then land |
-| `scripts/fly_fullcontrol_drone.py` | Keyboard control with photo and video (saved to `media/`), `B` swaps front and bottom camera, `I` shows sensors, `G` logs them to CSV. `H` shows the controls. Box or Windows only: pip's OpenCV hangs on Fedora |
+| `scripts/fly_fullcontrol_drone.py` | Keyboard control with photo and video (saved to `media/`), `B` swaps front and bottom camera (sim and Tello EDU only), `I` shows sensors, `G` logs them to CSV. `H` shows the controls. Box or Windows only: pip's OpenCV hangs on Fedora |
 | `scripts/fly.py` | Keyboard control, pygame window: `T` takeoff, `L` land, `WASD` move, arrows up/down/rotate, `Esc` land + quit, `Backspace` emergency motor stop |
 
 ## Simulator
@@ -49,7 +49,7 @@ TELLO_SIM=1 python scripts/fly_fullcontrol_drone.py     # chase camera
 TELLO_SIM=fpv python scripts/fly_fullcontrol_drone.py   # first person, like the Tello camera
 ```
 
-No collisions or real physics; it's for testing controls and code.
+The drone has inertia, bumps into solid objects and reports the same sensor data as the real Tello, but it's not a full physics simulation; it's for testing controls and code.
 
 ## Without the box (Windows / Mac)
 

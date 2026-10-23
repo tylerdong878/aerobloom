@@ -7,7 +7,7 @@ import numpy as np
 
 from . import world
 
-FOV = 80
+FOV = 70
 SUN = np.array([0.45, -0.55, 0.62], "f4") / np.linalg.norm([0.45, -0.55, 0.62])
 SHADOW_SIZE = 2048
 SHADOW_RANGE = 14.0  # m around the drone
