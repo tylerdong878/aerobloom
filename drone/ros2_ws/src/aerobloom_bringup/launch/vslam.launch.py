@@ -8,6 +8,7 @@
 Fly it with keyboard_teleop in another shell. The map database goes to
 drone/ros2_ws/maps/<map>/rtabmap.db; relaunching with the same name continues
 it unless fresh_map:=true. Export it for navigation with export_map afterwards.
+Set goals with RViz's 2D Goal Pose; the navigator plans in 3D and flies there.
 """
 
 from pathlib import Path
@@ -55,6 +56,10 @@ def generate_launch_description():
         DeclareLaunchArgument('maps_dir', default_value=str(MAPS_DIR)),
         DeclareLaunchArgument('fresh_map', default_value='false',
                               description='Delete this map and start over.'),
+        DeclareLaunchArgument('localize', default_value='false',
+                              description='Localize on the saved map without changing it.'),
+        DeclareLaunchArgument('nav', default_value='true',
+                              description='Start the navigator (idle until it gets a goal).'),
     ]
 
     camera = IncludeLaunchDescription(
@@ -96,14 +101,24 @@ def generate_launch_description():
                 [LaunchConfiguration('maps_dir'), LaunchConfiguration('map'), 'rtabmap.db']),
             # All three come from one callback with one header
             'approx_sync': 'false',
+            'localization': LaunchConfiguration('localize'),
+            # Never wipe a map we were asked to localize on
             'args': PythonExpression(
-                ["'-d' if '", LaunchConfiguration('fresh_map'), "' == 'true' else ''"]),
+                ["'-d' if '", LaunchConfiguration('fresh_map'), "' == 'true' and '",
+                 LaunchConfiguration('localize'), "' != 'true' else ''"]),
             # Mono depth is noisy, so odometry gets lost; start a new segment
             # straight away and let loop closure stitch it back into the map
             'odom_args': '--Odom/ResetCountdown 1',
             'rtabmap_viz': LaunchConfiguration('rtabmap_viz'),
             'rviz': 'false',
         }.items(),
+    )
+
+    navigator = Node(
+        package='aerobloom_navigation',
+        executable='navigator',
+        output='screen',
+        condition=IfCondition(LaunchConfiguration('nav')),
     )
 
     rviz = Node(
@@ -114,4 +129,5 @@ def generate_launch_description():
     )
 
     return LaunchDescription(
-        args + [OpaqueFunction(function=make_map_dir), camera, camera_tf, depth, rtabmap, rviz])
+        args + [OpaqueFunction(function=make_map_dir), camera, camera_tf, depth, rtabmap,
+                navigator, rviz])

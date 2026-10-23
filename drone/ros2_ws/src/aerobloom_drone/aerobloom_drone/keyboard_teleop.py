@@ -15,9 +15,11 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CompressedImage
-from std_msgs.msg import Int32, String
+from std_msgs.msg import Bool, Empty, Int32, String
 
 SPEEDS = {pygame.K_1: 30, pygame.K_2: 50, pygame.K_3: 80}
+MOVE_KEYS = {pygame.K_w, pygame.K_a, pygame.K_s, pygame.K_d,
+             pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT}
 FPS = 30
 
 CONTROLS = [
@@ -32,6 +34,7 @@ CONTROLS = [
     ("H or Tab", "show / hide this"),
     ("Esc", "land and quit"),
     ("Backspace", "EMERGENCY motor stop"),
+    ("RViz goal", "fly there (AUTO); a move key cancels"),
 ]
 
 
@@ -103,6 +106,10 @@ class KeyboardTeleop(Node):
         self.cmd_vel_pub_ = self.create_publisher(Twist, "cmd_vel", 10)
         self.command_pub_ = self.create_publisher(String, "tello/command", 10)
         self.create_subscription(Int32, "tello/battery", self.battery_callback, 10)
+        # The navigator drives cmd_vel while a goal is active; any movement key takes it back
+        self.nav_cancel_pub_ = self.create_publisher(Empty, "nav/cancel", 10)
+        self.create_subscription(Bool, "nav/active", self.nav_callback, 10)
+        self.nav_until_ = 0.0
         self.create_subscription(
             CompressedImage, "camera/image_raw/compressed", self.image_callback,
             qos_profile_sensor_data)
@@ -116,6 +123,18 @@ class KeyboardTeleop(Node):
 
     def battery_callback(self, msg):
         self.battery_ = msg.data
+
+    def nav_callback(self, msg):
+        # It republishes at 2 Hz, so a crashed navigator stops counting as active
+        self.nav_until_ = time.time() + 1.5 if msg.data else 0.0
+
+    def nav_active(self):
+        return time.time() < self.nav_until_
+
+    def cancel_nav(self):
+        if self.nav_active():
+            self.nav_cancel_pub_.publish(Empty())
+            self.nav_until_ = 0.0
 
     def image_callback(self, msg):
         with self.lock_:
@@ -214,9 +233,11 @@ def run(node):
                     node.send("takeoff")
                     flying, show_controls = True, False
                 elif key == pygame.K_l and flying:
+                    node.cancel_nav()
                     node.send("land")
                     flying = False
                 elif key == pygame.K_BACKSPACE:
+                    node.cancel_nav()
                     node.send("emergency")
                     flying = False
                 elif key in (pygame.K_h, pygame.K_TAB):
@@ -234,7 +255,10 @@ def run(node):
                 if note:
                     message, message_until = note, time.time() + 2
 
-        if flying:
+        if flying and node.nav_active() and held & MOVE_KEYS:
+            node.cancel_nav()
+            message, message_until = "Navigation cancelled", time.time() + 2
+        if flying and not node.nav_active():
             # sending every frame also keeps the Tello from auto-landing
             def axis(pos, neg):
                 return ((pos in held) - (neg in held)) * speed
@@ -243,7 +267,7 @@ def run(node):
 
         screen.fill((24, 24, 28))
         battery = node.battery_
-        state = 'FLYING' if flying else 'LANDED'
+        state = ('AUTO' if node.nav_active() else 'FLYING') if flying else 'LANDED'
         status = f"Battery {'--' if battery is None else battery}%   {state}   speed {speed}"
         low = battery is not None and battery < 20
         screen.blit(font.render(status, True, (255, 80, 60) if low else (255, 255, 0)), (16, 14))
@@ -284,6 +308,7 @@ def main(args=None):
         pass
     finally:
         node.stop_video()
+        node.cancel_nav()
         if flying:
             node.send("land")
             node.command_pub_.wait_for_all_acked(Duration(seconds=2))

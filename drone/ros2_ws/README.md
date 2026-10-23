@@ -9,6 +9,7 @@ ROS 2 workspace for the Inspector. Targets **ROS 2 Jazzy** (Ubuntu 24.04, Python
 | `aerobloom_interfaces` | `ament_cmake` | Custom `.msg`/`.srv` definitions. No implementation deps, so everything can depend on it. |
 | `aerobloom_drone` | `ament_python` | Nodes that talk to the Tello. The only package importing `djitellopy`. |
 | `aerobloom_perception` | `ament_python` | Off-board vision on the camera stream: metric depth for VSLAM. Runs on the ground station. |
+| `aerobloom_navigation` | `ament_python` | 3D path planning on the VSLAM map and a tracker that flies the Tello along it. |
 | `aerobloom_bridge` | `ament_python` | The single boundary to the dashboard and the ESP32. Nothing else leaves the ROS graph. |
 | `aerobloom_bringup` | `ament_python` | Launch files and params. Look here to see what runs together. |
 
@@ -120,6 +121,48 @@ ros2 run aerobloom_perception export_map lab
 | `map.yaml`, `map.pgm` | 2D occupancy grid, loads in Nav2's `map_server` |
 | `map_octomap.bt` | 3D OctoMap, for 3D path planning |
 | `map_cloud.ply` | Coloured point cloud, for viewing |
+
+### Navigation
+
+Navigate on a saved map without mapping:
+
+```bash
+ros2 launch aerobloom_bringup navigation.launch.py map:=lab
+```
+
+It runs the same camera, depth and RTAB-Map pipeline (that is how the drone knows where it
+is), but RTAB-Map only localizes: the map is not changed. It refuses to start if the map
+does not exist. Take off with `keyboard_teleop` facing something you mapped, wait for the
+drone to appear on the map in RViz, then click **2D Goal Pose**: the drone keeps its
+current altitude, or publish a goal with a height:
+
+```bash
+ros2 topic pub --once /goal_pose geometry_msgs/msg/PoseStamped \
+  "{header: {frame_id: map}, pose: {position: {x: 2.0, y: 1.0, z: 1.2}, orientation: {w: 1.0}}}"
+```
+
+`vslam.launch.py` runs the navigator too, so goals also work while mapping.
+
+How it works (`aerobloom_navigation/planner.py`): RTAB-Map's OctoMap occupied voxels
+become a distance field (distance to the nearest obstacle), A* searches it in 3D keeping
+`safety_radius` (0.4 m) of clearance and preferring the middle of free space, and the path
+is shortcut where line of sight allows. The tracker follows it with velocity commands,
+turning before it moves so the camera faces where it is going, and compensates for VSLAM's
+pose latency. It replans if the map update blocks the path or the drone drifts off it.
+
+The Tello only takes velocity sticks, so there is no minimum-snap trajectory optimization
+here; its own controller handles attitude and thrust.
+
+Safety:
+- Teleop shows `AUTO` while the navigator flies. Any movement key cancels the goal and
+  gives you control back, as do `L`, `Backspace` and `Esc`.
+- If VSLAM stops tracking the drone hovers, and gives up the goal after 8 s.
+- The map has no free-space layer, so anything not seen as occupied counts as free.
+  Planning stays inside the mapped area, but fly goals only through space the camera has
+  actually seen.
+
+Tune with `--ros-args -p name:=value` on the navigator (`max_speed`, `safety_radius`,
+`min_altitude`/`max_altitude`, `resolution`); defaults are at the top of `navigator.py`.
 
 ### Camera calibration
 
