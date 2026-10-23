@@ -28,7 +28,7 @@ Connect to the Tello's Wi-Fi (`TELLO-XXXXXX`) first, then:
 distrobox enter ros2-jazzy
 cd ~/Documents/GitHub/aerobloom/drone
 source .venv-ros/bin/activate
-python scripts/camera_feed.py
+python scripts/fly_fullcontrol_drone.py
 ```
 
 | Script | What it does |
