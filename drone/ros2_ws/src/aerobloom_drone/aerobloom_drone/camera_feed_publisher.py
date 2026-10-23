@@ -1,11 +1,19 @@
+import threading
+import time
+
 import cv2
 import numpy as np
 import rclpy
 from djitellopy import Tello
+from geometry_msgs.msg import Twist
 from rcl_interfaces.msg import SetParametersResult
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CompressedImage, Image
+from std_msgs.msg import Int32, String
 
 # The Tello streams from one camera at a time. 'downvision 0/1' switches.
 #   forward  -- 960x720 colour
@@ -86,7 +94,12 @@ class CameraFeedPublisher(Node):
         self.camera_ = None
         self.frame_id_ = self.forward_frame_id_
         self.last_shape_ = None
-        self.select_camera(camera)
+        # The Tello always starts on the forward camera, and non-EDU Tellos
+        # reject 'downvision' entirely, so only send it to switch away
+        if camera == "forward":
+            self.camera_ = "forward"
+        else:
+            self.select_camera(camera)
 
         # Registered after the first switch so startup is not applied twice.
         # This is what makes `ros2 param set ... camera downward` work.
@@ -100,8 +113,33 @@ class CameraFeedPublisher(Node):
 
         # Callback Config
         self.timer_period = 1.0 / fps #seconds
-        self.timer = self.create_timer(self.timer_period, self.timer_callback)
+        # Own group so a camera switch (a parameter callback, which can block for
+        # seconds waiting on the drone) doesn't freeze the video
+        self.timer = self.create_timer(
+            self.timer_period, self.timer_callback,
+            callback_group=MutuallyExclusiveCallbackGroup())
         self.get_logger().info(f"Publishing Tello video at up to {fps:.0f} fps")
+
+        # Teleop commands from keyboard_teleop. They're carried out here because
+        # only one process can bind the Tello's UDP ports.
+        #
+        # Reentrant group on a MultiThreadedExecutor so a takeoff that blocks
+        # for seconds doesn't freeze the video, and an emergency isn't stuck
+        # waiting behind it. busy_ serializes the blocking commands.
+        self.declare_parameter("cmd_vel_timeout", 0.5)
+        self.cmd_vel_timeout_ = self.get_parameter("cmd_vel_timeout").value
+        self.busy_ = threading.Lock()
+        self.flying_ = False
+        self.last_cmd_vel_ = None
+
+        commands = ReentrantCallbackGroup()
+        self.create_subscription(
+            String, "tello/command", self.command_callback, 10, callback_group=commands)
+        self.create_subscription(
+            Twist, "cmd_vel", self.cmd_vel_callback, 10, callback_group=commands)
+        self.battery_pub_ = self.create_publisher(Int32, "tello/battery", 10)
+        self.create_timer(1.0, self.battery_callback)
+        self.create_timer(0.1, self.watchdog_callback)
 
 
     def select_camera(self, camera: str):
@@ -205,7 +243,86 @@ class CameraFeedPublisher(Node):
         return msg
 
 
+    def command_callback(self, msg):
+        command = msg.data
+        if command == "emergency":
+            # Fire-and-forget, so it goes out even while a takeoff is blocking
+            self.tello_.emergency()
+            self.flying_ = False
+            self.get_logger().warn("EMERGENCY motor stop")
+            return
+
+        with self.busy_:
+            self.get_logger().info(f"command: {command}")
+            try:
+                if command == "takeoff":
+                    # Set first: the 'ok' reply often gets lost while streaming
+                    # even though the drone took off
+                    self.flying_ = True
+                    self.tello_.takeoff()
+                elif command == "land":
+                    self.flying_ = False
+                    self.tello_.land()
+                elif command == "toggle_camera":
+                    # Through the parameter so `ros2 param get ... camera` stays true
+                    new = "downward" if self.camera_ == "forward" else "forward"
+                    result = self.set_parameters([Parameter("camera", value=new)])[0]
+                    if not result.successful:
+                        self.get_logger().warn(f"Camera switch failed: {result.reason}")
+                else:
+                    self.get_logger().warn(f"Unknown command '{command}'")
+            except Exception as exc:
+                self.get_logger().warn(f"'{command}' reply error: {exc}")
+
+
+    def cmd_vel_callback(self, msg: Twist):
+        self.last_cmd_vel_ = time.monotonic()
+        # Sticks are meaningless mid-takeoff/land, and must not queue up behind one
+        if not self.flying_ or not self.busy_.acquire(blocking=False):
+            return
+        try:
+            self.tello_.send_rc_control(*self.to_rc(msg))
+        finally:
+            self.busy_.release()
+
+
+    @staticmethod
+    def to_rc(msg: Twist):
+        """Twist (ROS axes, -1..1) to Tello rc (-100..100, right and clockwise positive)."""
+        def rc(v):
+            return max(-100, min(100, round(v * 100)))
+        return rc(-msg.linear.y), rc(msg.linear.x), rc(msg.linear.z), rc(-msg.angular.z)
+
+
+    def watchdog_callback(self):
+        # Teleop sends cmd_vel every frame while flying. If that stops (window
+        # closed, node crashed) zero the sticks once so the drone hovers instead
+        # of flying off on the last command; the Tello auto-lands after 15s of
+        # silence on its own.
+        if (self.last_cmd_vel_ is not None
+                and time.monotonic() - self.last_cmd_vel_ > self.cmd_vel_timeout_):
+            self.last_cmd_vel_ = None
+            if self.flying_:
+                self.get_logger().warn("cmd_vel stopped, hovering")
+                self.tello_.send_rc_control(0, 0, 0, 0)
+
+
+    def battery_callback(self):
+        self.battery_pub_.publish(Int32(data=self.tello_.get_battery()))
+
+
     def destroy_node(self):
+        # Never leave it in the air with nobody controlling it
+        if self.flying_:
+            try:
+                self.tello_.land()
+            except Exception as exc:
+                self.get_logger().warn(f"Land on shutdown failed: {exc}")
+        if self.camera_ != "forward":
+            try:
+                self.select_camera("forward")
+            except Exception:
+                pass
         # Don't leave the drone pushing video at nobody
         try:
             self.tello_.streamoff()
@@ -230,9 +347,12 @@ def main(args=None):
         rclpy.shutdown()
         return
 
-    # Keep the process node running so it can process callbacks
+    # Keep the process node running so it can process callbacks.
+    # Multi-threaded so teleop commands run alongside the video timer.
+    executor = MultiThreadedExecutor()
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except KeyboardInterrupt:
         pass
     finally:

@@ -20,7 +20,7 @@ CMake even in an otherwise all-Python workspace.
 source /opt/ros/jazzy/setup.bash
 cd drone/ros2_ws
 rosdep install --from-paths src --ignore-src -r -y   # first time only
-sudo apt install python3-av                          # first time only
+sudo apt install python3-av                          # first time only, no rosdep key
 pip install --user --break-system-packages --no-deps djitellopy==2.5.0   # first time only
 colcon build --symlink-install
 source install/setup.bash
@@ -56,6 +56,21 @@ ros2 topic echo --qos-reliability best_effort --field header /camera/image_raw/c
 View the feed in RViz with `rviz2 -d drone_camera_feed.rviz`. If you set it up by hand, use
 an Image display (not Camera, which needs TF and `camera_info`) with Reliability Policy set
 to Best Effort, or no frames will arrive.
+
+## Teleop
+
+With the camera node running, in another sourced shell:
+
+```bash
+ros2 run aerobloom_drone keyboard_teleop
+```
+
+Keys only register while its small window has focus; it lists the controls (same as
+`fly_fullcontrol_drone.py`). It publishes `cmd_vel` and `tello/command`, and
+`camera_feed_publisher` flies the drone, since only one process can hold the Tello
+connection. Closing the window lands; if teleop dies mid-flight the drone hovers and the
+Tello auto-lands after 15 s. Photos and videos are saved to `media/` from the camera
+topic.
 
 ## Python version
 

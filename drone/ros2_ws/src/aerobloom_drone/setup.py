@@ -21,6 +21,7 @@ setup(
     entry_points={
         'console_scripts': [
             'camera_feed_publisher = aerobloom_drone.camera_feed_publisher:main',
+            'keyboard_teleop = aerobloom_drone.keyboard_teleop:main',
         ],
     },
 )
