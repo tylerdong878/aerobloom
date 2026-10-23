@@ -7,9 +7,9 @@ import numpy as np
 
 from . import world
 
-FOV = 80
+FOV = 70
 SUN = np.array([0.45, -0.55, 0.62], "f4") / np.linalg.norm([0.45, -0.55, 0.62])
-SHADOW_SIZE = 3072
+SHADOW_SIZE = 2048
 SHADOW_RANGE = 14.0  # m around the drone
 MATERIALS = {"default": 0, "wood": 1, "soil": 2, "leaf": 3, "bark": 4, "plastic": 5, "metal": 6, "paint": 7,
              "roof": 8, "ground": 9, "unlit": 10, "blade": 11, "petal": 12, "glass": 13, "rubber": 14,
@@ -687,8 +687,9 @@ class GLRenderer:
             want = drone - fwd * 2.4 + np.array([0, 0, 1.0], "f4")
             want[2] = max(want[2], 0.35)
             if self.chase is None or np.linalg.norm(self.chase - want) > 6:
-                self.chase = want
-            self.chase = self.chase + (want - self.chase) * 0.18
+                self.chase, self.chase_t = want, s["t"]
+            k = 1 - math.exp(-max(0.0, s["t"] - self.chase_t) / 0.17)
+            self.chase, self.chase_t = self.chase + (want - self.chase) * k, s["t"]
             eye, target, up = self.chase, drone + fwd * 0.9, (0, 0, 1)
         fovy = 2 * math.atan(math.tan(math.radians(s.get("fov", FOV) / 2)) * self.h / self.w)
         viewproj = _perspective(fovy, self.w / self.h, 0.03, 300) @ _lookat(eye, target, up)

@@ -23,7 +23,7 @@ def draw(img, s, label):
     lines = [
         label,
         f"{'FLYING' if s['flying'] else 'LANDED'}   alt {s['z']:.1f} m   speed {s.get('speed', 0):.1f} m/s"
-        f"   heading {s['heading']:.0f}   fov {s.get('fov', 80):.0f}",
+        f"   heading {s['heading']:.0f}   fov {s.get('fov', 70):.0f}",
         f"pos x {s['x']:+.1f}  y {s['y']:+.1f}   rc {s['rc']}",
     ]
     for i, t in enumerate(lines):

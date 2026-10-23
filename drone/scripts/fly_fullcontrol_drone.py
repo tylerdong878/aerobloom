@@ -21,6 +21,7 @@ else:
     from djitellopy import Tello
 from pynput import keyboard
 import av
+import csv
 import cv2
 import logging
 import numpy as np
@@ -32,7 +33,8 @@ from datetime import datetime
 from pathlib import Path
 
 SPEEDS = {"1": 30, "2": 50, "3": 80}
-FPS = 30
+FPS = 60 if os.environ.get("TELLO_SIM") else 30  # the Tello streams 30 fps
+REC_FPS = 30
 WINDOW = "Tello - H for controls"
 MEDIA = Path(__file__).resolve().parent.parent / "media"
 RELEASE_DEBOUNCE = 0.1
@@ -47,6 +49,8 @@ CONTROLS = [
     ("P", "photo"),
     ("V", "start / stop video"),
     ("B", "front / bottom camera"),
+    ("I", "show / hide sensors"),
+    ("G", "start / stop sensor log (CSV)"),
     ("H or Tab", "show / hide this"),
     ("Esc", "land and quit"),
     ("Backspace", "EMERGENCY motor stop"),
@@ -145,10 +149,10 @@ class Recorder:
 
     def __init__(self, path, w, h):
         self.out = av.open(str(path), "w")
-        self.stream = self.out.add_stream("libx264", rate=FPS)
+        self.stream = self.out.add_stream("libx264", rate=REC_FPS)
         self.stream.width, self.stream.height, self.stream.pix_fmt = w, h, "yuv420p"
         self.stream.options = {"crf": "18", "preset": "veryfast"}
-        self.frames = queue.Queue(maxsize=FPS * 3)
+        self.frames = queue.Queue(maxsize=REC_FPS * 3)
         self.start, self.written = time.time(), 0
         self.error = None
         self.thread = threading.Thread(target=self._encode, daemon=True)
@@ -169,7 +173,7 @@ class Recorder:
 
     def write(self, bgr):
         # repeat or skip frames by wall clock so playback is real speed even if the loop runs slow
-        due = int((time.time() - self.start) * FPS) + 1
+        due = int((time.time() - self.start) * REC_FPS) + 1
         if due <= self.written or not self.thread.is_alive():
             return
         frame = bgr.copy()
@@ -197,6 +201,56 @@ def start_video(w, h):
         return None, None
     print("recording:", path)
     return writer, time.time()
+
+
+SENSOR_FIELDS = ["pitch", "roll", "yaw", "vgx", "vgy", "vgz", "agx", "agy", "agz",
+                 "h", "tof", "baro", "bat", "templ", "temph", "time"]
+
+
+def sensor_lines(st):
+    g = lambda k: st.get(k, "-")
+    a = lambda k: f"{st[k]:.0f}" if k in st else "-"
+    return [
+        ("height", f"{g('h')} cm"),
+        ("ToF", f"{g('tof')} cm"),
+        ("baro", f"{g('baro')} m"),
+        ("p r y", f"{g('pitch')} {g('roll')} {g('yaw')}"),
+        ("speed", f"{g('vgx')} {g('vgy')} {g('vgz')}"),
+        ("accel", f"{a('agx')} {a('agy')} {a('agz')}"),
+        ("temp", f"{g('templ')}-{g('temph')} C"),
+        ("motors", f"{g('time')} s"),
+    ]
+
+
+def draw_sensors(img, st):
+    k = img.shape[0] / 720
+    w = img.shape[1] / k
+    # the sim draws its minimap in the top right corner
+    width, top = 175, 220 if SIM else 50
+    x0 = w - width
+    lines = sensor_lines(st)
+    region = img[int(top * k):int((top + 12 + len(lines) * 18) * k), int(x0 * k):]
+    region >>= 1
+    for i, (label, value) in enumerate(lines):
+        y = top + 20 + i * 18
+        text(img, label, (x0 + 8, y), (80, 220, 255), 0.4)
+        text(img, value, (x0 + 70, y), scale=0.4)
+
+
+class SensorLog:
+    def __init__(self):
+        self.path = media_path("csv")
+        self.file = open(self.path, "w", newline="")
+        self.writer = csv.writer(self.file)
+        self.writer.writerow(["t", "flying", "rc_lr", "rc_fb", "rc_ud", "rc_yaw"] + SENSOR_FIELDS)
+        self.start = time.time()
+        print("sensor log:", self.path)
+
+    def write(self, st, flying, rc):
+        self.writer.writerow([f"{time.time() - self.start:.3f}", int(flying), *rc] + [st.get(f, "") for f in SENSOR_FIELDS])
+
+    def close(self):
+        self.file.close()
 
 
 def text(img, t, org, color=(255, 255, 255), scale=0.6, thick=1):
@@ -279,8 +333,11 @@ is_focused = focus_checker()
 
 flying = False
 camera = Tello.CAMERA_FORWARD
+bottom_supported = True
 last_rc = None
 video, video_start = None, 0.0
+show_sensors = True
+sensor_log = None
 message, message_until = "", 0.0
 drawer = ControlsDrawer()
 cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
@@ -290,6 +347,7 @@ cv2.setMouseCallback(WINDOW, drawer.click)
 
 try:
     running = True
+    window_seen = False
     while running:
         loop_start = time.time()
         now_focused = is_focused()
@@ -338,16 +396,31 @@ try:
                     video = None
                     print("video stopped")
                     message, message_until = "Video saved", time.time() + 2
+            elif key == "i":
+                show_sensors = not show_sensors
+            elif key == "g":
+                if sensor_log is None:
+                    sensor_log = SensorLog()
+                    message = "Logging sensors"
+                else:
+                    sensor_log.close()
+                    message = f"Saved {sensor_log.path.name}"
+                    sensor_log = None
+                message_until = time.time() + 2
+            elif key == "b" and not bottom_supported:
+                message, message_until = "Bottom camera not supported on this Tello", time.time() + 1.5
             elif key == "b":
-                # the downward camera is a 320x240 grey stream; not every Tello supports it
                 new = Tello.CAMERA_DOWNWARD if camera == Tello.CAMERA_FORWARD else Tello.CAMERA_FORWARD
                 try:
                     tello.set_video_direction(new)
                     camera = new
                     message = "Bottom camera" if camera == Tello.CAMERA_DOWNWARD else "Front camera"
                 except Exception as e:
+                    # non-EDU firmware answers 'unknown command: downvision'; each try blocks
+                    # the loop (and the rc stream) through djitellopy's retries, so don't retry
                     print("camera switch failed:", e)
-                    message = "Camera switch not supported"
+                    bottom_supported = False
+                    message = "Bottom camera not supported on this Tello"
                 message_until = time.time() + 1.5
             elif SIM and key == "c":
                 message, message_until = ("First person" if tello.toggle_view() else "Chase cam"), time.time() + 1.5
@@ -375,6 +448,11 @@ try:
         if video is not None:
             video.write(frame)
 
+        state = tello.get_current_state()
+        if sensor_log is not None:
+            sensor_log.write(state, flying, last_rc if flying and last_rc else (0, 0, 0, 0))
+        if show_sensors:
+            draw_sensors(frame, state)
         drawer.draw(frame)
         battery = tello.get_battery()
         color = (0, 255, 255) if battery >= 20 else (60, 80, 255)
@@ -384,15 +462,23 @@ try:
             k = frame.shape[0] / 720
             cv2.circle(frame, (int(470 * k), int(23 * k)), int(8 * k), (0, 0, 255), -1)
             text(frame, f"REC {secs // 60:02d}:{secs % 60:02d}", (485, 30), (60, 60, 255), 0.7, 2)
+        if sensor_log is not None:
+            text(frame, "LOG", (630, 30), (80, 220, 255), 0.7, 2)
         if time.time() < message_until:
             text(frame, message, (frame.shape[1] * 360 // frame.shape[0] - 80, 80), scale=0.8, thick=2)
         cv2.imshow(WINDOW, frame)
 
-        # steady FPS so recorded video plays at real speed
         cv2.waitKey(max(1, int((loop_start + 1 / FPS - time.time()) * 1000)))
-        if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+        # the window can take a few frames to map, so only quit once it has been seen
+        visible = cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) >= 1
+        if visible:
+            window_seen = True
+        elif window_seen:
             running = False
 finally:
+    if sensor_log is not None:
+        sensor_log.close()
+        print("sensor log saved")
     if video is not None:
         video.release()
         print("video saved")
