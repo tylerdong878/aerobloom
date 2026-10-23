@@ -1,0 +1,23 @@
+# Tello front camera, 960x720. Approximate values published by the tello_ros
+# project, not calibrated on our drone. Metric depth and RTAB-Map both lean on
+# these, so replace this file with a real calibration (see the README).
+image_width: 960
+image_height: 720
+camera_name: tello_camera_forward
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [921.170702, 0.0, 459.904354, 0.0, 919.018377, 351.238301, 0.0, 0.0, 1.0]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [-0.033458, 0.105152, 0.001256, -0.006647, 0.0]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [921.170702, 0.0, 459.904354, 0.0, 0.0, 919.018377, 351.238301, 0.0, 0.0, 0.0, 1.0, 0.0]

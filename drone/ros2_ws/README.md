@@ -8,6 +8,7 @@ ROS 2 workspace for the Inspector. Targets **ROS 2 Jazzy** (Ubuntu 24.04, Python
 | --- | --- | --- |
 | `aerobloom_interfaces` | `ament_cmake` | Custom `.msg`/`.srv` definitions. No implementation deps, so everything can depend on it. |
 | `aerobloom_drone` | `ament_python` | Nodes that talk to the Tello. The only package importing `djitellopy`. |
+| `aerobloom_perception` | `ament_python` | Off-board vision on the camera stream: metric depth for VSLAM. Runs on the ground station. |
 | `aerobloom_bridge` | `ament_python` | The single boundary to the dashboard and the ESP32. Nothing else leaves the ROS graph. |
 | `aerobloom_bringup` | `ament_python` | Launch files and params. Look here to see what runs together. |
 
@@ -71,6 +72,69 @@ Keys only register while its small window has focus; it lists the controls (same
 connection. Closing the window lands; if teleop dies mid-flight the drone hovers and the
 Tello auto-lands after 15 s. Photos and videos are saved to `media/` from the camera
 topic.
+
+## VSLAM
+
+RTAB-Map with a monocular metric-depth network: `depth_estimator` runs Depth-Anything-V2
+(metric) on each front camera frame and publishes it as an RGB-D camera, RTAB-Map does
+odometry, mapping and loop closure, and RViz shows the map cloud and trajectory.
+
+One-time setup, inside the box, while on a network with internet:
+
+```bash
+sudo apt install ros-jazzy-rtabmap-ros ros-jazzy-camera-calibration
+echo "numpy==1.26.4" > /tmp/numpy-pin.txt
+pip install --user --break-system-packages -c /tmp/numpy-pin.txt torch transformers
+pip uninstall -y --break-system-packages setuptools   # torch pulls a setuptools that breaks colcon --symlink-install
+python3 -c "from transformers import AutoModelForDepthEstimation as M; [M.from_pretrained(f'depth-anything/Depth-Anything-V2-Metric-{v}-Small-hf') for v in ('Indoor', 'Outdoor')]"
+```
+
+The numpy pin keeps the apt numpy that ROS's OpenCV and cv_bridge are built against. The
+last line caches the models (~190 MB), since the Tello's WiFi has no internet.
+
+Run (on the Tello's WiFi), then fly with `keyboard_teleop` in another shell:
+
+```bash
+ros2 launch aerobloom_bringup vslam.launch.py map:=lab
+ros2 launch aerobloom_bringup vslam.launch.py map:=garden model:=depth-anything/Depth-Anything-V2-Metric-Outdoor-Small-hf
+```
+
+- Uses the GPU automatically if CUDA works in the box (`python3 -c "import torch; print(torch.cuda.is_available())"`),
+  otherwise CPU at about 5 fps, which means flying slowly and turning gently.
+- Odometry resets itself when it loses track; flying back over a mapped area lets loop
+  closure join the pieces. `rtabmap_viz:=true` opens RTAB-Map's own GUI.
+
+### Maps
+
+Each map lives in `maps/<name>/` (default name `scratch`). Launching with the same `map:=`
+continues it; `fresh_map:=true` starts it over. After landing, stop the launch (RTAB-Map
+finishes writing the database on shutdown), then export it for navigation:
+
+```bash
+ros2 run aerobloom_perception export_map lab
+```
+
+| File | What it is |
+| --- | --- |
+| `rtabmap.db` | RTAB-Map's full database. Reload it in localization mode to fly on this map. Not committed (too large); share it separately or with Git LFS. |
+| `map.yaml`, `map.pgm` | 2D occupancy grid, loads in Nav2's `map_server` |
+| `map_octomap.bt` | 3D OctoMap, for 3D path planning |
+| `map_cloud.ply` | Coloured point cloud, for viewing |
+
+### Camera calibration
+
+`aerobloom_bringup/config/tello_camera.yaml` holds approximate intrinsics from another
+project. Depth scale and the map's accuracy depend on them, so calibrate our Tello once
+with a printed checkerboard (`--size` counts inner corners, `--square` is in metres):
+
+```bash
+ros2 launch aerobloom_bringup camera_feed.launch.py publish_raw:=true
+ros2 run camera_calibration cameracalibrator --size 8x6 --square 0.025 --no-service-check \
+  --ros-args -r image:=/camera/image_raw
+```
+
+Move the board around until Calibrate lights up, press it, then Save. Copy `ost.yaml`
+out of `/tmp/calibrationdata.tar.gz` over `config/tello_camera.yaml` and rebuild.
 
 ## Python version
 
