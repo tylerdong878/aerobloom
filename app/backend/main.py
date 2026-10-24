@@ -1,7 +1,17 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import APIRoute
 
-app = FastAPI()
+from routers import processing
+
+
+def operation_id(route: APIRoute) -> str:
+    """Name operations "<tag>-<function>" so the generated frontend client gets clean names,
+    e.g. processing-analyse_uploaded_frame -> processingAnalyseUploadedFrame()."""
+    return f"{route.tags[0]}-{route.name}"
+
+
+app = FastAPI(generate_unique_id_function=operation_id)
 
 # Allow your Next.js dev server to call this API
 app.add_middleware(
@@ -12,10 +22,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@app.get("/")
+app.include_router(processing.router)
+
+
+@app.get("/", tags=["system"])
 def read_root():
     return {"status": "ok"}
 
-@app.get("/api/hello")
+
+@app.get("/api/hello", tags=["system"])
 def hello():
     return {"message": "Hello from FastAPI"}
