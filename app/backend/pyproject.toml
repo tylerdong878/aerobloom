@@ -5,5 +5,9 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "aerobloom-processing",
     "fastapi[standard]>=0.141.1",
 ]
+
+[tool.uv.sources]
+aerobloom-processing = { path = "../../processing", editable = true }
