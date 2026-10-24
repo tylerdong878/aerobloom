@@ -2,76 +2,62 @@
 
 Vision pipeline and plant health model. Runs on recorded footage, no drone needed.
 
-Point it at photos, videos or folders (like `drone/media/`) and it picks the useful
-frames, finds the plants in each, scores how healthy their foliage looks, and writes a
-report.
-
 ## Setup
-
-Runs directly on the host (Fedora, Windows, Mac) with [uv](https://docs.astral.sh/uv/);
-no distrobox needed, since it never opens an OpenCV window.
 
 ```bash
 cd processing
 uv sync
 ```
 
+Plants are found with [SAM 3](https://huggingface.co/facebook/sam3), whose weights are
+gated. Once per machine:
+
+1. Accept the licence on the model page (log in to Hugging Face first).
+2. Create a read token at https://huggingface.co/settings/tokens, then `uv run hf auth login`.
+
+The first run downloads about 3.5 GB. It runs on an NVIDIA GPU, an Apple Silicon GPU, or
+(slowly) the CPU.
+
 ## Running
 
 ```bash
-uv run aerobloom-process ../drone/media                 # everything the drone recorded
-uv run aerobloom-process flight.mp4 bed1.jpg -o reports/bed1
-uv run aerobloom-process ../drone/media --interval 0.5  # more frames per second of video
+uv run aerobloom-processing analyse ../drone/media
+uv run aerobloom-processing analyse flight.mp4 bed1.jpg -o results.json
+uv run aerobloom-processing analyse --help
 ```
 
-Open `index.html` in the report folder (default `processing/reports/<time>/`, not
-committed). Frames are sorted worst first.
+## How it fits in
 
-| File | What it is |
-|---|---|
-| `index.html` | Every analysed frame with its plants outlined and scored |
-| `frames/*.jpg` | Annotated frames: plants outlined green / orange / red by health, yellowing tinted yellow, background dimmed |
-| `report.json` | Everything, for the dashboard: per-frame cover and score, per-plant metrics |
-| `plants.csv` | One row per plant, for spreadsheets |
+```
+drone ──footage + telemetry──► backend ──► processing ──results──► backend ──► dashboard
+```
 
-## How it works
+The backend stores the raw footage and calls this package as a library, so old flights
+can be reprocessed when the model improves. Everything goes through
+`pipeline.run()` (or `iter_results()` / `analyse_frame()`), so the CLI, the backend and a
+future ROS node share one code path.
 
-1. **Frames.** Photos are used as-is. Videos give the sharpest frame from each second
-   (`--interval`), skipping motion-blurred frames (`--min-sharpness`) and near-copies of
-   the last frame kept, which happen while hovering (`--dedupe`).
-2. **Plants.** Green foliage is found by hue and excess green (ExG). Large solid green
-   areas are lawn and reported as ground cover, not plants (`--max-plant-area`). What's
-   left is grouped into plants; specks smaller than `--min-plant-area` are ignored.
-3. **Health.** Each plant's leaves are split into green, yellow (chlorosis: an early sign
-   of water, nitrogen or light stress) and brown. Yellow only counts where it borders
-   green leaf, so paths and yellow objects next to a plant don't. Score =
-   `100 × green / (green + 1.5 × yellow)`: **80+ healthy, 60–80 watch, under 60
-   stressed**. Brown is reported but not scored, since colour can't tell a dead leaf from
-   the soil between leaves. Mean VARI and ExG (RGB vegetation indices) are in the report
-   too.
+```python
+from aerobloom_processing import run
 
-The Tello only has a colour camera, so there's no NIR for NDVI. This is a heuristic
-baseline with no training data, meant to be replaced or backed by a trained model.
-
-## Limits
-
-Known from testing on the sim garden and lab footage:
-
-- **Green objects count as plants** (a green bottle in the lab, for example). Colour can't tell plastic from leaves.
-- **Lawn and crops are hard to separate** at oblique angles. Lawn strips cut off by paths can show up as plants, and a dense crop bed that touches the lawn can be lumped in with it. Top-down or close views of beds work best; for a close-up where one plant fills the frame, raise `--max-plant-area`.
-- **Yellow flowers and fruit read as yellowing**, and red/purple foliage isn't recognised as plant at all.
-- **Warm indoor light** shifts colours; `--white-balance` corrects it.
-- Thresholds are tuned on synthetic images and the sim, not yet on real garden footage.
-
-Next step: record real footage of the garden beds, then move plant finding to a trained
-segmentation model on the ground-station GPU, keeping the scoring and reports.
+inspection = run([Path("flight.mp4")])
+inspection.model_dump_json()
+```
 
 ## Layout
 
 ```
-src/aerobloom_processing/frames.py   photos/videos -> frames worth analysing
-src/aerobloom_processing/plants.py   plant segmentation and health scoring
-src/aerobloom_processing/report.py   annotated frames, JSON/CSV/HTML
-src/aerobloom_processing/cli.py      aerobloom-process command
-tests/                               synthetic images and videos (uv run pytest)
+src/aerobloom_processing/
+  models.py     pydantic results: the contract with the backend and dashboard
+  pipeline.py   entry point: media in, InspectionResult out
+  frames.py     photos and videos -> frames
+  segment.py    find plants with SAM 3, prompted with "plant"
+  cli.py        Typer CLI, a thin wrapper over pipeline
 ```
+
+## Extending
+
+- **Health and species:** not implemented yet. Each detected plant has a mask
+  (`segment.Detection`); `pipeline._to_plant()` is where per-plant models go.
+- **Drone telemetry:** `FrameMeta` already has optional height and attitude fields for
+  the ROS side to fill in.

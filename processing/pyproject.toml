@@ -1,23 +1,31 @@
 [project]
 name = "aerobloom-processing"
 version = "0.1.0"
-description = "Plant health analysis for Tello photos and videos"
+description = "Plant health analysis for drone photos and videos"
 readme = "README.md"
+authors = [
+    { name = "Bruvato", email = "ray01778@gmail.com" }
+]
 requires-python = ">=3.12"
 dependencies = [
-    "numpy",
-    "opencv-python-headless",
+    "numpy>=2.5.4",
+    "opencv-python>=5.0.0.93",
+    "pillow>=13.0.0",
+    "pydantic>=2.14.1",
+    "torch>=2.14.1",
+    "torchvision>=0.29.1",
+    "transformers>=5.20.2",
+    "typer>=0.27.3",
 ]
 
 [project.scripts]
-aerobloom-process = "aerobloom_processing.cli:main"
-
-[dependency-groups]
-dev = ["pytest"]
+aerobloom-processing = "aerobloom_processing.cli:app"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["uv_build>=0.12.23,<0.13.0"]
+build-backend = "uv_build"
 
-[tool.hatch.build.targets.wheel]
-packages = ["src/aerobloom_processing"]
+[dependency-groups]
+dev = [
+    "ruff>=0.17.2",
+]
