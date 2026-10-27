@@ -1,70 +1,218 @@
+
 #include <Arduino.h>
-#include <HTTPClient.h>
+#include <Wire.h>
 #include <WiFi.h>
-#include <esp_mac.h>
+#include <HTTPClient.h>
+#include <Adafruit_AS7341.h>
+#include <Adafruit_BME280.h>
+#include <ArduinoJson.h>
 
-bool connectWiFi() {
-  WiFi.disconnect(true);
-  WiFi.mode(WIFI_STA);
-  // no CA cert, so the server certificate is not verified
-  WiFi.begin(WIFI_SSID, WPA2_AUTH_PEAP, WIFI_USERNAME, WIFI_USERNAME, WIFI_PASSWORD);
+#include "wifi_connect.h"
 
-  Serial.printf("Connecting to %s", WIFI_SSID);
-  unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED) {
-    if (millis() - start > 30000) {
-      Serial.printf("\nFailed, status %d\n", WiFi.status());
-      return false;
-    }
-    delay(500);
-    Serial.print(".");
+// WIFI_SSID, WIFI_USERNAME, WIFI_PASSWORD and API_URL come from .env
+
+// ====================================
+// SENSOR CONFIGURATION
+// ====================================
+
+// Shared I2C pins
+#define SDA_PIN 8
+#define SCL_PIN 9
+
+Adafruit_AS7341 lightSensor;
+Adafruit_BME280 bme;
+
+// ====================================
+// INITIALIZE SENSORS
+// ====================================
+
+void initializeSensors() {
+  Wire.begin(SDA_PIN, SCL_PIN);
+
+  // Initialize AS7341
+  if (!lightSensor.begin()) {
+    Serial.println("AS7341 not detected!");
+    while (true) delay(1000);
   }
-  Serial.printf("\nConnected, IP %s, RSSI %d dBm\n",
-                WiFi.localIP().toString().c_str(), WiFi.RSSI());
+
+  lightSensor.setATIME(100);
+  lightSensor.setASTEP(999);
+  lightSensor.setGain(AS7341_GAIN_64X);
+
+  Serial.println("AS7341 connected!");
+
+  // Initialize BME280
+  bool bmeFound = bme.begin(0x76, &Wire);
+
+  if (!bmeFound) {
+    bmeFound = bme.begin(0x77, &Wire);
+  }
+
+  if (!bmeFound) {
+    Serial.println("BME280 not detected!");
+    while (true) delay(1000);
+  }
+
+  Serial.println("BME280 connected!");
+}
+
+// ====================================
+// COLLECT SENSOR DATA
+// ====================================
+
+bool collectSensorData(JsonDocument &doc) {
+
+  if (!lightSensor.readAllChannels()) {
+    Serial.println("AS7341 reading failed!");
+    return false;
+  }
+
+  float temperature = bme.readTemperature();
+  float humidity = bme.readHumidity();
+  float pressure = bme.readPressure() / 100.0F;
+
+  if (isnan(temperature) ||
+      isnan(humidity) ||
+      isnan(pressure)) {
+    Serial.println("BME280 reading failed!");
+    return false;
+  }
+
+  doc["device_id"] = "aerobloom_esp32_01";
+  doc["uptime_ms"] = millis();
+
+  // AS7341 spectral measurements
+  // Values are raw spectral counts
+  doc["light_415nm"] =
+    lightSensor.getChannel(AS7341_CHANNEL_415nm_F1);
+
+  doc["light_445nm"] =
+    lightSensor.getChannel(AS7341_CHANNEL_445nm_F2);
+
+  doc["light_480nm"] =
+    lightSensor.getChannel(AS7341_CHANNEL_480nm_F3);
+
+  doc["light_515nm"] =
+    lightSensor.getChannel(AS7341_CHANNEL_515nm_F4);
+
+  doc["light_555nm"] =
+    lightSensor.getChannel(AS7341_CHANNEL_555nm_F5);
+
+  doc["light_590nm"] =
+    lightSensor.getChannel(AS7341_CHANNEL_590nm_F6);
+
+  doc["light_630nm"] =
+    lightSensor.getChannel(AS7341_CHANNEL_630nm_F7);
+
+  doc["light_680nm"] =
+    lightSensor.getChannel(AS7341_CHANNEL_680nm_F8);
+
+  doc["light_clear"] =
+    lightSensor.getChannel(AS7341_CHANNEL_CLEAR);
+
+  doc["light_nir"] =
+    lightSensor.getChannel(AS7341_CHANNEL_NIR);
+
+  // BME280 environmental measurements
+  doc["air_temperature_c"] = temperature;
+  doc["air_humidity_percent"] = humidity;
+  doc["air_pressure_hpa"] = pressure;
+
   return true;
 }
 
-void checkInternet() {
-  configTime(0, 0, "pool.ntp.org");
-  struct tm t;
-  if (getLocalTime(&t, 10000)) {
-    char buf[32];
-    strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S UTC", &t);
-    Serial.printf("Time from NTP: %s\n", buf);
-  } else {
-    Serial.println("NTP failed");
+// ====================================
+// SEND JSON TO FLASK
+// ====================================
+
+void sendData(JsonDocument &doc) {
+
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println(
+      "Wi-Fi offline. Upload skipped."
+    );
+    return;
   }
 
+  String jsonPayload;
+  serializeJson(doc, jsonPayload);
+
+  WiFiClient client;
   HTTPClient http;
-  http.begin("http://ifconfig.me/ip");
-  http.setUserAgent("curl/8.0");
-  int code = http.GET();
-  if (code == 200) {
-    Serial.printf("Public IP: %s\n", http.getString().c_str());
-  } else {
-    Serial.printf("HTTP failed, code %d\n", code);
+
+  http.setTimeout(5000);
+
+  if (!http.begin(client, API_URL)) {
+    Serial.println("HTTP setup failed!");
+    return;
   }
+
+  http.addHeader(
+    "Content-Type",
+    "application/json"
+  );
+
+  Serial.println("Sending data to Flask...");
+
+  int responseCode = http.POST(jsonPayload);
+
+  Serial.print("HTTP Response: ");
+  Serial.println(responseCode);
+
+  if (responseCode == 201) {
+    Serial.println("Data saved successfully!");
+  } else if (responseCode < 0) {
+    Serial.print("Connection error: ");
+    Serial.println(http.errorToString(responseCode));
+  } else {
+    Serial.print("Server response: ");
+    Serial.println(http.getString());
+  }
+
   http.end();
 }
+
+// ====================================
+// SETUP
+// ====================================
 
 void setup() {
   Serial.begin(115200);
   delay(2000);
-  uint8_t mac[6];
-  esp_read_mac(mac, ESP_MAC_WIFI_STA);
-  Serial.printf("MAC %02X:%02X:%02X:%02X:%02X:%02X\n",
-                mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
-    Serial.printf("\nDisconnected, reason %d\n", info.wifi_sta_disconnected.reason);
-  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
-  while (!connectWiFi()) delay(5000);
-  checkInternet();
+
+  Serial.println();
+  Serial.println("========================");
+  Serial.println("AEROBLOOM MONITORING");
+  Serial.println("========================");
+
+  initializeSensors();
+  connectWiFi();
+
+  Serial.println("System initialized!");
 }
 
+// ====================================
+// MAIN LOOP
+// ====================================
+
 void loop() {
-  if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("WiFi dropped, reconnecting");
-    while (!connectWiFi()) delay(5000);
+  JsonDocument doc;
+
+  if (collectSensorData(doc)) {
+
+    Serial.println();
+    Serial.println("---- Sensor Readings ----");
+
+    serializeJson(doc, Serial);
+    Serial.println();
+
+    sendData(doc);
+
+  } else {
+    Serial.println("Measurement failed.");
   }
-  delay(1000);
+
+  Serial.println("-------------------------");
+
+  delay(5000);
 }

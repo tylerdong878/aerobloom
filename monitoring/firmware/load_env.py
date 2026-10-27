@@ -14,7 +14,9 @@ for line in env_file.read_text().splitlines():
     key, val = line.split("=", 1)
     values[key.strip()] = val.strip().strip("'\"")
 
-for key in ("WIFI_SSID", "WIFI_USERNAME", "WIFI_PASSWORD"):
+for key in ("WIFI_SSID", "WIFI_PASSWORD", "API_URL"):
     if not values.get(key):
         raise SystemExit(f"{key} not set in {env_file}")
-    env.Append(CPPDEFINES=[(key, env.StringifyMacro(values[key]))])
+
+for key in ("WIFI_SSID", "WIFI_USERNAME", "WIFI_PASSWORD", "API_URL"):
+    env.Append(CPPDEFINES=[(key, env.StringifyMacro(values.get(key, "")))])
