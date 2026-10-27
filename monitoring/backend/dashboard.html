@@ -1,0 +1,196 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+  <title>Aerobloom Monitoring</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #eef5ef;
+      color: #20382a;
+      margin: 0;
+      padding: 25px;
+    }
+
+    h1 { color: #247347; }
+
+    .cards {
+      display: grid;
+      grid-template-columns:
+        repeat(auto-fit, minmax(180px, 1fr));
+      gap: 15px;
+      margin: 25px 0;
+    }
+
+    .card, .panel {
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px #00000010;
+    }
+
+    .card strong {
+      display: block;
+      font-size: 28px;
+      margin-top: 12px;
+      color: #247347;
+    }
+
+    .spectrum-row {
+      display: grid;
+      grid-template-columns: 70px 1fr 75px;
+      gap: 12px;
+      align-items: center;
+      margin: 12px 0;
+    }
+
+    .track {
+      background: #e2ebe3;
+      border-radius: 8px;
+      height: 14px;
+      overflow: hidden;
+    }
+
+    .fill {
+      background: #39986b;
+      height: 100%;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>Aerobloom</h1>
+  <p>Live Plant Monitoring Dashboard</p>
+  <p id="status">Connecting to database...</p>
+
+  <div class="cards">
+    <div class="card">
+      Air Temperature
+      <strong id="temp">--</strong>
+    </div>
+
+    <div class="card">
+      Air Humidity
+      <strong id="humidity">--</strong>
+    </div>
+
+    <div class="card">
+      Air Pressure
+      <strong id="pressure">--</strong>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>AS7341 Light Spectrum</h2>
+    <p>Raw spectral sensor counts</p>
+    <div id="spectrum"></div>
+  </div>
+
+  <script>
+    const channels = [
+      ["415nm", "light_415nm"],
+      ["445nm", "light_445nm"],
+      ["480nm", "light_480nm"],
+      ["515nm", "light_515nm"],
+      ["555nm", "light_555nm"],
+      ["590nm", "light_590nm"],
+      ["630nm", "light_630nm"],
+      ["680nm", "light_680nm"],
+      ["Clear", "light_clear"],
+      ["NIR", "light_nir"]
+    ];
+
+    async function updateDashboard() {
+      const status = document.getElementById("status");
+
+      try {
+        const response = await fetch(
+          "/api/readings/latest",
+          { cache: "no-store" }
+        );
+
+        if (!response.ok) {
+          throw new Error("HTTP " + response.status);
+        }
+
+        const result = await response.json();
+
+        if (!result.measurements) {
+          status.textContent =
+            "Waiting for sensor measurements...";
+          return;
+        }
+
+        const data = result.measurements;
+
+        document.getElementById("temp").textContent =
+          Number(data.air_temperature_c).toFixed(2)
+          + " °C";
+
+        document.getElementById("humidity").textContent =
+          Number(data.air_humidity_percent).toFixed(2)
+          + " %";
+
+        document.getElementById("pressure").textContent =
+          Number(data.air_pressure_hpa).toFixed(2)
+          + " hPa";
+
+        const values = channels.map(
+          ([label, key]) => Number(data[key]) || 0
+        );
+
+        const maxValue = Math.max(1, ...values);
+        const spectrum =
+          document.getElementById("spectrum");
+
+        spectrum.replaceChildren();
+
+        channels.forEach(([label, key], index) => {
+          const value = values[index];
+
+          const row = document.createElement("div");
+          row.className = "spectrum-row";
+
+          const name = document.createElement("span");
+          name.textContent = label;
+
+          const track = document.createElement("div");
+          track.className = "track";
+
+          const fill = document.createElement("div");
+          fill.className = "fill";
+          fill.style.width =
+            (value / maxValue * 100) + "%";
+
+          const number = document.createElement("span");
+          number.textContent = value;
+
+          track.appendChild(fill);
+          row.append(name, track, number);
+          spectrum.appendChild(row);
+        });
+
+        const received = new Date(result.received_at);
+        const age = Date.now() - received.getTime();
+
+        status.textContent =
+          (age > 30000
+            ? "Showing older saved reading: "
+            : "Latest reading: ")
+          + received.toLocaleString();
+
+      } catch (error) {
+        status.textContent =
+          "Database connection error: " + error.message;
+      }
+    }
+
+    updateDashboard();
+    setInterval(updateDashboard, 5000);
+  </script>
+</body>
+</html>
