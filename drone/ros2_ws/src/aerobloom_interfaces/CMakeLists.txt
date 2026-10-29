@@ -12,6 +12,7 @@ find_package(std_msgs REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/PlantHealth.msg"
   "srv/RequestInspection.srv"
+  "srv/WaypointCommand.srv"
   DEPENDENCIES std_msgs
 )
 

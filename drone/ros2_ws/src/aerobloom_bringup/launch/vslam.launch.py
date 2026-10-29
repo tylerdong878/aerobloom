@@ -41,7 +41,7 @@ def generate_launch_description():
             default_value='depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf',
             description='Hugging Face depth model. Indoor (max 20 m) or Outdoor (max 80 m) variant.'),
         DeclareLaunchArgument(
-            'max_depth', default_value='10.0',
+            'max_depth', default_value='6.0',
             description='Depth beyond this (m) is marked invalid; far predictions are the least reliable.'),
         DeclareLaunchArgument(
             'output_scale', default_value='0.5',
@@ -58,6 +58,8 @@ def generate_launch_description():
                               description='Delete this map and start over.'),
         DeclareLaunchArgument('localize', default_value='false',
                               description='Localize on the saved map without changing it.'),
+        DeclareLaunchArgument('rtabmap_extra', default_value='',
+                              description='Extra RTAB-Map arguments, e.g. "--Vis/FeatureType 6".'),
         DeclareLaunchArgument('nav', default_value='true',
                               description='Start the navigator (idle until it gets a goal).'),
     ]
@@ -103,9 +105,12 @@ def generate_launch_description():
             'approx_sync': 'false',
             'localization': LaunchConfiguration('localize'),
             # Never wipe a map we were asked to localize on
+            # Ray tracing marks the space the camera saw through as free, so the
+            # planner can tell it from space it never saw
             'args': PythonExpression(
-                ["'-d' if '", LaunchConfiguration('fresh_map'), "' == 'true' and '",
-                 LaunchConfiguration('localize'), "' != 'true' else ''"]),
+                ["('-d ' if '", LaunchConfiguration('fresh_map'), "' == 'true' and '",
+                 LaunchConfiguration('localize'), "' != 'true' else '')"
+                 " + '--Grid/RayTracing true ", LaunchConfiguration('rtabmap_extra'), "'"]),
             # Mono depth is noisy, so odometry gets lost; start a new segment
             # straight away and let loop closure stitch it back into the map
             'odom_args': '--Odom/ResetCountdown 1',
@@ -118,6 +123,10 @@ def generate_launch_description():
         package='aerobloom_navigation',
         executable='navigator',
         output='screen',
+        parameters=[{
+            'map_name': LaunchConfiguration('map'),
+            'maps_dir': LaunchConfiguration('maps_dir'),
+        }],
         condition=IfCondition(LaunchConfiguration('nav')),
     )
 

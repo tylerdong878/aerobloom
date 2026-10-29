@@ -81,7 +81,7 @@ Visualization Manager:
       Color: 255; 60; 60
       Color Transformer: FlatColor
       Decay Time: 0
-      Enabled: false
+      Enabled: true
       Name: Obstacles (planner)
       Position Transformer: XYZ
       Size (m): 0.05
@@ -93,7 +93,18 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /rtabmap/octomap_occupied_space
       Use Fixed Frame: true
-      Value: false
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Waypoints
+      Namespaces: {}
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /nav/markers
+      Value: true
     - Class: rviz_default_plugins/Image
       Enabled: true
       Name: RGB
@@ -131,6 +142,14 @@ Visualization Manager:
     - Class: rviz_default_plugins/FocusCamera
     - Class: rviz_default_plugins/Measure
       Line color: 128; 128; 0
+    - Class: rviz_default_plugins/PublishPoint
+      Single click: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /clicked_point
     - Class: rviz_default_plugins/SetGoal
       Topic:
         Depth: 5

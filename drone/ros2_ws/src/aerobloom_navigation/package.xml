@@ -17,6 +17,10 @@
   <depend>sensor_msgs_py</depend>
   <depend>std_msgs</depend>
   <depend>tf2_ros</depend>
+  <depend>visualization_msgs</depend>
+  <depend>rcl_interfaces</depend>
+  <depend>aerobloom_interfaces</depend>
+  <depend>python3-yaml</depend>
   <depend>python3-numpy</depend>
   <depend>python3-scipy</depend>
 

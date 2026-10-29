@@ -21,6 +21,8 @@ setup(
     entry_points={
         'console_scripts': [
             'navigator = aerobloom_navigation.navigator:main',
+            'waypoint = aerobloom_navigation.waypoint:main',
+            'dry_run = aerobloom_navigation.dry_run:main',
         ],
     },
 )

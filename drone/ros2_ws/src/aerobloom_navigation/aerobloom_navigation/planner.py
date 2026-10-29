@@ -1,12 +1,11 @@
 """3D path planning on a voxel distance field. No ROS here, so it can be tested offline.
 
-Map: occupied voxel centres -> occupancy grid -> ESDF (distance to the nearest obstacle).
+Map: occupied voxel centres -> occupancy grid -> ESDF (distance to the nearest obstacle),
+plus the free voxels RTAB-Map ray traced, so seen-free space can be told apart from space
+the camera never saw.
 Search: A* over 26-connected voxels, only where clearance >= safety radius, with extra
-cost near obstacles so paths keep to the middle of free space.
+cost near obstacles (keeps to the middle of free space) and in unseen space.
 Smoothing: greedy line-of-sight shortcutting against the ESDF, then resampling.
-
-Space that is not occupied counts as free (RTAB-Map's OctoMap has no free-space
-layer here), so planning is confined to the mapped bounding box plus a margin.
 """
 import heapq
 import math
@@ -19,9 +18,10 @@ NEIGHBOURS = [(dx, dy, dz) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (
 
 
 class DistanceMap:
-    def __init__(self, obstacles, extra_points, resolution, margin, z_min, z_max):
-        """obstacles: (N, 3) occupied voxel centres. extra_points: positions that must be
-        inside the grid (start, goal, current path). Planning is limited to z_min..z_max."""
+    def __init__(self, obstacles, extra_points, resolution, margin, z_min, z_max, free=None):
+        """obstacles, free: (N, 3) occupied / ray-traced free voxel centres. extra_points:
+        positions that must be inside the grid (start, goal, path). Planning is limited to
+        z_min..z_max. Without free voxels, everything not occupied counts as seen."""
         self.res = resolution
         self.z_min, self.z_max = z_min, z_max
         pts = np.vstack([obstacles, extra_points]) if len(obstacles) else np.asarray(extra_points)
@@ -31,16 +31,22 @@ class DistanceMap:
         self.origin = lo
         self.shape = tuple(np.ceil((hi - lo) / resolution).astype(int) + 1)
 
-        occupied = np.zeros(self.shape, bool)
-        if len(obstacles):
-            idx = np.floor((obstacles - lo) / resolution + 0.5).astype(int)
-            inside = np.all((idx >= 0) & (idx < self.shape), axis=1)
-            occupied[tuple(idx[inside].T)] = True
+        occupied = self.voxelize(obstacles)
         self.dist = (distance_transform_edt(~occupied) * resolution if occupied.any()
                      else np.full(self.shape, np.inf))
+        self.seen = (self.voxelize(free) | occupied) if free is not None and len(free) \
+            else np.ones(self.shape, bool)
 
         z = self.origin[2] + np.arange(self.shape[2]) * resolution
         self.z_ok = (z >= z_min) & (z <= z_max)
+
+    def voxelize(self, points):
+        grid = np.zeros(self.shape, bool)
+        if points is not None and len(points):
+            idx = np.floor((points - self.origin) / self.res + 0.5).astype(int)
+            inside = np.all((idx >= 0) & (idx < self.shape), axis=1)
+            grid[tuple(idx[inside].T)] = True
+        return grid
 
     def index(self, p):
         return tuple(np.floor((np.asarray(p) - self.origin) / self.res + 0.5).astype(int))
@@ -55,13 +61,21 @@ class DistanceMap:
         i = self.index(p)
         return float(self.dist[i]) if self.inside(i) else 0.0
 
+    def is_seen(self, p):
+        i = self.index(p)
+        return self.inside(i) and bool(self.seen[i])
+
     def free(self, p, safety):
         i = self.index(p)
         return self.inside(i) and self.z_ok[i[2]] and self.dist[i] >= safety
 
-    def segment_free(self, a, b, safety):
+    def samples(self, a, b):
         n = max(2, int(math.ceil(np.linalg.norm(b - a) / (self.res * 0.5))) + 1)
-        return all(self.free(a + (b - a) * t, safety) for t in np.linspace(0.0, 1.0, n))
+        return [a + (b - a) * t for t in np.linspace(0.0, 1.0, n)]
+
+    def segment_free(self, a, b, safety, seen_only=False):
+        return all(self.free(p, safety) and (not seen_only or self.is_seen(p))
+                   for p in self.samples(a, b))
 
     def nearest_free(self, p, safety, radius):
         """Closest traversable voxel to p within radius, or None. The drone often starts
@@ -84,11 +98,17 @@ class DistanceMap:
         return tuple(cand[best]) if d[best] <= r else None
 
 
-def astar(dmap, start, goal, safety, comfort, max_expansions=400000):
-    """Voxel path from start to goal (index tuples), or None."""
+def astar(dmap, start, goal, safety, comfort, unseen_cost, max_expansions=400000):
+    """Voxel path from start to goal (index tuples), or None. unseen_cost multiplies the
+    cost of space the camera never saw; None blocks it outright."""
     traversable = (dmap.dist >= safety) & dmap.z_ok[None, None, :]
+    if unseen_cost is None:
+        traversable &= dmap.seen
+        traversable[start] = traversable[goal] = True
     # Penalty grows as clearance drops from comfort to safety
-    penalty = np.clip((comfort - dmap.dist) / max(comfort - safety, 1e-6), 0.0, 1.0) * 2.0
+    factor = 1.0 + np.clip((comfort - dmap.dist) / max(comfort - safety, 1e-6), 0.0, 1.0) * 2.0
+    if unseen_cost is not None:
+        factor = np.where(dmap.seen, factor, factor * unseen_cost)
 
     goal_p = np.asarray(goal, float)
     g = {start: 0.0}
@@ -116,22 +136,24 @@ def astar(dmap, start, goal, safety, comfort, max_expansions=400000):
                 continue
             if nxt in closed or not traversable[nxt]:
                 continue
-            cost = gc + length * (1.0 + penalty[nxt])
+            cost = gc + length * factor[nxt]
             if cost < g.get(nxt, math.inf):
                 g[nxt] = cost
                 parent[nxt] = cur
-                h = math.dist(nxt, goal_p)
-                heapq.heappush(heap, (cost + h, nxt))
+                heapq.heappush(heap, (cost + math.dist(nxt, goal_p), nxt))
     return None
 
 
 def shortcut(dmap, points, safety):
-    """Greedy line-of-sight smoothing: from each kept point, jump to the farthest visible one."""
+    """Greedy line-of-sight smoothing: from each kept point, jump to the farthest visible one.
+    A shortcut may not cut through unseen space the original route kept out of."""
+    seen = [dmap.is_seen(p) for p in points]
     out = [points[0]]
     i = 0
     while i < len(points) - 1:
         j = len(points) - 1
-        while j > i + 1 and not dmap.segment_free(points[i], points[j], safety):
+        while j > i + 1 and not dmap.segment_free(points[i], points[j], safety,
+                                                  seen_only=all(seen[i:j + 1])):
             j -= 1
         out.append(points[j])
         i = j
@@ -146,20 +168,21 @@ def resample(points, spacing):
     return np.array(out)
 
 
-def plan(obstacles, start, goal, resolution=0.1, safety=0.4, comfort=0.8, margin=1.0,
-         z_min=0.4, z_max=2.5, snap_radius=0.6, spacing=0.1):
-    """Smoothed path (M, 3) from start to goal in map coordinates, or (None, reason)."""
+def plan(obstacles, start, goal, free=None, resolution=0.1, safety=0.4, comfort=0.8,
+         unseen_cost=4.0, margin=1.0, z_min=0.4, z_max=2.5, snap_radius=0.6, spacing=0.1):
+    """(path (M, 3), DistanceMap) from start to goal in map coordinates, or (None, reason)."""
     start, goal = np.asarray(start, float), np.asarray(goal, float)
-    dmap = DistanceMap(obstacles, np.array([start, goal]), resolution, margin, z_min, z_max)
+    dmap = DistanceMap(obstacles, np.array([start, goal]), resolution, margin, z_min, z_max, free)
     s = dmap.nearest_free(start, safety, snap_radius)
     if s is None:
         return None, "start is too close to obstacles or outside the altitude band"
     gi = dmap.nearest_free(goal, safety, snap_radius)
     if gi is None:
         return None, "goal is too close to obstacles or outside the altitude band"
-    voxels = astar(dmap, s, gi, safety, comfort)
+    voxels = astar(dmap, s, gi, safety, comfort, unseen_cost)
     if voxels is None:
-        return None, "no collision-free path"
+        where = " through seen space" if unseen_cost is None else ""
+        return None, f"no collision-free path{where}"
     pts = [dmap.point(v) for v in voxels]
     pts[0] = start if dmap.free(start, safety) else pts[0]
     smooth = shortcut(dmap, pts, safety)
@@ -172,3 +195,30 @@ def path_clear(obstacles, path, resolution, safety, z_min, z_max):
     """Whether a planned path still keeps its clearance against an updated map."""
     dmap = DistanceMap(obstacles, path, resolution, 0.5, z_min, z_max)
     return all(dmap.clearance(p) >= safety * 0.8 for p in path[1:])
+
+
+def standoff(obstacles, target, approach_from, distance, height, safety, z_min, z_max,
+             resolution=0.1):
+    """Where to hover to look at target: `distance` back from it horizontally, `height`
+    above it, facing it, with a clear line of sight. Tries the side the drone approaches
+    from first, then works around the target, then backs off and climbs if the area is
+    too cluttered. Returns (position, yaw) or None."""
+    target = np.asarray(target, float)
+    away = np.asarray(approach_from, float)[:2] - target[:2]
+    base = math.atan2(away[1], away[0]) if np.linalg.norm(away) > 1e-3 else 0.0
+    candidates = []
+    for scale, extra in ((1.0, 0.0), (1.3, 0.0), (1.0, 0.3), (1.6, 0.3), (2.0, 0.3), (2.0, 0.6)):
+        d, z = distance * scale, min(max(target[2] + height + extra, z_min), z_max)
+        for k in range(12):
+            a = base + math.radians(30 * ((k + 1) // 2) * (1 if k % 2 else -1))
+            candidates.append(
+                np.array([target[0] + d * math.cos(a), target[1] + d * math.sin(a), z]))
+    dmap = DistanceMap(obstacles, np.vstack([candidates, target]), resolution, 1.0, z_min, z_max)
+    for p in candidates:
+        if not dmap.free(p, safety):
+            continue
+        # Line of sight: nothing solid between camera and target, short of the target itself
+        reach = 1.0 - min(0.3, distance * 0.5) / max(np.linalg.norm(target - p), 1e-6)
+        if all(dmap.clearance(q) > resolution for q in dmap.samples(p, p + (target - p) * reach)):
+            return p, math.atan2(target[1] - p[1], target[0] - p[0])
+    return None

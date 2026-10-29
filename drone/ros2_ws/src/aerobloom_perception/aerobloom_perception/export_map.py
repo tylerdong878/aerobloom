@@ -7,7 +7,12 @@ database on shutdown. Writes next to maps/<name>/rtabmap.db:
 
     map.yaml, map.pgm   2D occupancy grid for nav2_map_server
     map_octomap.bt      3D OctoMap, for planning in the air
+    map_obstacles.ply   occupied voxel centres (what the navigator plans around)
+    map_free.ply        voxels seen to be empty, when the map was built with ray tracing
     map_cloud.ply       coloured point cloud
+
+map_octomap.ply from rtabmap-export mixes free voxels (white) in with the occupied ones,
+so use map_obstacles.ply / map_free.ply for anything that needs to tell them apart.
 """
 import argparse
 import os
@@ -16,10 +21,16 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
+import numpy as np
+import rclpy
 from ament_index_python.packages import get_package_prefix
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.utilities import remove_ros_args
+from sensor_msgs.msg import PointCloud2
+from sensor_msgs_py import point_cloud2
 
 # Resolves into src/ because the workspace is built with --symlink-install
 MAPS_DIR = Path(__file__).resolve().parents[3] / "maps"
@@ -47,9 +58,10 @@ def main():
         copy = Path(tmp) / "rtabmap.db"
         shutil.copy2(db, copy)
         export_3d(copy, out, args.max_range)
-        export_grid(copy, out / "map")
+        export_grid(copy, out)
 
-    for f in ("map.yaml", "map.pgm", "map_octomap.bt", "map_cloud.ply"):
+    for f in ("map.yaml", "map.pgm", "map_octomap.bt", "map_obstacles.ply", "map_free.ply",
+              "map_cloud.ply"):
         print(f"{'ok' if (out / f).exists() else 'MISSING':8}{out / f}")
 
 
@@ -59,10 +71,12 @@ def export_3d(db, out, max_range):
          "--output", "map", "--output_dir", str(out), str(db)])
 
 
-def export_grid(db, prefix):
-    """Load the map in localization mode, have it publish /map, and save that with nav2."""
-    print("Exporting 2D occupancy grid...")
-    env = dict(os.environ, ROS_DOMAIN_ID=PRIVATE_DOMAIN)
+def export_grid(db, out):
+    """Load the map in localization mode and have it publish its maps: /map is saved with
+    nav2's map_saver, the occupied and free voxel clouds as PLY."""
+    print("Exporting 2D occupancy grid and obstacle voxels...")
+    os.environ["ROS_DOMAIN_ID"] = PRIVATE_DOMAIN
+    env = dict(os.environ)
     rtabmap = subprocess.Popen(
         [str(Path(get_package_prefix("rtabmap_slam")) / "lib" / "rtabmap_slam" / "rtabmap"),
          "--ros-args", "-r", "__ns:=/rtabmap",
@@ -71,18 +85,41 @@ def export_grid(db, prefix):
          # RTAB-Map's own parameters are strings
          "-p", "Mem/IncrementalMemory:='false'", "-p", "Mem/InitWMWithAllNodes:='true'"],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    # RTAB-Map only builds /map when something is subscribed, so the saver goes first
+    # RTAB-Map only builds maps that something is subscribed to, so subscribe first
+    rclpy.init()
+    node = rclpy.create_node("export_map")
+    clouds = {}
+    latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                         reliability=ReliabilityPolicy.RELIABLE)
+    for topic, name in (("/rtabmap/octomap_occupied_space", "map_obstacles.ply"),
+                        ("/rtabmap/octomap_empty_space", "map_free.ply")):
+        node.create_subscription(PointCloud2, topic,
+                                 lambda m, name=name: clouds.__setitem__(name, m), latched)
     saver = subprocess.Popen(
-        ["ros2", "run", "nav2_map_server", "map_saver_cli", "-t", "/rtabmap/map", "-f", str(prefix),
-         "--ros-args", "-p", "map_subscribe_transient_local:=true", "-p", "save_map_timeout:=60.0"],
+        ["ros2", "run", "nav2_map_server", "map_saver_cli", "-t", "/rtabmap/map",
+         "-f", str(out / "map"),
+         "--ros-args", "-p", "map_subscribe_transient_local:=true",
+         "-p", "save_map_timeout:=60.0"],
         env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
-        run(["ros2", "service", "call", "/rtabmap/rtabmap/publish_map", "rtabmap_msgs/srv/PublishMap",
+        time.sleep(2.0)
+        run(["ros2", "service", "call", "/rtabmap/rtabmap/publish_map",
+             "rtabmap_msgs/srv/PublishMap",
              "{global_map: true, optimized: true, graph_only: false}"], env=env)
-        output, _ = saver.communicate(timeout=90)
+        deadline = time.monotonic() + 90
+        while (saver.poll() is None or len(clouds) < 2) and time.monotonic() < deadline:
+            rclpy.spin_once(node, timeout_sec=0.2)
+        if saver.poll() is None:
+            sys.exit("map_saver_cli timed out")
         if saver.returncode != 0:
-            sys.exit(f"map_saver_cli failed:\n{output[-2000:]}")
+            sys.exit(f"map_saver_cli failed:\n{saver.stdout.read()[-2000:]}")
+        for name, msg in clouds.items():
+            pts = point_cloud2.read_points_numpy(msg, field_names=("x", "y", "z"))
+            if len(pts):
+                write_ply(out / name, pts)
     finally:
+        node.destroy_node()
+        rclpy.shutdown()
         for proc in (saver, rtabmap):
             if proc.poll() is None:
                 proc.send_signal(signal.SIGINT)
@@ -90,6 +127,15 @@ def export_grid(db, prefix):
                     proc.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+
+
+def write_ply(path, pts):
+    pts = np.ascontiguousarray(pts, dtype="<f4")
+    header = (f"ply\nformat binary_little_endian 1.0\nelement vertex {len(pts)}\n"
+              "property float x\nproperty float y\nproperty float z\nend_header\n")
+    with open(path, "wb") as f:
+        f.write(header.encode())
+        f.write(pts.tobytes())
 
 
 def run(cmd, env=None):
