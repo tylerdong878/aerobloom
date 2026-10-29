@@ -3,5 +3,5 @@ build/
 install/
 log/
 media/
-# RTAB-Map databases get large; commit the exported map files instead
-maps/**/rtabmap.db
+# Maps are per-site and large; share a map's rtabmap.db outside git
+maps/

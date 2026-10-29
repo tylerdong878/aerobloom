@@ -107,9 +107,12 @@ ros2 launch aerobloom_bringup vslam.launch.py map:=garden model:=depth-anything/
 
 ### Maps
 
-Each map lives in `maps/<name>/` (default name `scratch`). Launching with the same `map:=`
-continues it; `fresh_map:=true` starts it over. After landing, stop the launch (RTAB-Map
-finishes writing the database on shutdown), then export it for navigation:
+Each map lives in `maps/<name>/` (default `scratch`), which is not in git: maps are per-site
+and large. To let someone else fly a map, share its `rtabmap.db` (Drive, etc.).
+
+Launching with the same `map:=` continues that map. `fresh_map:=true` **deletes** it and
+starts over, so use a new name for a new map instead. After landing, stop the launch
+(RTAB-Map finishes writing the database on shutdown), then export it:
 
 ```bash
 ros2 run aerobloom_perception export_map lab
@@ -117,10 +120,33 @@ ros2 run aerobloom_perception export_map lab
 
 | File | What it is |
 | --- | --- |
-| `rtabmap.db` | RTAB-Map's full database. Reload it in localization mode to fly on this map. Not committed (too large); share it separately or with Git LFS. |
+| `rtabmap.db` | RTAB-Map's database. The only file you can fly on (localization needs its images and features). |
 | `map.yaml`, `map.pgm` | 2D occupancy grid, loads in Nav2's `map_server` |
-| `map_octomap.bt` | 3D OctoMap, for 3D path planning |
+| `map_octomap.bt` | 3D OctoMap |
+| `map_obstacles.ply`, `map_free.ply` | Occupied and seen-free voxels (what the navigator plans with) |
 | `map_cloud.ply` | Coloured point cloud, for viewing |
+
+`map_octomap.ply` from `rtabmap-export` paints free voxels white among the occupied ones;
+use `map_obstacles.ply` when you need only obstacles. For a readable 3D model, export a
+textured mesh with `rtabmap-export --mesh --texture maps/<name>/rtabmap.db` and open it in
+MeshLab, or browse the map with `rtabmap-databaseViewer maps/<name>/rtabmap.db`.
+
+#### Maps from the RTAB-Map iPhone app
+
+A LiDAR iPhone/iPad Pro makes far better maps than the drone. In the app, share the map's
+`.db` (Files app, On My iPhone, RTAB-Map), then rebuild it with 3D obstacle grids:
+
+```bash
+mkdir -p maps/phone1
+rtabmap-reprocess -pub_loops --RGBD/CreateOccupancyGrid true --Grid/3D true \
+  --Grid/RayTracing true --Grid/RangeMax 5 "phone_scan.db" maps/phone1/rtabmap.db
+ros2 run aerobloom_perception export_map phone1
+```
+
+`navigation.launch.py` reads the feature settings from the map, so phone maps (BRIEF) and
+drone maps (ORB) both localize with the right ones. Altitudes are measured from the floor
+because phone maps start at hand height. Whether the drone's camera reliably localizes in
+a phone map is still being tested: try it by carrying the drone (not flying) first.
 
 ### Navigation
 
@@ -131,38 +157,63 @@ ros2 launch aerobloom_bringup navigation.launch.py map:=lab
 ```
 
 It runs the same camera, depth and RTAB-Map pipeline (that is how the drone knows where it
-is), but RTAB-Map only localizes: the map is not changed. It refuses to start if the map
-does not exist. Take off with `keyboard_teleop` facing something you mapped, wait for the
-drone to appear on the map in RViz, then click **2D Goal Pose**: the drone keeps its
-current altitude, or publish a goal with a height:
+is), but RTAB-Map only localizes and the map is not changed. Take off with
+`keyboard_teleop` facing something you mapped, wait for the drone to appear on the map in
+RViz, then give it a goal:
 
-```bash
-ros2 topic pub --once /goal_pose geometry_msgs/msg/PoseStamped \
-  "{header: {frame_id: map}, pose: {position: {x: 2.0, y: 1.0, z: 1.2}, orientation: {w: 1.0}}}"
-```
+- **Publish Point** (RViz toolbar): click an obstacle box on something, and the drone
+  hovers `inspect_distance` (0.8 m) back and `inspect_height` (0.3 m) above it, facing it,
+  backing off or climbing if that spot is blocked. Click the floor to just fly there.
+- **2D Goal Pose**: fly there at the current height.
+- A goal with a height above the floor:
 
+  ```bash
+  ros2 topic pub --once /goal_pose geometry_msgs/msg/PoseStamped \
+    "{header: {frame_id: map}, pose: {position: {x: 2.0, y: 1.0, z: 1.2}, orientation: {w: 1.0}}}"
+  ```
+
+The orange line in RViz is the planned path, the orange arrow where it will stop.
 `vslam.launch.py` runs the navigator too, so goals also work while mapping.
 
-How it works (`aerobloom_navigation/planner.py`): RTAB-Map's OctoMap occupied voxels
-become a distance field (distance to the nearest obstacle), A* searches it in 3D keeping
-`safety_radius` (0.4 m) of clearance and preferring the middle of free space, and the path
-is shortcut where line of sight allows. The tracker follows it with velocity commands,
-turning before it moves so the camera faces where it is going, and compensates for VSLAM's
-pose latency. It replans if the map update blocks the path or the drone drifts off it.
+Waypoints are stored per map in `maps/<name>/waypoints.yaml`. Fly to a spot by hand, then:
 
-The Tello only takes velocity sticks, so there is no minimum-snap trajectory optimization
-here; its own controller handles attitude and thrust.
+```bash
+ros2 run aerobloom_navigation waypoint save bed_1
+ros2 run aerobloom_navigation waypoint go bed_1
+ros2 run aerobloom_navigation waypoint list
+ros2 run aerobloom_navigation waypoint route bed_1 bed_2 home
+ros2 run aerobloom_navigation waypoint mission     # fly the route, photo at each stop
+```
+
+Mission photos go to `maps/<name>/inspections/<time>/`. The `inspection/request` service
+(`aerobloom_interfaces/srv/RequestInspection`) also flies the saved route.
+
+Try goals without the drone on a map's exports, with a pretend drone that flies them:
+
+```bash
+ros2 launch aerobloom_bringup dry_run.launch.py map:=lab
+```
+
+How it works (`aerobloom_navigation/planner.py`): RTAB-Map's occupied voxels become a
+distance field (distance to the nearest obstacle), and A* searches it in 3D keeping
+`safety_radius` (0.4 m) of clearance, preferring the middle of free space and space the
+camera has actually seen (ray traced while mapping). The path is shortcut where line of
+sight allows. The tracker follows it with velocity commands, turning while it moves so the
+camera faces roughly where it is going, slowing for corners and braking for the goal, and
+compensates for VSLAM's pose latency. It replans if a map update blocks the path or the
+drone drifts off it. The Tello only takes velocity sticks, so there is no minimum-snap
+trajectory optimization; its own controller handles attitude and thrust.
 
 Safety:
 - Teleop shows `AUTO` while the navigator flies. Any movement key cancels the goal and
   gives you control back, as do `L`, `Backspace` and `Esc`.
 - If VSLAM stops tracking the drone hovers, and gives up the goal after 8 s.
-- The map has no free-space layer, so anything not seen as occupied counts as free.
-  Planning stays inside the mapped area, but fly goals only through space the camera has
-  actually seen.
+- Unseen space costs 4x (`unseen_cost`; 0 forbids it). Maps made before ray tracing have
+  no free-space layer, so there everything not occupied counts as seen.
 
-Tune with `--ros-args -p name:=value` on the navigator (`max_speed`, `safety_radius`,
-`min_altitude`/`max_altitude`, `resolution`); defaults are at the top of `navigator.py`.
+Tune live, e.g. `ros2 param set /navigator max_speed 0.4` (`safety_radius`,
+`inspect_distance`, `min_altitude`/`max_altitude` above the floor, `resolution`, ...);
+defaults are at the top of `navigator.py`.
 
 ### Camera calibration
 
