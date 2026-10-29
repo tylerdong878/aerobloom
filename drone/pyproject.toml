@@ -1,0 +1,19 @@
+[project]
+name = "drone"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "djitellopy>=2.5.0",
+    "pygame-ce>=2.5.8",
+    "pynput>=1.8",
+]
+
+# the simulator lives in ../sim (test scaffolding, not flight code);
+# dev group so `uv sync` installs it but it isn't a runtime dependency
+[dependency-groups]
+dev = ["tello-sim"]
+
+[tool.uv.sources]
+tello-sim = { path = "../sim", editable = true }
