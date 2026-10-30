@@ -7,9 +7,8 @@
 #include <Adafruit_BME280.h>
 #include <ArduinoJson.h>
 
+#include "config.h"
 #include "wifi_connect.h"
-
-// WIFI_SSID, WIFI_USERNAME, WIFI_PASSWORD and API_URL come from .env
 
 // ====================================
 // SENSOR CONFIGURATION
@@ -122,7 +121,7 @@ bool collectSensorData(JsonDocument &doc) {
 }
 
 // ====================================
-// SEND JSON TO FLASK
+// SEND JSON TO BACKEND
 // ====================================
 
 void sendData(JsonDocument &doc) {
@@ -152,7 +151,7 @@ void sendData(JsonDocument &doc) {
     "application/json"
   );
 
-  Serial.println("Sending data to Flask...");
+  Serial.println("Sending data to backend...");
 
   int responseCode = http.POST(jsonPayload);
 
@@ -186,7 +185,7 @@ void setup() {
   Serial.println("========================");
 
   initializeSensors();
-  connectWiFi();
+  connectWiFi(WIFI_SSID, WIFI_USERNAME, WIFI_PASSWORD);
 
   Serial.println("System initialized!");
 }

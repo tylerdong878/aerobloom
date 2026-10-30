@@ -4,18 +4,18 @@
 #include <WiFi.h>
 #include <esp_mac.h>
 
-static bool tryConnect() {
+static bool tryConnect(const char *ssid, const char *username, const char *password) {
   WiFi.disconnect(true);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  if (strlen(WIFI_USERNAME) > 0) {
+  if (strlen(username) > 0) {
     // no CA cert, so the server certificate is not verified
-    WiFi.begin(WIFI_SSID, WPA2_AUTH_PEAP, WIFI_USERNAME, WIFI_USERNAME, WIFI_PASSWORD);
+    WiFi.begin(ssid, WPA2_AUTH_PEAP, username, username, password);
   } else {
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    WiFi.begin(ssid, password);
   }
 
-  Serial.printf("Connecting to %s", WIFI_SSID);
+  Serial.printf("Connecting to %s", ssid);
   unsigned long start = millis();
   while (WiFi.status() != WL_CONNECTED) {
     if (millis() - start > 30000) {
@@ -30,7 +30,7 @@ static bool tryConnect() {
   return true;
 }
 
-void connectWiFi() {
+void connectWiFi(const char *ssid, const char *username, const char *password) {
   static bool firstCall = true;
   if (firstCall) {
     firstCall = false;
@@ -42,5 +42,5 @@ void connectWiFi() {
       Serial.printf("\nDisconnected, reason %d\n", info.wifi_sta_disconnected.reason);
     }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   }
-  while (!tryConnect()) delay(5000);
+  while (!tryConnect(ssid, username, password)) delay(5000);
 }

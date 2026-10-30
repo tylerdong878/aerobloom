@@ -1,8 +1,11 @@
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
 
-from routers import processing
+from routers import monitoring, processing
 
 
 def operation_id(route: APIRoute) -> str:
@@ -11,7 +14,13 @@ def operation_id(route: APIRoute) -> str:
     return f"{route.tags[0]}-{route.name}"
 
 
-app = FastAPI(generate_unique_id_function=operation_id)
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+    monitoring.create_tables()
+    yield
+
+
+app = FastAPI(generate_unique_id_function=operation_id, lifespan=lifespan)
 
 # Allow your Next.js dev server to call this API
 app.add_middleware(
@@ -23,6 +32,7 @@ app.add_middleware(
 )
 
 app.include_router(processing.router)
+app.include_router(monitoring.router)
 
 
 @app.get("/", tags=["system"])
