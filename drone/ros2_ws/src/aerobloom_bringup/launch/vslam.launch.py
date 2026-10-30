@@ -14,7 +14,8 @@ Set goals with RViz's 2D Goal Pose; the navigator plans in 3D and flies there.
 from pathlib import Path
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import (DeclareLaunchArgument, GroupAction, IncludeLaunchDescription,
+                            OpaqueFunction)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
@@ -60,6 +61,9 @@ def generate_launch_description():
                               description='Localize on the saved map without changing it.'),
         DeclareLaunchArgument('rtabmap_extra', default_value='',
                               description='Extra RTAB-Map arguments, e.g. "--Vis/FeatureType 6".'),
+        DeclareLaunchArgument('map_topics', default_value='/rtabmap',
+                              description='Where the navigator reads the map voxels from.'),
+        DeclareLaunchArgument('rviz_config', default_value='vslam.rviz'),
         DeclareLaunchArgument('nav', default_value='true',
                               description='Start the navigator (idle until it gets a goal).'),
     ]
@@ -126,14 +130,20 @@ def generate_launch_description():
         parameters=[{
             'map_name': LaunchConfiguration('map'),
             'maps_dir': LaunchConfiguration('maps_dir'),
+            'map_topic': [LaunchConfiguration('map_topics'), '/octomap_occupied_space'],
+            'free_topic': [LaunchConfiguration('map_topics'), '/octomap_empty_space'],
         }],
         condition=IfCondition(LaunchConfiguration('nav')),
     )
 
+    # Included launch files leak their arguments into ours; without the scope, the
+    # rviz:=false passed to rtabmap.launch.py would also switch our RViz off
+    rtabmap = GroupAction([rtabmap], scoped=True)
+
     rviz = Node(
         package='rviz2',
         executable='rviz2',
-        arguments=['-d', PathJoinSubstitution([bringup, 'rviz', 'vslam.rviz'])],
+        arguments=['-d', PathJoinSubstitution([bringup, 'rviz', LaunchConfiguration('rviz_config')])],
         condition=IfCondition(LaunchConfiguration('rviz')),
     )
 

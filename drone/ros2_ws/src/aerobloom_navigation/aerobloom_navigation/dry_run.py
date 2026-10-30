@@ -1,10 +1,14 @@
-"""Try navigation on a saved map's exports, without the drone.
+"""Publish a saved map's exports, optionally with a pretend drone.
 
-    ros2 launch aerobloom_bringup dry_run.launch.py map:=lab
+    ros2 launch aerobloom_bringup dry_run.launch.py map:=lab    # dry_run: no drone needed
+    ros2 run aerobloom_navigation map_publisher --ros-args -p map:=lab
 
-Publishes maps/<map>/map_octomap.ply and map_cloud.ply where RTAB-Map would, and a
+Publishes maps/<map>/map_obstacles.ply, map_free.ply and map_cloud.ply (latched) under
+`topic_prefix`. dry_run uses /rtabmap, where RTAB-Map would publish them, and adds a
 pretend drone that flies whatever cmd_vel the navigator sends, starting above the map
 origin (where mapping began, so known free space), `start` z metres above the floor.
+map_publisher uses /map_static: when navigating on a saved map the map does not change,
+so showing and planning on the full-detail exports beats RTAB-Map's live, thinned map.
 """
 import math
 import time
@@ -18,7 +22,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import PointCloud2, PointField
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
-from tf2_ros import TransformBroadcaster
+from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 MAPS_DIR = Path(__file__).resolve().parents[3] / "maps"
 PLY_TYPES = {"float": "<f4", "double": "<f8", "uchar": "u1", "uint8": "u1", "int": "<i4"}
@@ -61,26 +65,39 @@ def to_cloud(v, frame):
 
 
 class DryRun(Node):
-    def __init__(self):
-        super().__init__("dry_run")
+    def __init__(self, name="dry_run", prefix="/rtabmap", pretend_drone=True):
+        super().__init__(name)
         self.declare_parameter("map", "lab")
         self.declare_parameter("maps_dir", str(MAPS_DIR))
         self.declare_parameter("start", [0.0, 0.0, 1.0, 0.0])
+        self.declare_parameter("topic_prefix", prefix)
         folder = Path(self.get_parameter("maps_dir").value) / self.get_parameter("map").value
+        prefix = self.get_parameter("topic_prefix").value
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
         obstacles, free = self.load_voxels(folder)
         floor = float(np.percentile(obstacles["z"], 2))
+        # Phone-made maps start at hand height, so z=0 is not the floor; RViz draws its
+        # grid in this frame to sit on the real floor
+        ft = TransformStamped()
+        ft.header.stamp = self.get_clock().now().to_msg()
+        ft.header.frame_id, ft.child_frame_id = "map", "floor"
+        ft.transform.translation.z = floor
+        ft.transform.rotation.w = 1.0
+        self.floor_tf_ = StaticTransformBroadcaster(self)
+        self.floor_tf_.sendTransform(ft)
         self.pubs_ = []
-        for v, topic in ((obstacles, "/rtabmap/octomap_occupied_space"),
-                         (free, "/rtabmap/octomap_empty_space"),
-                         (self.load(folder / "map_cloud.ply"), "/rtabmap/cloud_map")):
+        for v, topic in ((obstacles, f"{prefix}/octomap_occupied_space"),
+                         (free, f"{prefix}/octomap_empty_space"),
+                         (self.load(folder / "map_cloud.ply"), f"{prefix}/cloud_map")):
             if v is not None:
                 pub = self.create_publisher(PointCloud2, topic, latched)
                 pub.publish(to_cloud(v, "map"))
                 self.pubs_.append(pub)
                 self.get_logger().info(f"{len(v)} points on {topic}")
+        if not pretend_drone:
+            return
 
         x, y, z, yaw = self.get_parameter("start").value
         z += floor
@@ -132,9 +149,9 @@ class DryRun(Node):
         self.tf_.sendTransform(t)
 
 
-def main(args=None):
+def main(args=None, **kwargs):
     rclpy.init(args=args)
-    node = DryRun()
+    node = DryRun(**kwargs)
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
@@ -143,6 +160,10 @@ def main(args=None):
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+
+
+def map_publisher(args=None):
+    main(args, name="map_publisher", prefix="/map_static", pretend_drone=False)
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ setup(
             'navigator = aerobloom_navigation.navigator:main',
             'waypoint = aerobloom_navigation.waypoint:main',
             'dry_run = aerobloom_navigation.dry_run:main',
+            'map_publisher = aerobloom_navigation.dry_run:map_publisher',
         ],
     },
 )

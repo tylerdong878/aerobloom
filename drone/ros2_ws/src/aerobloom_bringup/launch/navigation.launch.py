@@ -11,19 +11,24 @@ then set goals with 2D Goal Pose.
 import sqlite3
 from pathlib import Path
 
+import yaml
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
 # Resolves into src/ because the workspace is built with --symlink-install
 MAPS_DIR = Path(__file__).resolve().parents[3] / 'maps'
 
 # Localizing needs the same features the map was built with. Drone maps and maps from
-# the RTAB-Map iPhone app differ (ORB vs BRIEF), so take them from the database.
-FEATURE_PARAMS = ('Kp/DetectorStrategy', 'Vis/FeatureType', 'BRIEF/Bytes', 'GFTT/QualityLevel',
-                  'Kp/MaxFeatures', 'Vis/MaxFeatures')
+# the RTAB-Map iPhone app differ (ORB vs BRIEF), so take them from the database, along
+# with the AprilTag settings when the map has tag landmarks.
+MAP_PARAMS = ('Kp/DetectorStrategy', 'Vis/FeatureType', 'BRIEF/Bytes', 'GFTT/QualityLevel',
+              'Kp/MaxFeatures', 'Vis/MaxFeatures',
+              'RGBD/MarkerDetection', 'Marker/Dictionary', 'Marker/Length')
 
 
 def feature_args(db):
@@ -32,7 +37,25 @@ def feature_args(db):
                       "AND length(parameters) > 0 ORDER BY time_enter DESC LIMIT 1").fetchone()
     con.close()
     stored = dict(p.split(':', 1) for p in (row[0] if row else '').split(';') if ':' in p)
-    return ' '.join(f'--{k} {stored[k]}' for k in FEATURE_PARAMS if k in stored)
+    return ' '.join(f'--{k} {stored[k]}' for k in MAP_PARAMS if k in stored)
+
+
+def tag_frames(folder):
+    """A static map -> tag_<id> frame for each tag in the map's tag_poses.yaml."""
+    path = folder / 'tag_poses.yaml'
+    if not path.exists():
+        return []
+    tags = (yaml.safe_load(path.read_text()) or {}).get('tags') or {}
+    nodes = []
+    for tid, pose in tags.items():
+        (x, y, z), (qx, qy, qz, qw) = pose['position'], pose['orientation']
+        nodes.append(Node(
+            package='tf2_ros', executable='static_transform_publisher',
+            name=f'tag_{tid}_frame',
+            arguments=['--x', str(x), '--y', str(y), '--z', str(z), '--qx', str(qx),
+                       '--qy', str(qy), '--qz', str(qz), '--qw', str(qw),
+                       '--frame-id', 'map', '--child-frame-id', f'tag_{tid}']))
+    return nodes
 
 
 def include_vslam(context):
@@ -43,7 +66,14 @@ def include_vslam(context):
         raise RuntimeError(
             f"No map '{name}' in {maps_dir}. Saved maps: {', '.join(found) or 'none'}")
 
-    extra = feature_args(maps_dir / name / 'rtabmap.db')
+    # Overrides for settings maps from the iPhone app bring along:
+    # - Mem/GenerateIds=false: live ROS frames have no ids, so every frame would be dropped
+    # - RGBD/OptimizeFromGraphEnd=true: moves the whole map on each localization and rebuilds
+    #   it (10+ s); localizing should move the drone on a fixed map instead
+    # - Vis/MinInliers=25: stricter than the default 20 matches across two different cameras
+    extra = feature_args(maps_dir / name / 'rtabmap.db') + (
+        ' --Mem/GenerateIds true --RGBD/OptimizeFromGraphEnd false --Vis/MinInliers 20'
+        ' --Rtabmap/DetectionRate 2')
     vslam = Path(FindPackageShare('aerobloom_bringup').perform(context)) / 'launch' / 'vslam.launch.py'
     return [IncludeLaunchDescription(
         PythonLaunchDescriptionSource(str(vslam)),
@@ -54,9 +84,16 @@ def include_vslam(context):
             'fresh_map': 'false',
             'nav': 'true',
             'rtabmap_extra': extra,
+            # The map is fixed while localizing: show and plan on the full-detail exports
+            # (map_publisher) rather than RTAB-Map's live, thinned map, which also saves
+            # RTAB-Map rebuilding it on every update
+            'map_topics': '/map_static',
+            'rviz_config': 'navigation.rviz',
             'model': LaunchConfiguration('model').perform(context),
         }.items(),
-    )]
+    )] + tag_frames(maps_dir / name) + [Node(
+        package='aerobloom_navigation', executable='map_publisher', output='screen',
+        parameters=[{'map': name, 'maps_dir': str(maps_dir)}])]
 
 
 def generate_launch_description():

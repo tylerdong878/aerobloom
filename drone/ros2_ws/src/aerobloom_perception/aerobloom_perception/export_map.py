@@ -10,6 +10,7 @@ database on shutdown. Writes next to maps/<name>/rtabmap.db:
     map_obstacles.ply   occupied voxel centres (what the navigator plans around)
     map_free.ply        voxels seen to be empty, when the map was built with ray tracing
     map_cloud.ply       coloured point cloud
+    tag_poses.yaml      AprilTag landmarks, when the map was built with marker detection
 
 map_octomap.ply from rtabmap-export mixes free voxels (white) in with the occupied ones,
 so use map_obstacles.ply / map_free.ply for anything that needs to tell them apart.
@@ -26,6 +27,7 @@ from pathlib import Path
 
 import numpy as np
 import rclpy
+import yaml
 from ament_index_python.packages import get_package_prefix
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.utilities import remove_ros_args
@@ -58,10 +60,11 @@ def main():
         copy = Path(tmp) / "rtabmap.db"
         shutil.copy2(db, copy)
         export_3d(copy, out, args.max_range)
+        export_tags(copy, out, Path(tmp))
         export_grid(copy, out)
 
     for f in ("map.yaml", "map.pgm", "map_octomap.bt", "map_obstacles.ply", "map_free.ply",
-              "map_cloud.ply"):
+              "map_cloud.ply", "tag_poses.yaml"):
         print(f"{'ok' if (out / f).exists() else 'MISSING':8}{out / f}")
 
 
@@ -69,6 +72,24 @@ def export_3d(db, out, max_range):
     print("Exporting point cloud and OctoMap...")
     run(["rtabmap-export", "--cloud", "--octomap", "--max_range", str(max_range),
          "--output", "map", "--output_dir", str(out), str(db)])
+
+
+def export_tags(db, out, tmp):
+    """Landmark poses to YAML. RTAB-Map stores tag N as landmark -N."""
+    run(["rtabmap-export", "--poses_landmark", "--output", "tags", "--output_dir", str(tmp),
+         str(db)])
+    tags = {}
+    for line in (tmp / "tags_landmark_poses.txt").read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        _, x, y, z, qx, qy, qz, qw, lid = line.split()
+        tags[-int(float(lid))] = {"position": [round(float(v), 4) for v in (x, y, z)],
+                                  "orientation": [round(float(v), 5) for v in (qx, qy, qz, qw)]}
+    if tags:
+        (out / "tag_poses.yaml").write_text(
+            "# Tag pose in map: position (m), orientation quaternion (x, y, z, w); the tag's z\n"
+            "# axis points out of its face. From RTAB-Map landmarks via export_map.\n"
+            + yaml.safe_dump({"tags": dict(sorted(tags.items()))}, sort_keys=False))
 
 
 def export_grid(db, out):

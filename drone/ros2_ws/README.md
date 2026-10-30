@@ -131,22 +131,52 @@ use `map_obstacles.ply` when you need only obstacles. For a readable 3D model, e
 textured mesh with `rtabmap-export --mesh --texture maps/<name>/rtabmap.db` and open it in
 MeshLab, or browse the map with `rtabmap-databaseViewer maps/<name>/rtabmap.db`.
 
-#### Maps from the RTAB-Map iPhone app
+#### Maps from the RTAB-Map iPhone app (with AprilTags)
 
-A LiDAR iPhone/iPad Pro makes far better maps than the drone. In the app, share the map's
-`.db` (Files app, On My iPhone, RTAB-Map), then rebuild it with 3D obstacle grids:
+A LiDAR iPhone/iPad Pro makes far better maps than the drone, and is how we map now. Put
+the AprilTags up first (36h11, 15 cm; IDs above 0, since RTAB-Map rejects tag 0), scan
+slowly passing each tag within ~1.5 m, then share the map's `.db` from the Files app (On My
+iPhone, RTAB-Map; "Export" in the app gives a mesh, not the database).
+
+Rebuild it for our setup. Three things differ from the phone:
+- The app writes RTAB-Map 0.24 databases and ours is 0.23, which refuses them. The table
+  layout is identical, so relabel a copy.
+- The app uses BRIEF features, which our OpenCV can't compute, so localizing would crash.
+  `--Mem/UseOdomFeatures false` re-extracts ORB features from the stored images.
+- Tags are detected and stored as landmarks, plus 3D obstacle grids with free space.
 
 ```bash
-mkdir -p maps/phone1
-rtabmap-reprocess -pub_loops --RGBD/CreateOccupancyGrid true --Grid/3D true \
-  --Grid/RayTracing true --Grid/RangeMax 5 "phone_scan.db" maps/phone1/rtabmap.db
-ros2 run aerobloom_perception export_map phone1
+cp phone_scan.db /tmp/scan.db
+python3 -c "import sqlite3; c = sqlite3.connect('/tmp/scan.db'); c.execute(\"update Admin set version='0.23.13'\"); c.commit()"
+mkdir -p maps/lab
+rtabmap-reprocess -pub_loops --Mem/UseOdomFeatures false --Kp/DetectorStrategy 8 \
+  --Vis/FeatureType 8 --Kp/MaxFeatures 500 --Vis/MaxFeatures 1000 --GFTT/QualityLevel 0.001 \
+  --Mem/GenerateIds true --RGBD/MarkerDetection true --Marker/Dictionary 20 \
+  --Marker/Length 0.15 --RGBD/CreateOccupancyGrid true --Grid/3D true --Grid/RayTracing true \
+  --Grid/RangeMax 5 /tmp/scan.db maps/lab/rtabmap.db
+ros2 run aerobloom_perception export_map lab      # also writes tag_poses.yaml
 ```
 
-`navigation.launch.py` reads the feature settings from the map, so phone maps (BRIEF) and
-drone maps (ORB) both localize with the right ones. Altitudes are measured from the floor
-because phone maps start at hand height. Whether the drone's camera reliably localizes in
-a phone map is still being tested: try it by carrying the drone (not flying) first.
+`rtabmap-info maps/lab/rtabmap.db` should show `dim=32` words and a `Landmark:` count. The
+tags appear in RViz as `tag_<id>` frames under `map`.
+
+`navigation.launch.py` reads the map's feature and tag settings from the database and
+overrides the phone settings that break live localization (frame ids, re-optimizing the
+whole map on each fix). It shows and plans on the exported files (`map_publisher`, topics
+under `/map_static`) since the map does not change while localizing, and draws the RViz
+grid on the floor (`floor` frame), as phone maps start at hand height.
+
+To check localization before flying, carry the drone (motors off) from where the scan
+started, facing a tag; it is localized once `ros2 run tf2_ros tf2_echo map base_link`
+prints a pose and `base_link` shows up in the right place in RViz.
+
+#### Tello state and odometry
+
+`camera_feed_publisher` publishes the raw state packet on `tello/state`
+(`aerobloom_interfaces/msg/TelloState`, the Tello's own units). `tello_odometry` turns it
+into `nav_msgs/Odometry` on `tello/odom`. Measured on our drone: speeds are dm/s in the frame
+the yaw reading uses (not the body frame), y right and z down, yaw clockwise; speeds and ToF
+only read while flying, in 0.1 m/s steps, so it is a short-term guess, not a position.
 
 ### Navigation
 
@@ -217,9 +247,9 @@ defaults are at the top of `navigator.py`.
 
 ### Camera calibration
 
-`aerobloom_bringup/config/tello_camera.yaml` holds approximate intrinsics from another
-project. Depth scale and the map's accuracy depend on them, so calibrate our Tello once
-with a printed checkerboard (`--size` counts inner corners, `--square` is in metres):
+`aerobloom_bringup/config/tello_camera.yaml` is our Tello calibrated at 960x720 (0.27 px
+median error). Redo it for a different drone with a checkerboard, printed or on a monitor
+(`--size` counts inner corners, `--square` is in metres):
 
 ```bash
 ros2 launch aerobloom_bringup camera_feed.launch.py publish_raw:=true
