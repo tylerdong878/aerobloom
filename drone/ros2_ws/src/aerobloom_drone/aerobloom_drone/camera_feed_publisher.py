@@ -13,6 +13,7 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CompressedImage, Image
+from aerobloom_interfaces.msg import TelloState
 from std_msgs.msg import Int32, String
 
 # The Tello streams from one camera at a time. 'downvision 0/1' switches.
@@ -139,6 +140,8 @@ class CameraFeedPublisher(Node):
             Twist, "cmd_vel", self.cmd_vel_callback, 10, callback_group=commands)
         self.battery_pub_ = self.create_publisher(Int32, "tello/battery", 10)
         self.create_timer(1.0, self.battery_callback)
+        self.state_pub_ = self.create_publisher(TelloState, "tello/state", 10)
+        self.create_timer(0.1, self.state_callback)
         self.create_timer(0.1, self.watchdog_callback)
 
 
@@ -309,6 +312,21 @@ class CameraFeedPublisher(Node):
 
     def battery_callback(self):
         self.battery_pub_.publish(Int32(data=self.tello_.get_battery()))
+
+
+    def state_callback(self):
+        state = self.tello_.get_current_state()
+        if not state:
+            return
+        msg = TelloState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = "base_link"
+        for field in ("pitch", "roll", "yaw", "vgx", "vgy", "vgz", "h", "tof", "bat",
+                      "templ", "temph", "time"):
+            setattr(msg, field, int(state.get(field, 0)))
+        for field in ("agx", "agy", "agz", "baro"):
+            setattr(msg, field, float(state.get(field, 0.0)))
+        self.state_pub_.publish(msg)
 
 
     def destroy_node(self):

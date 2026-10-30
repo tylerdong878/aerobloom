@@ -14,6 +14,8 @@
   <depend>std_msgs</depend>
   <depend>sensor_msgs</depend>
   <depend>geometry_msgs</depend>
+  <depend>tf2_ros</depend>
+  <depend>nav_msgs</depend>
   <depend>aerobloom_interfaces</depend>
   <depend>python3-numpy</depend>
   <depend>python3-opencv</depend>
