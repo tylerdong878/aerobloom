@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { ProcessingAnalyseUploadedFrameData, ProcessingAnalyseUploadedFrameErrors, ProcessingAnalyseUploadedFrameResponses, SystemHelloData, SystemHelloResponses, SystemReadRootData, SystemReadRootResponses } from './types.gen';
+import type { MonitoringLatestReadingData, MonitoringLatestReadingResponses, MonitoringSaveReadingData, MonitoringSaveReadingErrors, MonitoringSaveReadingResponses, ProcessingAnalyseUploadedFrameData, ProcessingAnalyseUploadedFrameErrors, ProcessingAnalyseUploadedFrameResponses, SystemHelloData, SystemHelloResponses, SystemReadRootData, SystemReadRootResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -32,6 +32,27 @@ export const processingAnalyseUploadedFrame = <ThrowOnError extends boolean = fa
         ...options.headers
     }
 });
+
+/**
+ * Save Reading
+ *
+ * Store one reading. The ESP32 calls this; see API_URL in monitoring/firmware/include/secrets.h.
+ */
+export const monitoringSaveReading = <ThrowOnError extends boolean = false>(options: Options<MonitoringSaveReadingData, ThrowOnError>): RequestResult<MonitoringSaveReadingResponses, MonitoringSaveReadingErrors, ThrowOnError> => (options.client ?? client).post<MonitoringSaveReadingResponses, MonitoringSaveReadingErrors, ThrowOnError>({
+    url: '/api/monitoring/readings',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Latest Reading
+ *
+ * The most recent reading, or null before the ESP32 has sent any.
+ */
+export const monitoringLatestReading = <ThrowOnError extends boolean = false>(options?: Options<MonitoringLatestReadingData, ThrowOnError>): RequestResult<MonitoringLatestReadingResponses, unknown, ThrowOnError> => (options?.client ?? client).get<MonitoringLatestReadingResponses, unknown, ThrowOnError>({ url: '/api/monitoring/readings/latest', ...options });
 
 /**
  * Read Root

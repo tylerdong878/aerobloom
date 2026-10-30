@@ -218,3 +218,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# SQLite file the monitoring router writes sensor readings to
+monitoring.db
