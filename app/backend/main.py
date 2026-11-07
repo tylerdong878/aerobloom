@@ -5,7 +5,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
 
-from routers import monitoring, processing
+from database import create_tables
+from routers import activity, drone, garden, monitoring, processing, schedule
 
 
 def operation_id(route: APIRoute) -> str:
@@ -16,7 +17,7 @@ def operation_id(route: APIRoute) -> str:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
-    monitoring.create_tables()
+    create_tables()
     yield
 
 
@@ -33,6 +34,10 @@ app.add_middleware(
 
 app.include_router(processing.router)
 app.include_router(monitoring.router)
+app.include_router(garden.router)
+app.include_router(schedule.router)
+app.include_router(activity.router)
+app.include_router(drone.router)
 
 
 @app.get("/", tags=["system"])
