@@ -6,7 +6,7 @@ import { litersFor } from "./garden";
 import { bedStatus, STATUS_LOOK } from "./status";
 import type {
   Bed,
-  BedSettings,
+  BedInput,
   BedSnapshot,
   Detection,
   EventPage,
@@ -59,6 +59,8 @@ function prng(seed: number) {
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const gridX = (col: number) => Math.round((0.6 + col * 1.4) * 10) / 10;
+const gridY = (row: number) => Math.round((0.6 + row * 1.6) * 10) / 10;
 const round1 = (v: number) => Math.round(v * 10) / 10;
 const iso = (t: number) => new Date(t).toISOString();
 
@@ -119,7 +121,7 @@ function getWorld() {
 }
 
 function bedSeed(id: number) {
-  return SEEDS.find((s) => s.id === id)!;
+  return SEEDS.find((s) => s.id === id) ?? { ...SEEDS[0], id, bias: 0, shade: 1 };
 }
 
 function createWorld(now: number): World {
@@ -135,10 +137,11 @@ function createWorld(now: number): World {
       threshold_pct: s.threshold,
       water_seconds: s.seconds,
       auto_water: s.auto,
+      waypoint: `bed_${s.id}`,
       row,
       col,
-      x_m: round1(0.6 + col * 1.4),
-      y_m: round1(0.6 + row * 1.6),
+      x_m: gridX(col),
+      y_m: gridY(row),
     };
   });
 
@@ -327,7 +330,7 @@ function createWorld(now: number): World {
       phase: "hover",
       target: 3,
       resumeTo: "flying",
-      pos: { x: bed3.x_m, y: bed3.y_m, alt: 1.2, yaw: 92 },
+      pos: { x: bed3.x_m!, y: bed3.y_m!, alt: 1.2, yaw: 92 },
       flightStart: missionStart,
     },
     battery: 98 - 210 * DRAIN_PCT_S,
@@ -394,7 +397,7 @@ function addEvent(w: World, event: Omit<HistoryEvent, "id" | "ts"> & { ts?: stri
 function stopPoint(w: World, stop: MissionStop) {
   if (stop.kind === "bed") {
     const bed = w.beds.find((b) => b.id === stop.bed_id)!;
-    return { x: bed.x_m, y: bed.y_m };
+    return { x: bed.x_m ?? gridX(bed.col), y: bed.y_m ?? gridY(bed.row) };
   }
   return HOME;
 }
@@ -701,12 +704,35 @@ export const mockApi = {
     return snapshot(w, findBed(w, id));
   },
 
-  async updateBed(id: number, patch: Partial<BedSettings>): Promise<BedSnapshot> {
+  async updateBed(id: number, patch: Partial<BedInput>): Promise<BedSnapshot> {
     await wait();
     const w = getWorld();
     const bed = findBed(w, id);
     Object.assign(bed, patch);
     return snapshot(w, bed);
+  },
+
+  async createBed(input: BedInput): Promise<BedSnapshot> {
+    await wait();
+    const w = getWorld();
+    const taken = new Set(w.beds.map((b) => `${b.row},${b.col}`));
+    let slot = 0;
+    while (taken.has(`${Math.floor(slot / 3)},${slot % 3}`)) slot++;
+    const id = Math.max(0, ...w.beds.map((b) => b.id)) + 1;
+    const row = Math.floor(slot / 3);
+    const col = slot % 3;
+    const bed: Bed = { ...input, id, row, col, x_m: gridX(col), y_m: gridY(row) };
+    w.beds.push(bed);
+    w.moisture.set(id, 45);
+    w.readings.set(id, [{ ts: iso(Date.now()), moisture_pct: 45, ...climate(Date.now(), 1, w.rand) }]);
+    return snapshot(w, bed);
+  },
+
+  async deleteBed(id: number): Promise<void> {
+    await wait();
+    const w = getWorld();
+    findBed(w, id);
+    w.beds = w.beds.filter((b) => b.id !== id);
   },
 
   async getReadings(id: number, days: number): Promise<Reading[]> {

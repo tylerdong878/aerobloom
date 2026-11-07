@@ -48,8 +48,8 @@ export function GardenMap({
   const t = drone.online ? live.telemetry : null;
   const current = mission?.stops.find((s) => s.status === "current");
   const hoveringAt = mission && mission.hover_s !== null && current?.kind === "bed" ? current.bed_id : null;
-  const docked = !t || (!t.flying && project(t.x_m, t.y_m).top > 100);
-  const markerPos = t && !hoveringAt && !docked ? project(t.x_m, t.y_m) : null;
+  const docked = !t || (!t.flying && (!project || project(t.x_m, t.y_m).top > 100));
+  const markerPos = t && project && !hoveringAt && !docked ? project(t.x_m, t.y_m) : null;
 
   const route = mission
     ? smoothPath([

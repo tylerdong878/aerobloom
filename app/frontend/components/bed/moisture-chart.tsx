@@ -30,10 +30,12 @@ export function MoistureChart({
   days: number;
 }) {
   const last = readings.at(-1);
-  if (!last) {
+  const hasMoisture = readings.some((r) => r.moisture_pct !== null);
+  if (!last || (!hasMoisture && inspections.length === 0)) {
     return (
-      <p className="flex h-[260px] items-center justify-center rounded-xl bg-bg text-sm text-ink-muted">
-        No readings in this range yet.
+      <p className="flex h-[260px] items-center justify-center rounded-xl bg-bg px-6 text-center text-sm text-ink-muted">
+        No moisture or stress data yet. Moisture appears once a soil sensor is wired to this bed, and
+        stress after the drone&apos;s first inspection.
       </p>
     );
   }

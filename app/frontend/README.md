@@ -65,18 +65,13 @@ The frontend is built against these. Shapes are in `lib/types.ts`.
 
 | Endpoint | Status |
 | --- | --- |
-| `GET /api/monitoring/readings/latest` | Exists. Feeds the irrigation node card and header pill. |
-| `GET /api/beds`, `GET/PATCH /api/beds/{id}` | To build |
-| `GET /api/beds/{id}/readings?days=`, `/inspections?days=&limit=`, `/watering?days=` | To build |
-| `GET /api/summary` | To build: water used today, last inspection, next flight |
-| `GET /api/missions/current`, `POST /api/missions`, `POST /api/missions/{id}/command` | To build, via the ROS 2 bridge |
-| `POST /api/water` | To build, once the pump is on the ESP32 |
-| `GET/PUT /api/schedule` | To build |
-| `GET /api/events?type=&bed=&cursor=&limit=`, `GET /api/events.csv` | To build |
-| WebSocket `/ws` | To build: `telemetry`, `mission`, `detection`, `log`, `node`, `event` messages |
-| MJPEG `/video` | To build |
-
-Until `/ws` exists, the node card polls the monitoring endpoint every 5 seconds.
+| `GET/POST /api/beds`, `GET/PATCH/DELETE /api/beds/{id}` | Done |
+| `GET /api/beds/{id}/readings`, `/inspections`, `/watering` | Done. Air comes from the Caretaker; moisture is null until soil sensors exist |
+| `GET /api/summary`, `GET/PUT /api/schedule`, `GET /api/events`, `/api/events.csv` | Done |
+| WebSocket `/ws` | Pushes `node` messages from the Caretaker. Drone messages (`telemetry`, `mission`, `detection`, `log`) wait on the ROS 2 bridge |
+| `GET /api/missions/current`, `POST /api/missions`, `POST /api/missions/{id}/command` | Answer "bridge not running" until the ROS 2 bridge exists |
+| `POST /api/water` | Answers "no pump connected" until the ESP32 drives a pump |
+| MJPEG `/video` | To build, with the bridge |
 
 ## Checks
 

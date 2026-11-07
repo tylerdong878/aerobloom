@@ -6,7 +6,7 @@ import { ApiError } from "./errors";
 import { mockApi } from "./mock";
 import { isDemo } from "./mode";
 import type {
-  BedSettings,
+  BedInput,
   BedSnapshot,
   EventPage,
   EventType,
@@ -65,8 +65,14 @@ export const api = {
   getBed: (id: number): Promise<BedSnapshot> =>
     isDemo() ? mockApi.getBed(id) : request(`/api/beds/${id}`),
 
-  updateBed: (id: number, patch: Partial<BedSettings>): Promise<BedSnapshot> =>
+  createBed: (input: BedInput): Promise<BedSnapshot> =>
+    isDemo() ? mockApi.createBed(input) : request("/api/beds", json("POST", input)),
+
+  updateBed: (id: number, patch: Partial<BedInput>): Promise<BedSnapshot> =>
     isDemo() ? mockApi.updateBed(id, patch) : request(`/api/beds/${id}`, json("PATCH", patch)),
+
+  deleteBed: (id: number): Promise<void> =>
+    isDemo() ? mockApi.deleteBed(id) : request(`/api/beds/${id}`, { method: "DELETE" }),
 
   getReadings: (id: number, days: number): Promise<Reading[]> =>
     isDemo() ? mockApi.getReadings(id, days) : request(`/api/beds/${id}/readings${query({ days })}`),

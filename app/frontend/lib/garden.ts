@@ -18,14 +18,15 @@ export function gridSize(beds: Pick<Bed, "row" | "col">[]) {
  * land outside 0 to 100.
  */
 export function makeProjector(beds: Bed[]) {
+  if (!beds.length || beds.some((b) => b.x_m === null || b.y_m === null)) return null;
   const { cols, rows } = gridSize(beds);
   const axis = (key: "x_m" | "y_m", cell: "col" | "row", count: number) => {
     const first = beds.reduce((a, b) => (b[cell] < a[cell] ? b : a));
     const last = beds.reduce((a, b) => (b[cell] > a[cell] ? b : a));
     const span = last[cell] - first[cell];
-    const metres = last[key] - first[key];
+    const metres = last[key]! - first[key]!;
     const perCell = span > 0 && metres !== 0 ? metres / span : 1;
-    return (value: number) => ((first[cell] + 0.5 + (value - first[key]) / perCell) / count) * 100;
+    return (value: number) => ((first[cell] + 0.5 + (value - first[key]!) / perCell) / count) * 100;
   };
   const px = axis("x_m", "col", cols);
   const py = axis("y_m", "row", rows);

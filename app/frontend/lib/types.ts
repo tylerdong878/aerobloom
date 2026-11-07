@@ -6,17 +6,19 @@ export type BedStatus = "healthy" | "watch" | "needs_water";
 export interface Bed {
   id: number;
   crop: string;
-  planted_on: string;
+  planted_on: string | null;
   plant_count: number;
   threshold_pct: number;
   water_seconds: number;
   auto_water: boolean;
+  /** The drone waypoint next to this bed, e.g. "bed_1". */
+  waypoint: string | null;
   /** Cell in the garden map grid. */
   row: number;
   col: number;
-  /** Bed center in the drone's map frame, metres. */
-  x_m: number;
-  y_m: number;
+  /** Bed center in the drone's map frame, metres. Null until mapped. */
+  x_m: number | null;
+  y_m: number | null;
 }
 
 /** A bed with its latest sensor reading and inspection (GET /api/beds). */
@@ -30,6 +32,12 @@ export interface BedSnapshot extends Bed {
 }
 
 export type BedSettings = Pick<Bed, "threshold_pct" | "water_seconds" | "auto_water">;
+
+/** What a person enters when adding or editing a bed. */
+export type BedInput = Pick<
+  Bed,
+  "crop" | "planted_on" | "plant_count" | "threshold_pct" | "water_seconds" | "auto_water" | "waypoint"
+>;
 
 export interface Reading {
   ts: string;

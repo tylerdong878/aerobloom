@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 
 import { Async, Dot, LoadingBlock, PageBody, PageHeader, Panel, StatCard, StatGrid } from "@/components/common";
 import { ConfirmAction } from "@/components/confirm-action";
+import { BedForm } from "@/components/bed/bed-form";
 import { RecentActivity, NodeCard } from "@/components/garden/activity";
 import { GardenMap } from "@/components/garden/garden-map";
 import { SelectedBed } from "@/components/garden/selected-bed";
@@ -80,19 +81,36 @@ export function DashboardView() {
             </Panel>
           }
         >
-          {(data) => (
+          {(data) =>
+            data.length === 0 ? (
+              <Panel title="Set up your garden" className="flex-[999_1_640px]">
+                <div className="bg-garden-grid flex flex-col items-start gap-4 rounded-xl p-6 sm:p-8">
+                  <p className="max-w-md text-[15px]">
+                    Add the beds, pots or rows you grow in. Each one gets its own moisture threshold, watering
+                    time, and the drone waypoint it inspects from.
+                  </p>
+                  <BedForm
+                    onSaved={() => {
+                      beds.reload();
+                      summary.reload();
+                    }}
+                  />
+                </div>
+              </Panel>
+            ) : (
             <GardenMap
               beds={data}
               selectedId={selected?.id ?? null}
               onSelect={(id) => router.replace(`/?bed=${id}`, { scroll: false })}
             />
-          )}
+            )
+          }
         </Async>
 
         <div className="flex min-w-0 flex-[1_1_380px] flex-col gap-5">
           {selected ? (
             <SelectedBed bed={selected} />
-          ) : beds.error ? null : (
+          ) : beds.error || beds.data?.length === 0 ? null : (
             <Panel>
               <LoadingBlock rows={6} />
             </Panel>
@@ -178,10 +196,10 @@ function Stats({
   reservoir: number | null;
   now: number;
 }) {
-  if (!beds && failed) {
+  if ((!beds && failed) || beds?.length === 0) {
     return (
       <StatGrid>
-        <StatCard label="Beds healthy" value="—" hint="No bed data yet" />
+        <StatCard label="Beds healthy" value="—" hint={beds?.length === 0 ? "Add a bed to start" : "No bed data yet"} />
         <StatCard label="Avg soil moisture" value="—" hint="No moisture sensors yet" />
         <StatCard label="Water used today" value="—" hint={reservoir !== null ? `Reservoir at ${reservoir}%` : "No pump data yet"} />
         <StatCard label="Next inspection" value="—" hint="No schedule yet" />

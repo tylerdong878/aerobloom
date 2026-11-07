@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { Async, ErrorState, LoadingBlock, PageBody, PageHeader, Panel, Segmented, StatCard, StatGrid, StatusPill } from "@/components/common";
 import { AutoWaterForm, PhotoGrid, WateringTable } from "@/components/bed/bed-parts";
+import { BedForm } from "@/components/bed/bed-form";
 import { ChartLegend, MoistureChart } from "@/components/bed/moisture-chart";
 import { ConfirmAction } from "@/components/confirm-action";
 import { buttonVariants } from "@/components/ui/button";
@@ -105,11 +106,12 @@ function BedDetail({ bed, refreshKey, onSaved }: { bed: BedSnapshot; refreshKey:
             <StatusPill status={status} />
           )
         }
-        subtitle={`Planted ${fmtDate(bed.planted_on)} · ${bed.plant_count} plants · ${
+        subtitle={`${bed.planted_on ? `Planted ${fmtDate(`${bed.planted_on}T12:00:00`)} · ` : ""}${bed.plant_count} plant${bed.plant_count === 1 ? "" : "s"} · ${
           bed.inspected_at ? `last inspected ${fmtWhen(bed.inspected_at, now)}` : "not inspected yet"
         }`}
         actions={
           <>
+            <BedForm bed={bed} onSaved={onSaved} onDeleted={() => router.push("/beds")} />
             {isMissionActive(live.mission) ? (
               <Link href="/mission" className={buttonVariants({ variant: "outline", size: "touch" })}>
                 View live mission
@@ -148,9 +150,21 @@ function BedDetail({ bed, refreshKey, onSaved }: { bed: BedSnapshot; refreshKey:
           label="Soil moisture"
           value={bed.moisture_pct === null ? "—" : `${bed.moisture_pct}%`}
           valueClassName={look?.text}
-          hint={change === null ? "No trend yet" : change === 0 ? "Steady this week" : `${change > 0 ? "Up" : "Down"} ${Math.abs(change)} pts this week`}
+          hint={
+            bed.moisture_pct === null
+              ? "No soil sensor yet"
+              : change === null
+                ? "No trend yet"
+                : change === 0
+                  ? "Steady this week"
+                  : `${change > 0 ? "Up" : "Down"} ${Math.abs(change)} pts this week`
+          }
         />
-        <StatCard label="Plant stress" value={fmtStress(bed.stress)} hint="0 is healthy, 1 is severe" />
+        <StatCard
+          label="Plant stress"
+          value={fmtStress(bed.stress)}
+          hint={bed.stress === null ? "After the first inspection" : "0 is healthy, 1 is severe"}
+        />
         <StatCard
           label="Light"
           value={lightLabel(bed.light_lux)}

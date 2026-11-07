@@ -55,7 +55,11 @@ export function SelectedBed({ bed }: { bed: BedSnapshot }) {
           </span>
         </div>
         <div className="mt-2 h-20">
-          {readings.data ? (
+          {readings.data && !readings.data.some((r) => r.moisture_pct !== null) ? (
+            <p className="flex size-full items-center justify-center rounded-lg bg-bg text-xs text-ink-muted">
+              No soil sensor on this bed yet
+            </p>
+          ) : readings.data ? (
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={readings.data} margin={{ top: 4, right: 0, bottom: 4, left: 0 }}>
                 <YAxis hide domain={[0, 80]} />

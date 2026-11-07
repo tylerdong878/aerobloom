@@ -3,7 +3,8 @@
 import Link from "next/link";
 
 import { PlantCluster } from "@/components/art";
-import { Async, Meter, PageBody, PageHeader, StatusPill } from "@/components/common";
+import { BedForm } from "@/components/bed/bed-form";
+import { Async, EmptyState, Meter, PageBody, PageHeader, StatusPill } from "@/components/common";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { fmtStress, fmtWhen } from "@/lib/format";
@@ -17,9 +18,19 @@ export function BedsView() {
 
   return (
     <PageBody>
-      <PageHeader title="Beds" subtitle="Soil moisture from the Caretaker, stress from the latest drone inspection" />
+      <PageHeader
+        title="Beds"
+        subtitle="Soil moisture from the Caretaker, stress from the latest drone inspection"
+        actions={beds.data ? <BedForm onSaved={beds.reload} /> : undefined}
+      />
       <Async
         res={beds}
+        isEmpty={(list) => list.length === 0}
+        empty={
+          <EmptyState title="No beds yet" className="border border-line bg-surface py-12">
+            Add each raised bed, pot or row you want the drone to inspect and the Caretaker to water.
+          </EmptyState>
+        }
         loading={
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 6 }, (_, i) => (
@@ -51,13 +62,27 @@ export function BedsView() {
                     <span className="flex flex-col gap-1.5">
                       <span className="flex justify-between text-xs text-ink-muted">
                         <span>Soil moisture · dry under {bed.threshold_pct}%</span>
-                        <span className="font-mono text-ink">{bed.moisture_pct ?? "—"}%</span>
+                        <span className="font-mono text-ink">
+                          {bed.moisture_pct === null ? "No sensor yet" : `${bed.moisture_pct}%`}
+                        </span>
                       </span>
                       <Meter value={bed.moisture_pct ?? 0} barClassName={status ? STATUS_LOOK[status].bar : undefined} />
                     </span>
                     <span className="text-[13px] text-ink-muted">
-                      Stress <span className="font-mono text-ink">{fmtStress(bed.stress)}</span>
-                      {bed.inspected_at && ` · inspected ${fmtWhen(bed.inspected_at, now)}`}
+                      {bed.inspected_at ? (
+                        <>
+                          Stress <span className="font-mono text-ink">{fmtStress(bed.stress)}</span> · inspected{" "}
+                          {fmtWhen(bed.inspected_at, now)}
+                        </>
+                      ) : (
+                        "Not inspected yet"
+                      )}
+                      {bed.waypoint && (
+                        <>
+                          {" · "}
+                          <span className="font-mono">{bed.waypoint}</span>
+                        </>
+                      )}
                     </span>
                   </Link>
                 </li>
