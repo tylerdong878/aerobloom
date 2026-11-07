@@ -14,7 +14,7 @@ import {
   monitoringLatestReading,
   type Reading,
   type StoredReading,
-} from "@/lib/api";
+} from "@/lib/client";
 
 // The ESP32 sends a reading every 5 seconds, so poll at the same rate.
 const POLL_INTERVAL_MS = 5000;

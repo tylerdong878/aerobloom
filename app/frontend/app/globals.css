@@ -4,11 +4,67 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* AeroBloom design tokens (design/BUILD_GUIDE.md). Components use these names only. */
+@theme {
+  --color-bg: #f3f0e6;
+  --color-surface: #fbfaf5;
+  --color-line: #e2ddcd;
+  --color-line-strong: #cfc9b6;
+  --color-ink: #22291e;
+  --color-ink-muted: #57594c;
+  --color-olive: #2f3a2a;
+  --color-ok: #4f6e3b;
+  --color-ok-soft: #e5ecda;
+  --color-ok-text: #2f4a22;
+  --color-watch: #c4922f;
+  --color-watch-soft: #f6ead0;
+  --color-watch-text: #6e4b0c;
+  --color-alert: #a1452b;
+  --color-alert-soft: #f4e0d8;
+  --color-alert-text: #7a2f1a;
+  --color-water: #bfd0e6;
+  --color-water-soft: #dde7f2;
+  --color-water-text: #1f3f63;
+  --color-feed: #1e2619;
+
+  /* Supporting neutrals from the mockups */
+  --color-sand: #ece8db;
+  --color-sand-text: #3e4036;
+  --color-track: #e8e3d3;
+  --color-map: #f1ede0;
+  --color-map-grid: #e6e1d1;
+  --color-path: #8c8a78;
+
+  /* Camera feed and HUD */
+  --color-hud: #e0b356;
+  --color-hud-ink: #e9ede2;
+  --color-hud-muted: #a9b39c;
+  --color-hud-scrim: rgb(20 26 17 / 0.62);
+  --color-rec: #e58c6e;
+  --color-canopy-1: #22301c;
+  --color-canopy-2: #2c3a23;
+  --color-canopy-3: #3c5130;
+  --color-canopy-4: #4c6a3a;
+  --color-canopy-5: #56763f;
+  --color-canopy-6: #8f7a3a;
+
+  /* Plant illustrations, by status */
+  --color-leaf-ok: #7e9a63;
+  --color-leaf-ok-dark: #4f6e3b;
+  --color-leaf-watch: #b4a866;
+  --color-leaf-watch-dark: #7f8a45;
+  --color-leaf-dry: #b2a060;
+  --color-leaf-dry-dark: #8c7a3c;
+
+  --radius-card: 16px;
+  --radius-btn: 10px;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-dm-sans), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -48,73 +104,40 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* shadcn components read these, so they pick up the AeroBloom palette. */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
-
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --background: var(--color-bg);
+  --foreground: var(--color-ink);
+  --card: var(--color-surface);
+  --card-foreground: var(--color-ink);
+  --popover: var(--color-surface);
+  --popover-foreground: var(--color-ink);
+  --primary: var(--color-olive);
+  --primary-foreground: var(--color-surface);
+  --secondary: var(--color-sand);
+  --secondary-foreground: var(--color-ink);
+  --muted: var(--color-sand);
+  --muted-foreground: var(--color-ink-muted);
+  --accent: var(--color-ok-soft);
+  --accent-foreground: var(--color-ink);
+  --destructive: var(--color-alert);
+  --border: var(--color-line);
+  --input: var(--color-line-strong);
+  --ring: var(--color-olive);
+  --chart-1: var(--color-olive);
+  --chart-2: var(--color-watch);
+  --chart-3: var(--color-alert);
+  --chart-4: var(--color-ok);
+  --chart-5: var(--color-water);
+  --radius: 10px;
+  --sidebar: var(--color-surface);
+  --sidebar-foreground: var(--color-ink);
+  --sidebar-primary: var(--color-olive);
+  --sidebar-primary-foreground: var(--color-surface);
+  --sidebar-accent: var(--color-ok-soft);
+  --sidebar-accent-foreground: var(--color-ink);
+  --sidebar-border: var(--color-line);
+  --sidebar-ring: var(--color-olive);
 }
 
 @layer base {
@@ -126,5 +149,27 @@
   }
   html {
     @apply font-sans;
+  }
+  a {
+    @apply text-olive hover:text-ok;
+  }
+}
+
+@layer utilities {
+  .bg-garden-grid {
+    background-color: var(--color-map);
+    background-image:
+      linear-gradient(var(--color-map-grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--color-map-grid) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+}
+
+@keyframes canopy-drift {
+  from {
+    transform: translate(0, 0) scale(1.04);
+  }
+  to {
+    transform: translate(-16px, 10px) scale(1.07);
   }
 }
