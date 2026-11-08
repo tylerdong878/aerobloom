@@ -288,29 +288,6 @@ export function WateringSchedule({
                     }
                   />
                 </div>
-                <div className="flex items-center justify-between gap-4">
-                  <Label htmlFor="flag-watering">Water when a photo shows stress</Label>
-                  <Switch
-                    id="flag-watering"
-                    checked={settings.rules.drone_flag_watering}
-                    onCheckedChange={(drone_flag_watering) =>
-                      change((current) => ({ ...current, rules: { ...current.rules, drone_flag_watering } }))
-                    }
-                  />
-                </div>
-                <SliderRow
-                  label="Stress above"
-                  value={settings.rules.drone_flag_stress}
-                  shown={settings.rules.drone_flag_stress.toFixed(2)}
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  disabled={!settings.rules.drone_flag_watering}
-                  onChange={(drone_flag_stress) =>
-                    change((current) => ({ ...current, rules: { ...current.rules, drone_flag_stress } }))
-                  }
-                  aria="Stress that triggers watering"
-                />
               </>
             ) : (
               <Loading error={loadError} />

@@ -15,11 +15,15 @@ DEFAULT_MEDIA_DIR = Path(__file__).parent / "media"
 ADDED_COLUMNS = {
     "inspections": {
         "plant_count": "INTEGER",
-        "plants": "TEXT",  # JSON: each plant's outline, stress and confidence
+        "plants": "TEXT",  # JSON: each plant's outline and confidence
         "width": "INTEGER",
         "height": "INTEGER",
         "source": "TEXT",  # the photo's original file name
     },
+}
+# Columns that are no longer used, dropped from older databases.
+DROPPED_COLUMNS = {
+    "inspections": ["stress"],  # the leaf-colour stress score, removed
 }
 
 
@@ -68,7 +72,6 @@ def create_tables():
                 bed_id INTEGER NOT NULL REFERENCES beds(id) ON DELETE CASCADE,
                 mission_id INTEGER,
                 ts TEXT NOT NULL,
-                stress REAL NOT NULL,
                 image_path TEXT,
                 plant_count INTEGER,
                 plants TEXT,
@@ -104,3 +107,8 @@ def create_tables():
             for name, kind in columns.items():
                 if name not in have:
                     _ = db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        for table, names in DROPPED_COLUMNS.items():
+            have = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+            for name in names:
+                if name in have:
+                    _ = db.execute(f"ALTER TABLE {table} DROP COLUMN {name}")

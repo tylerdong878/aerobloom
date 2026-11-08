@@ -17,7 +17,9 @@ import { Spinner } from "@/components/ui/spinner";
 import type { Inspection } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-import { ago, STRESS_ALERT, STRESS_WATCH } from "./status";
+import { ago } from "./status";
+
+const OUTLINE_COLOUR = "#22c55e";
 
 // The drone has no video link yet, so this card shows the bed's inspection photos instead.
 export function InspectionPhoto({
@@ -87,16 +89,16 @@ export function InspectionPhoto({
                   <path
                     key={plantIndex}
                     d={outlinePath(plant.outline)}
-                    fill={stressColour(plant.stress)}
+                    fill={OUTLINE_COLOUR}
                     fillOpacity={0.25}
-                    stroke={stressColour(plant.stress)}
+                    stroke={OUTLINE_COLOUR}
                     strokeWidth={2}
                     vectorEffect="non-scaling-stroke"
                   />
                 ))}
               </svg>
               <span className="absolute top-2 left-3 rounded-sm bg-neutral-950/70 px-1.5 font-mono text-[11px]">
-                {shown.plant_count ?? shown.plants.length} plants · stress {shown.stress.toFixed(2)}
+                {shown.plant_count ?? shown.plants.length} plants
               </span>
             </>
           ) : (
@@ -115,7 +117,7 @@ export function InspectionPhoto({
               </p>
               {!uploading && inspections !== undefined && (
                 <p className="text-xs text-neutral-500">
-                  Add one from a phone or laptop. SAM 3 outlines each plant and scores its stress.
+                  Add one from a phone or laptop. SAM 3 outlines each plant.
                 </p>
               )}
             </div>
@@ -201,12 +203,6 @@ export function InspectionPhoto({
       </CardContent>
     </Card>
   );
-}
-
-function stressColour(stress: number) {
-  if (stress >= STRESS_ALERT) return "#ef4444";
-  if (stress >= STRESS_WATCH) return "#f59e0b";
-  return "#10b981";
 }
 
 /** One SVG path holding every polygon of a plant's outline. */

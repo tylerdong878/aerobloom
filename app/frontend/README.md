@@ -20,7 +20,7 @@ backend isn't on `http://localhost:8000`.
 
 | Route | What it shows |
 | --- | --- |
-| `/` | Garden map (add, edit, delete beds), the selected bed's stress trend and the Caretaker's air and light readings, inspection photos with SAM 3 plant outlines (add one from a phone or laptop), the watering schedule, recent activity |
+| `/` | Garden map (add, edit, delete beds), the selected bed's last inspection and the Caretaker's air and light readings, inspection photos with SAM 3 plant outlines (add one from a phone or laptop), the watering schedule, recent activity |
 | `/monitoring`, `/camera` | Raw Caretaker readings; live SAM 3 plant detection from a phone camera |
 
 ## Layout

@@ -27,7 +27,6 @@ export interface BedSnapshot extends Bed {
   light_lux: number | null;
   temp_c: number | null;
   humidity_pct: number | null;
-  stress: number | null;
   inspected_at: string | null;
 }
 
@@ -40,7 +39,6 @@ export type BedInput = Pick<
 export interface InspectedPlant {
   /** Polygons in image pixels; one per separate piece of the plant. */
   outline: [number, number][][];
-  stress: number;
   confidence: number;
 }
 
@@ -49,7 +47,6 @@ export interface Inspection {
   bed_id: number;
   mission_id: number | null;
   ts: string;
-  stress: number;
   image_url: string | null;
   /** The photo's original file name. */
   source: string | null;
@@ -89,8 +86,6 @@ export interface InspectionFlight {
 export interface Schedule {
   mode: WateringMode;
   rules: {
-    drone_flag_watering: boolean;
-    drone_flag_stress: number;
     quiet_start: string;
     quiet_end: string;
     max_runs_per_day: number;

@@ -53,7 +53,6 @@ class BedSnapshot(Bed):
     light_lux: float | None
     temp_c: float | None
     humidity_pct: float | None
-    stress: float | None
     inspected_at: datetime | None
 
 
@@ -123,7 +122,7 @@ def _latest_air(db: sqlite3.Connection) -> tuple[float | None, float | None]:
 def _snapshot(db: sqlite3.Connection, bed: Bed) -> BedSnapshot:
     temp_c, humidity_pct = _latest_air(db)
     latest = db.execute(
-        "SELECT ts, stress FROM inspections WHERE bed_id = ? ORDER BY ts DESC LIMIT 1",
+        "SELECT ts FROM inspections WHERE bed_id = ? ORDER BY ts DESC LIMIT 1",
         (bed.id,),
     ).fetchone()
     return BedSnapshot(
@@ -133,7 +132,6 @@ def _snapshot(db: sqlite3.Connection, bed: Bed) -> BedSnapshot:
         light_lux=None,
         temp_c=temp_c,
         humidity_pct=humidity_pct,
-        stress=latest["stress"] if latest else None,
         inspected_at=datetime.fromisoformat(latest["ts"]) if latest else None,
     )
 

@@ -10,7 +10,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import frames, health, segment
+from . import frames, segment
 from .frames import Frame
 from .models import BoundingBox, FrameResult, InspectionResult, Plant
 from .segment import DEFAULT_PROMPT, Detection
@@ -46,11 +46,11 @@ def analyse_frame(frame: Frame, prompt: str = DEFAULT_PROMPT) -> FrameResult:
         meta=frame.meta,
         width=width,
         height=height,
-        plants=[_to_plant(detection, frame.image) for detection in detections],
+        plants=[_to_plant(detection) for detection in detections],
     )
 
 
-def _to_plant(detection: Detection, image: np.ndarray) -> Plant:
+def _to_plant(detection: Detection) -> Plant:
     mask = detection.mask.astype(np.uint8)
     x, y, width, height = cv2.boundingRect(mask)
     return Plant(
@@ -58,7 +58,6 @@ def _to_plant(detection: Detection, image: np.ndarray) -> Plant:
         outline=_outline(mask),
         area_frac=float(detection.mask.mean()),
         confidence=detection.confidence,
-        stress=health.stress_score(image, detection.mask),
     )
 
 

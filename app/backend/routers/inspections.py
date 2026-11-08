@@ -1,7 +1,7 @@
-"""Inspection photos: find the plants with SAM 3, score their stress, keep the result.
+"""Inspection photos: find the plants with SAM 3 and keep the photo with their outlines.
 
-Photos come from drone missions (the navigator saves maps/<map>/inspections/<stamp>/
-<waypoint>.jpg, which the dashboard imports) or straight from a phone on a bed's page.
+Photos come from a phone or laptop on the dashboard for now, and from drone missions once
+the drone bridge exists.
 """
 
 import json
@@ -34,10 +34,6 @@ MAX_SIDE_PX = (
     1600  # bigger photos are shrunk first; SAM 3 works at about 1000 px anyway
 )
 JPEG_QUALITY = 88
-# The same thresholds the dashboard colours beds by (app/frontend/lib/status.ts).
-WATCH_STRESS = 0.4
-FLAG_STRESS = 0.7
-
 SETUP_HINT = (
     "SAM 3 isn't set up on the backend yet. Accept the licence at "
     "huggingface.co/facebook/sam3, run `uv run hf auth login` in app/backend, then try again."
@@ -49,7 +45,6 @@ _analysis_lock = threading.Lock()
 
 class InspectedPlant(BaseModel):
     outline: list[list[tuple[int, int]]]  # polygons in image pixels
-    stress: float
     confidence: float
 
 
@@ -58,7 +53,6 @@ class Inspection(BaseModel):
     bed_id: int
     mission_id: int | None
     ts: datetime
-    stress: float
     image_url: str | None
     source: str | None  # the photo's original file name
     width: int | None  # image size in pixels, the space plant outlines are in
@@ -73,7 +67,6 @@ def _inspection(row: sqlite3.Row) -> Inspection:
         bed_id=row["bed_id"],
         mission_id=row["mission_id"],
         ts=datetime.fromisoformat(row["ts"]),
-        stress=row["stress"],
         image_url=f"/api/inspections/{row['id']}/image" if row["image_path"] else None,
         source=row["source"],
         width=row["width"],
@@ -116,7 +109,7 @@ def inspect_photo(
         Form(description="When the photo was taken. Defaults to now."),
     ] = None,
 ):
-    """Find the plants in a photo of this bed and score their stress.
+    """Find the plants in a photo of this bed and save it with their outlines.
 
     Well under a second on a GPU, tens of seconds on a CPU, and the first photo after a
     restart also waits for the model to load. A photo with no plants in it isn't saved.
@@ -132,7 +125,7 @@ def inspect_photo(
         ) from error
 
     result = _analyse(frame)
-    if result.stress is None:
+    if not result.plants:
         raise HTTPException(
             422, f"No plants found in {name}. Try a closer, brighter photo of the bed."
         )
@@ -148,11 +141,9 @@ def inspect_photo(
     path.parent.mkdir(parents=True, exist_ok=True)
     _ = path.write_bytes(jpeg.tobytes())
 
-    stress = round(result.stress, 2)
     plants = [
         InspectedPlant(
             outline=plant.outline,
-            stress=round(plant.stress, 3),
             confidence=round(plant.confidence, 3),
         ).model_dump()
         for plant in result.plants
@@ -163,12 +154,11 @@ def inspect_photo(
             _ = bed_or_404(db, bed_id)  # it may have been deleted during the analysis
             cursor = db.execute(
                 """INSERT INTO inspections
-                   (bed_id, ts, stress, image_path, plant_count, plants, width, height, source)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (bed_id, ts, image_path, plant_count, plants, width, height, source)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     bed_id,
                     (taken_at or datetime.now(UTC)).astimezone(UTC).isoformat(),
-                    stress,
                     relative,
                     count,
                     json.dumps(plants),
@@ -180,8 +170,8 @@ def inspect_photo(
             record_event(
                 db,
                 "inspect",
-                f"Photo {name}, {count} {'plant' if count == 1 else 'plants'}, stress {stress:.2f}",
-                _verdict(stress),
+                f"Photo {name}, {count} {'plant' if count == 1 else 'plants'}",
+                "Inspected",
                 bed_id,
             )
             row = db.execute(
@@ -241,9 +231,3 @@ def _analyse(frame: Frame) -> FrameResult:
         raise HTTPException(503, f"Couldn't load SAM 3: {first_line}") from error
     with _analysis_lock:
         return analyse_frame(frame)
-
-
-def _verdict(stress: float) -> str:
-    if stress >= FLAG_STRESS:
-        return "Flagged"
-    return "Watching" if stress >= WATCH_STRESS else "Healthy"

@@ -1,7 +1,6 @@
 "use client";
 
 import { PencilIcon } from "lucide-react";
-import { Area, AreaChart, ReferenceLine, XAxis, YAxis } from "recharts";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,27 +12,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@/components/ui/chart";
 import { Separator } from "@/components/ui/separator";
 import type { Reading } from "@/lib/client";
-import type { BedSnapshot, Inspection } from "@/lib/types";
+import type { BedSnapshot } from "@/lib/types";
 import type { LatestReading } from "@/lib/use-latest-reading";
 import { cn } from "@/lib/utils";
 
-import {
-  ago,
-  airReadingValid,
-  bedStatus,
-  sensorStatus,
-  STATUS,
-  STRESS_ALERT,
-  statusLook,
-} from "./status";
+import { ago, airReadingValid, bedStatus, sensorStatus, STATUS, statusLook } from "./status";
 
 // AS7341 visible channels, coloured roughly as the eye sees each wavelength.
 const SPECTRUM: [nm: number, key: keyof Reading, colour: string][] = [
@@ -47,20 +32,13 @@ const SPECTRUM: [nm: number, key: keyof Reading, colour: string][] = [
   [680, "light_680nm", "#dc2626"],
 ];
 
-const chartConfig = {
-  stress: { label: "Stress", color: "var(--foreground)" },
-} satisfies ChartConfig;
-
 export function PlantPanel({
   bed,
-  history,
   sensors,
   now,
   onEdit,
 }: {
   bed: BedSnapshot;
-  // The last 30 days of inspections, oldest first
-  history: Inspection[] | undefined;
   sensors: LatestReading;
   now: number;
   onEdit: () => void;
@@ -92,7 +70,12 @@ export function PlantPanel({
       </CardHeader>
 
       <CardContent className="flex flex-col gap-4">
-        <StressTrend bed={bed} history={history} now={now} />
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-muted-foreground">Last inspection</span>
+          <span className="text-xs text-muted-foreground">
+            {bed.inspected_at ? (now > 0 ? ago(bed.inspected_at, now) : "") : "No photos yet"}
+          </span>
+        </div>
 
         <Separator />
 
@@ -106,78 +89,6 @@ export function PlantPanel({
         <AirAndLight sensors={sensors} />
       </CardContent>
     </Card>
-  );
-}
-
-function StressTrend({
-  bed,
-  history,
-  now,
-}: {
-  bed: BedSnapshot;
-  history: Inspection[] | undefined;
-  now: number;
-}) {
-  const data = (history ?? []).map((inspection) => ({
-    day: new Date(inspection.ts).toLocaleDateString([], { month: "short", day: "numeric" }),
-    stress: inspection.stress,
-  }));
-  const high = bed.stress !== null && bed.stress >= STRESS_ALERT;
-
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-baseline justify-between">
-        <span className="text-muted-foreground">
-          Plant stress
-          {bed.inspected_at && now > 0 && (
-            <span className="text-xs"> · inspected {ago(bed.inspected_at, now)}</span>
-          )}
-        </span>
-        <span
-          className={cn(
-            "text-2xl font-semibold tabular-nums",
-            high && STATUS.needs_water.text,
-          )}
-        >
-          {bed.stress !== null ? bed.stress.toFixed(2) : "–"}
-        </span>
-      </div>
-      {data.length >= 2 ? (
-        <ChartContainer config={chartConfig} className="aspect-auto h-32 w-full">
-          <AreaChart data={data} margin={{ top: 12, right: 4, bottom: 0, left: 4 }}>
-            <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={6} interval="preserveStartEnd" />
-            <YAxis hide domain={[0, 1]} />
-            <ReferenceLine
-              y={STRESS_ALERT}
-              stroke="var(--muted-foreground)"
-              strokeDasharray="3 3"
-              label={{
-                value: "needs attention",
-                position: "insideTopLeft",
-                fill: "var(--muted-foreground)",
-                fontSize: 10,
-              }}
-            />
-            <ChartTooltip cursor={false} content={<ChartTooltipContent indicator="line" />} />
-            <Area
-              dataKey="stress"
-              type="monotone"
-              stroke="var(--color-stress)"
-              strokeWidth={2}
-              fill="var(--color-stress)"
-              fillOpacity={0.08}
-              isAnimationActive={false}
-            />
-          </AreaChart>
-        </ChartContainer>
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          {data.length === 0
-            ? "No inspection photos in the last 30 days. Add one to score this bed."
-            : "One inspection so far. The trend shows from the second photo."}
-        </p>
-      )}
-    </div>
   );
 }
 

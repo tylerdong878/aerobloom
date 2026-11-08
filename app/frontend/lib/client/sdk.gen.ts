@@ -145,7 +145,7 @@ export const inspectionsBedInspections = <ThrowOnError extends boolean = false>(
 /**
  * Inspect Photo
  *
- * Find the plants in a photo of this bed and score their stress.
+ * Find the plants in a photo of this bed and save it with their outlines.
  *
  * Well under a second on a GPU, tens of seconds on a CPU, and the first photo after a
  * restart also waits for the model to load. A photo with no plants in it isn't saved.

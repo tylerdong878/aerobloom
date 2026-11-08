@@ -1,7 +1,6 @@
 """Plant health analysis for drone photos and videos."""
 
 from .frames import Frame, decode_image
-from .health import stress_score
 from .models import FrameMeta, FrameResult, InspectionResult, Plant
 from .pipeline import analyse_frame, iter_results, run
 from .segment import CHECKPOINT, DEFAULT_PROMPT, device, is_loaded
@@ -22,5 +21,4 @@ __all__ = [
     "iter_results",
     "load_model",
     "run",
-    "stress_score",
 ]

@@ -2,41 +2,31 @@ import type { Reading } from "@/lib/client";
 import type { LatestReading } from "@/lib/use-latest-reading";
 import type { BedSnapshot, BedStatus, HistoryEvent } from "@/lib/types";
 
-// The same thresholds the backend uses for its inspection verdicts (routers/inspections.py).
-export const STRESS_ALERT = 0.7;
-export const STRESS_WATCH = 0.4;
 const WATCH_MARGIN = 5;
 
-/** A bed's state from soil moisture and its latest inspection, or null with neither. */
+/** A bed's state from soil moisture against its threshold, or null without a reading. */
 export function bedStatus(bed: BedSnapshot): BedStatus | null {
-  const { moisture_pct: moisture, stress, threshold_pct: threshold } = bed;
-  if (moisture === null && stress === null) return null;
-  if ((moisture !== null && moisture < threshold) || (stress ?? 0) >= STRESS_ALERT) {
-    return "needs_water";
-  }
-  if ((moisture !== null && moisture < threshold + WATCH_MARGIN) || (stress ?? 0) >= STRESS_WATCH) {
-    return "watch";
-  }
+  const { moisture_pct: moisture, threshold_pct: threshold } = bed;
+  if (moisture === null) return null;
+  if (moisture < threshold) return "needs_water";
+  if (moisture < threshold + WATCH_MARGIN) return "watch";
   return "healthy";
 }
 
-const NO_DATA = { label: "Not inspected", dot: "bg-muted-foreground/40", text: "" };
+const NO_DATA = { label: "No soil data", dot: "bg-muted-foreground/40", text: "" };
 
 export const STATUS: Record<BedStatus, { label: string; dot: string; text: string }> = {
   healthy: { label: "Healthy", dot: "bg-emerald-500", text: "text-emerald-600 dark:text-emerald-400" },
   watch: { label: "Watch", dot: "bg-amber-500", text: "text-amber-600 dark:text-amber-400" },
-  needs_water: { label: "Needs attention", dot: "bg-red-500", text: "text-red-600 dark:text-red-400" },
+  needs_water: { label: "Needs water", dot: "bg-red-500", text: "text-red-600 dark:text-red-400" },
 };
 
 export const statusLook = (status: BedStatus | null) => (status ? STATUS[status] : NO_DATA);
 
-/** Activity dots follow what the event means for the garden, not just its type. */
 export function eventDot(event: HistoryEvent) {
-  if (event.result === "Flagged") return STATUS.needs_water.dot;
-  if (event.result === "Watching") return STATUS.watch.dot;
   if (event.type === "alert") return STATUS.needs_water.dot;
   if (event.type === "water") return "bg-sky-500";
-  return STATUS.healthy.dot;
+  return "bg-muted-foreground/60";
 }
 
 export function sensorStatus({ latest, stale, error }: LatestReading) {

@@ -1,6 +1,5 @@
 import { PlusIcon, QrCodeIcon, SproutIcon } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -151,14 +150,7 @@ function BedTile({
       </span>
       <span className="flex min-w-0 flex-col">
         <span className="truncate text-sm font-medium leading-tight">{bed.crop}</span>
-        <span className="flex justify-between gap-1 text-xs text-muted-foreground tabular-nums">
-          <span>Bed {bed.id}</span>
-          {bed.stress !== null && (
-            <Badge variant="outline" className="hidden h-4 px-1.5 text-[10px] sm:inline-flex">
-              stress {bed.stress.toFixed(2)}
-            </Badge>
-          )}
-        </span>
+        <span className="text-xs text-muted-foreground">Bed {bed.id}</span>
       </span>
     </button>
   );

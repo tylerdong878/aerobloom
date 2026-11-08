@@ -14,8 +14,6 @@ Days = Literal["daily", "weekdays", "weekends"]
 
 
 class Rules(BaseModel):
-    drone_flag_watering: bool = True
-    drone_flag_stress: float = Field(default=0.7, ge=0, le=1)
     quiet_start: str = "22:00"
     quiet_end: str = "06:00"
     max_runs_per_day: int = Field(default=3, ge=1, le=10)

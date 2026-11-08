@@ -6,7 +6,7 @@ FastAPI server for the dashboard.
 | --- | --- |
 | `monitoring.py` | Readings from the Caretaker ESP32 |
 | `garden.py` | Beds (add, edit, delete), their sensor history, watering, the dashboard summary |
-| `inspections.py` | Inspection photos: SAM 3 finds the plants, each gets a stress score, the photo is kept |
+| `inspections.py` | Inspection photos: SAM 3 finds the plants, the photo is kept with their outlines |
 | `schedule.py` | Watering mode, rules and inspection flights |
 | `activity.py` | The history log and its CSV export |
 | `processing.py` | Plant detection on an uploaded frame (SAM 3), and whether the model is ready |
@@ -27,7 +27,7 @@ go in `media/` (also not committed), or wherever `MEDIA_DIR` points.
 ## Inspection photos
 
 `POST /api/beds/{id}/inspections` takes a photo, runs SAM 3 from the `processing` package
-on it, and stores the plant outlines and stress score (see `processing/README.md`). The
+on it, and stores the plant outlines (see `processing/README.md`). The
 dashboard sends a photo for the selected bed. From the command line:
 
 ```

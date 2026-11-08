@@ -22,7 +22,6 @@ import { WateringSchedule } from "./watering-schedule";
 
 const RECENT_EVENTS = 4;
 const PHOTOS_PER_BED = 20;
-const STRESS_HISTORY_DAYS = 30;
 
 export function DashboardView() {
   // Bumped after any change, so everything that could have changed reloads.
@@ -45,10 +44,6 @@ export function DashboardView() {
 
   const photos = useFetch(
     () => (selectedId === null ? Promise.resolve([]) : api.getInspections(selectedId, { limit: PHOTOS_PER_BED })),
-    [selectedId, version],
-  );
-  const history = useFetch(
-    () => (selectedId === null ? Promise.resolve([]) : api.getInspections(selectedId, { days: STRESS_HISTORY_DAYS })),
     [selectedId, version],
   );
 
@@ -173,7 +168,6 @@ export function DashboardView() {
           {selected && (
             <PlantPanel
               bed={selected}
-              history={history.data}
               sensors={sensors}
               now={now}
               onEdit={() => openBedForm(selected)}
@@ -242,7 +236,7 @@ export function DashboardView() {
 
 function describe(event: HistoryEvent) {
   const bed = event.bed_id !== null ? `Bed ${event.bed_id}` : "Garden";
-  if (event.type === "inspect") return `${bed} inspected, ${event.result.toLowerCase()}`;
+  if (event.type === "inspect") return `${bed} inspected`;
   return `${bed}: ${event.detail}`;
 }
 
