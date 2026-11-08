@@ -1,0 +1,10 @@
+# clangd setup for editors like Zed. The ESP32-S3 is built with GCC for Xtensa; drop the
+# GCC-only flags clangd doesn't understand so it doesn't show errors on every line.
+CompileFlags:
+  Remove:
+    - -mlongcalls
+    - -mdisable-hardware-atomics
+    - -mtext-section-literals
+    - -fstrict-volatile-bitfields
+    - -fno-tree-switch-conversion
+    - -fno-shrink-wrap

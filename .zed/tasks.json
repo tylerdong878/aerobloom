@@ -1,0 +1,23 @@
+// Run with the command palette: "task: spawn". Needs `pio` (see monitoring/README.md).
+[
+  {
+    "label": "firmware: build",
+    "command": "pio run",
+    "cwd": "$ZED_WORKTREE_ROOT/monitoring/firmware"
+  },
+  {
+    "label": "firmware: upload + monitor",
+    "command": "pio run -t upload -t monitor",
+    "cwd": "$ZED_WORKTREE_ROOT/monitoring/firmware"
+  },
+  {
+    "label": "firmware: monitor",
+    "command": "pio device monitor",
+    "cwd": "$ZED_WORKTREE_ROOT/monitoring/firmware"
+  },
+  {
+    "label": "firmware: refresh code completion",
+    "command": "pio run -t compiledb",
+    "cwd": "$ZED_WORKTREE_ROOT/monitoring/firmware"
+  }
+]

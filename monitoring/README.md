@@ -3,40 +3,46 @@
 ESP32-S3 firmware, sensor drivers, and pump control. The Caretaker.
 
 The ESP32 reads the light sensor and the temperature/humidity sensor every 5 seconds and
-sends the readings over WiFi to a laptop, which saves them and shows them on a web page.
+sends the readings over WiFi to the AeroBloom backend (`app/backend`), which saves them.
+The web app shows them at `/monitoring`.
 
-- `firmware/` is the code that goes on the ESP32
-- `backend/` is the code that runs on the laptop
+- `firmware/` is the C++ code that goes on the ESP32, built with [PlatformIO](https://platformio.org)
+- The receiving end is `app/backend/routers/monitoring.py`
 
 ## Setup (once)
 
-**1. Install uv.** It downloads everything else the first time you run things.
+**1. Install PlatformIO.** Pick one:
 
-Windows (PowerShell):
-```
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+- **VS Code:** install the **PlatformIO IDE** extension, then open `monitoring/firmware` as
+  the folder (File → Open Folder). PlatformIO only finds the project when that folder is the
+  one you opened. VS Code offers the extension by itself when you open the folder.
+- **Zed or the terminal:** install [uv](https://docs.astral.sh/uv/getting-started/installation/),
+  then run
+
+  ```
+  uv tool install platformio
+  ```
+
+  Open a new terminal afterwards so `pio` is found.
+
+On Linux, also run `sudo usermod -aG dialout $USER` and log out and back in, so you can
+reach the ESP32's USB port.
+
+**2. Make your `secrets.h` file.** In `monitoring/firmware/include/`, copy
+`secrets.h.example`, name the copy `secrets.h`, and fill it in:
+
+```c
+#define WIFI_SSID "NUwave"
+#define WIFI_USERNAME "your NUwave username"
+#define WIFI_PASSWORD "your NUwave password"
+#define API_URL "http://LAPTOP_IP:8000/api/monitoring/readings"
 ```
 
-Mac / Linux:
-```
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-Close the terminal and open a new one. On Linux, also run
-`sudo usermod -aG dialout $USER` and log out and back in.
-
-**2. Make your `.env` file** in `monitoring/firmware/`. Copy `.env.example`, name the
-copy `.env`, and fill it in:
-
-```
-WIFI_SSID=NUwave
-WIFI_USERNAME=your NUwave username
-WIFI_PASSWORD=your NUwave password
-API_URL=http://LAPTOP_IP:5055/api/readings
-```
-
-- For home WiFi or a phone hotspot, leave `WIFI_USERNAME` blank.
-- `API_URL` is where the ESP32 sends its readings: the laptop running the laptop side
+- For home WiFi or a phone hotspot, leave `WIFI_USERNAME` as `""`. Don't delete the line.
+- These are C strings: if your password has a `"` or `\` in it, write it as `\"` or `\\`.
+- The ESP32 only sees 2.4 GHz networks. If your hotspot is 5 GHz only, turn on its
+  compatibility / 2.4 GHz mode.
+- `API_URL` is where the ESP32 sends its readings: the laptop running the backend
   (below). Replace `LAPTOP_IP` with that laptop's address:
   - Windows: run `ipconfig`, use the **IPv4 Address** under **Wi-Fi**
   - Mac: run `ipconfig getifaddr en0`
@@ -45,46 +51,84 @@ API_URL=http://LAPTOP_IP:5055/api/readings
   The laptop has to be on the same WiFi as the ESP32. Its address can change when it
   reconnects, so check it again if uploads start failing. If you only want to see the
   readings in the terminal, leave the placeholder in; uploads will just fail.
-- On Windows, make sure the file is called `.env` and not `.env.txt`.
 
-`.env` never gets uploaded to GitHub.
+`secrets.h` never gets uploaded to GitHub. If it's missing or a value is empty, the build
+stops and says which.
+
+**3. (Zed only) Code completion.** Zed uses clangd for C++. Generate the file it reads by
+running the `firmware: refresh code completion` task, or this from `monitoring/firmware`:
+
+```
+pio run -t compiledb
+```
+
+Run it again after adding a library. Then add this to your Zed settings (`zed: open settings`)
+so clangd understands the ESP32 compiler:
+
+```json
+"lsp": {
+  "clangd": {
+    "binary": {
+      "arguments": ["--query-driver=**/xtensa-esp32s3-elf-*"]
+    }
+  }
+}
+```
 
 ## Running
 
-**1. Start the laptop side** and leave it running:
+**1. Start the backend** and leave it running:
 
 ```
-cd monitoring/backend
-uv run --no-project --with-requirements requirements.txt python receiver.py
+cd app/backend
+uv run fastapi dev main.py --host 0.0.0.0
 ```
 
-If Windows asks about the firewall, click Allow and check both boxes.
+`--host 0.0.0.0` lets the ESP32 reach it; without it the backend only accepts requests
+from the laptop itself. If Windows asks about the firewall, click Allow and check both
+boxes.
 
-Open http://localhost:5055 to see the readings.
+To see the readings, start the web app too (`cd app/frontend && pnpm dev`) and open
+http://localhost:3000/monitoring. Or check the raw data at
+http://localhost:8000/api/monitoring/readings/latest.
 
-**2. Plug in the ESP32** and in a second terminal run:
+**2. Plug in the ESP32, then build, upload and watch its output:**
 
-```
-cd monitoring/firmware
-uvx --from platformio pio run -t upload
-uvx --from platformio pio device monitor
-```
+- **VS Code:** click **Upload and Monitor** in the PlatformIO sidebar (the alien-head icon).
+- **Zed:** command palette → `task: spawn` → `firmware: upload + monitor`.
+- **Terminal:**
 
-The first time takes 5–10 minutes. After that it's about 15 seconds. Press `Ctrl+C` to
-stop watching.
+  ```
+  cd monitoring/firmware
+  pio run -t upload -t monitor
+  ```
+
+The first time takes 5–10 minutes while PlatformIO downloads the ESP32 tools. After that
+it's about 15 seconds. Press `Ctrl+C` to stop watching.
 
 You should see `Connected`, then a reading every 5 seconds with `HTTP Response: 201`.
 
 The ESP32 keeps the code after you unplug it, so it'll run from any USB charger. You only
-need to upload again if you change the code or `.env`.
+need to upload again if you change the code or `secrets.h`.
+
+## Versions
+
+`platformio.ini` pins the ESP32 platform and every library to an exact version, so every
+laptop builds the same firmware. To upgrade, run `pio pkg outdated`, bump the versions
+there, and check that it still builds and runs.
 
 ## If something's wrong
 
 | Problem | Try |
 | --- | --- |
+| `include/secrets.h is missing` | Copy `include/secrets.h.example` to `include/secrets.h` |
+| `... is empty in include/secrets.h` | Fill in that value |
 | `not detected!` | Check the sensor wires (SDA to pin 8, SCL to pin 9) |
-| `Failed, status 5` over and over | Wrong WiFi login. Check `.env` and upload again |
-| `Connection error` | Check `API_URL` and that the laptop side is running. If still stuck, put both on a phone hotspot |
-| `could not open port` | Close anything else using the ESP32, like Arduino IDE |
+| `Failed, status 5` over and over | Wrong WiFi login. Check `secrets.h` and upload again |
+| `Disconnected, reason 201` | Network not found. Check `WIFI_SSID`, and that it's 2.4 GHz |
+| `Connection error` | Check `API_URL` and that the backend is running with `--host 0.0.0.0`. If still stuck, put both on a phone hotspot |
+| `HTTP Response: 422` | The firmware's JSON doesn't match the `Reading` model in `app/backend/routers/monitoring.py`. Update one to match the other |
+| `could not open port` | Close anything else using the ESP32, like Arduino IDE or another serial monitor |
 | Can't find the ESP32 | Try a different USB cable. Some only charge |
-| `missing .env` | Make sure you're in `monitoring/firmware` |
+| `pio: command not found` | Open a new terminal after `uv tool install platformio` |
+| Zed shows errors on every line | Run `pio run -t compiledb` and check the Zed setting in Setup step 3 |
