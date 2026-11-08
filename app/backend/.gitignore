@@ -221,3 +221,5 @@ __marimo__/
 
 # SQLite file the monitoring router writes sensor readings to
 monitoring.db
+# Inspection photos saved by the inspections router
+media/

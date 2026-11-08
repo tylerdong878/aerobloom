@@ -2,10 +2,40 @@
 
 from typing import Annotated
 
-from aerobloom_processing import DEFAULT_PROMPT, FrameResult, analyse_frame, decode_image
+from aerobloom_processing import (
+    CHECKPOINT,
+    DEFAULT_PROMPT,
+    FrameResult,
+    analyse_frame,
+    decode_image,
+    device,
+    is_loaded,
+)
 from fastapi import APIRouter, Form, HTTPException, UploadFile
+from huggingface_hub import get_token, try_to_load_from_cache
+from pydantic import BaseModel
 
 router = APIRouter(prefix="/api/processing", tags=["processing"])
+
+
+class ModelStatus(BaseModel):
+    signed_in: (
+        bool  # a Hugging Face token is saved; the gated weights need one to download
+    )
+    downloaded: bool  # the weights are already on this machine
+    loaded: bool  # in memory, so the next analysis starts right away
+    device: str  # "cuda", "mps" or "cpu"
+
+
+@router.get("/status", response_model=ModelStatus)
+def model_status():
+    """Whether SAM 3 is ready, so the dashboard can say what the first photo will wait for."""
+    return ModelStatus(
+        signed_in=get_token() is not None,
+        downloaded=isinstance(try_to_load_from_cache(CHECKPOINT, "config.json"), str),
+        loaded=is_loaded(),
+        device=device(),
+    )
 
 
 # Sync on purpose: FastAPI runs it in a worker thread, so analysis doesn't block the server.

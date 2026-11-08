@@ -1,4 +1,4 @@
-"""The SQLite database shared by every router."""
+"""The SQLite database and photo folder shared by every router."""
 
 import os
 import sqlite3
@@ -8,6 +8,23 @@ from pathlib import Path
 
 # Override with the MONITORING_DB environment variable.
 DEFAULT_DB_PATH = Path(__file__).parent / "monitoring.db"
+# Inspection photos; override with MEDIA_DIR. The database stores paths relative to it.
+DEFAULT_MEDIA_DIR = Path(__file__).parent / "media"
+
+# Columns added after a table was first released, so older databases get them too.
+ADDED_COLUMNS = {
+    "inspections": {
+        "plant_count": "INTEGER",
+        "plants": "TEXT",  # JSON: each plant's outline, stress and confidence
+        "width": "INTEGER",
+        "height": "INTEGER",
+        "source": "TEXT",  # the photo's original file name
+    },
+}
+
+
+def media_dir() -> Path:
+    return Path(os.environ.get("MEDIA_DIR", DEFAULT_MEDIA_DIR))
 
 
 @contextmanager
@@ -52,7 +69,12 @@ def create_tables():
                 mission_id INTEGER,
                 ts TEXT NOT NULL,
                 stress REAL NOT NULL,
-                image_path TEXT
+                image_path TEXT,
+                plant_count INTEGER,
+                plants TEXT,
+                width INTEGER,
+                height INTEGER,
+                source TEXT
             );
             CREATE TABLE IF NOT EXISTS watering_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,3 +99,8 @@ def create_tables():
                 value TEXT NOT NULL
             );
         """)
+        for table, columns in ADDED_COLUMNS.items():
+            have = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+            for name, kind in columns.items():
+                if name not in have:
+                    _ = db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")

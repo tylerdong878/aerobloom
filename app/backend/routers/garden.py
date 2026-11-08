@@ -2,14 +2,12 @@
 
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from database import connect
+from database import connect, media_dir
 from routers.schedule import load_settings, next_flight
 
 router = APIRouter(prefix="/api", tags=["garden"])
@@ -67,15 +65,6 @@ class BedReading(BaseModel):
     humidity_pct: float | None
 
 
-class Inspection(BaseModel):
-    id: int
-    bed_id: int
-    mission_id: int | None
-    ts: datetime
-    stress: float
-    image_url: str | None
-
-
 class WateringRun(BaseModel):
     id: int
     bed_id: int
@@ -108,7 +97,7 @@ def _bed(row: sqlite3.Row) -> Bed:
     return Bed.model_validate({**dict(row), "auto_water": bool(row["auto_water"])})
 
 
-def _get_bed(db: sqlite3.Connection, bed_id: int) -> Bed:
+def bed_or_404(db: sqlite3.Connection, bed_id: int) -> Bed:
     row = db.execute("SELECT * FROM beds WHERE id = ?", (bed_id,)).fetchone()
     if row is None:
         raise HTTPException(404, f"Bed {bed_id} not found")
@@ -183,20 +172,20 @@ def create_bed(fields: BedFields):
             ),
         )
         assert cursor.lastrowid is not None
-        return _snapshot(db, _get_bed(db, cursor.lastrowid))
+        return _snapshot(db, bed_or_404(db, cursor.lastrowid))
 
 
 @router.get("/beds/{bed_id}", response_model=BedSnapshot)
 def get_bed(bed_id: int):
     with connect() as db:
-        return _snapshot(db, _get_bed(db, bed_id))
+        return _snapshot(db, bed_or_404(db, bed_id))
 
 
 @router.patch("/beds/{bed_id}", response_model=BedSnapshot)
 def update_bed(bed_id: int, update: BedUpdate):
     changes = update.model_dump(exclude_unset=True)
     with connect() as db:
-        _ = _get_bed(db, bed_id)
+        _ = bed_or_404(db, bed_id)
         if changes:
             if changes.get("crop"):
                 changes["crop"] = changes["crop"].strip()
@@ -210,17 +199,23 @@ def update_bed(bed_id: int, update: BedUpdate):
             _ = db.execute(
                 f"UPDATE beds SET {columns} WHERE id = ?", (*changes.values(), bed_id)
             )
-        return _snapshot(db, _get_bed(db, bed_id))
+        return _snapshot(db, bed_or_404(db, bed_id))
 
 
 @router.delete("/beds/{bed_id}", status_code=204, response_class=Response)
 def delete_bed(bed_id: int):
     """Removes the bed with its inspections and watering runs. History events stay."""
     with connect() as db:
-        _ = _get_bed(db, bed_id)
+        _ = bed_or_404(db, bed_id)
+        photos = db.execute(
+            "SELECT image_path FROM inspections WHERE bed_id = ? AND image_path IS NOT NULL",
+            (bed_id,),
+        ).fetchall()
         _ = db.execute("DELETE FROM inspections WHERE bed_id = ?", (bed_id,))
         _ = db.execute("DELETE FROM watering_runs WHERE bed_id = ?", (bed_id,))
         _ = db.execute("DELETE FROM beds WHERE id = ?", (bed_id,))
+    for photo in photos:
+        (media_dir() / photo["image_path"]).unlink(missing_ok=True)
     return Response(status_code=204)
 
 
@@ -229,7 +224,7 @@ def bed_readings(bed_id: int, days: int = Query(7, ge=1, le=90)):
     """Hourly averages. Air comes from the one Caretaker node, so every bed shares it."""
     since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
     with connect() as db:
-        _ = _get_bed(db, bed_id)
+        _ = bed_or_404(db, bed_id)
         rows = db.execute(
             """SELECT MIN(received_at) AS ts,
                       AVG(json_extract(reading, '$.air_temperature_c')) AS temp_c,
@@ -250,56 +245,11 @@ def bed_readings(bed_id: int, days: int = Query(7, ge=1, le=90)):
     ]
 
 
-def _inspection(row: sqlite3.Row) -> Inspection:
-    return Inspection(
-        id=row["id"],
-        bed_id=row["bed_id"],
-        mission_id=row["mission_id"],
-        ts=datetime.fromisoformat(row["ts"]),
-        stress=row["stress"],
-        image_url=f"/api/inspections/{row['id']}/image" if row["image_path"] else None,
-    )
-
-
-@router.get("/beds/{bed_id}/inspections", response_model=list[Inspection])
-def bed_inspections(
-    bed_id: int,
-    days: int | None = Query(None, ge=1, le=365),
-    limit: int = Query(8, ge=1, le=500),
-):
-    """With days: everything in that window, oldest first (for charts). Otherwise the latest few."""
-    with connect() as db:
-        _ = _get_bed(db, bed_id)
-        if days:
-            since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
-            rows = db.execute(
-                "SELECT * FROM inspections WHERE bed_id = ? AND ts >= ? ORDER BY ts",
-                (bed_id, since),
-            ).fetchall()
-        else:
-            rows = db.execute(
-                "SELECT * FROM inspections WHERE bed_id = ? ORDER BY ts DESC LIMIT ?",
-                (bed_id, limit),
-            ).fetchall()
-    return [_inspection(r) for r in rows]
-
-
-@router.get("/inspections/{inspection_id}/image", response_class=FileResponse)
-def inspection_image(inspection_id: int):
-    with connect() as db:
-        row = db.execute(
-            "SELECT image_path FROM inspections WHERE id = ?", (inspection_id,)
-        ).fetchone()
-    if row is None or not row["image_path"] or not Path(row["image_path"]).is_file():
-        raise HTTPException(404, "No image for this inspection")
-    return FileResponse(row["image_path"])
-
-
 @router.get("/beds/{bed_id}/watering", response_model=list[WateringRun])
 def bed_watering(bed_id: int, days: int = Query(30, ge=1, le=365)):
     since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
     with connect() as db:
-        _ = _get_bed(db, bed_id)
+        _ = bed_or_404(db, bed_id)
         rows = db.execute(
             "SELECT * FROM watering_runs WHERE bed_id = ? AND ts >= ? ORDER BY ts DESC",
             (bed_id, since),
@@ -311,7 +261,7 @@ def bed_watering(bed_id: int, days: int = Query(30, ge=1, le=365)):
 def water(request: WaterRequest):
     """Run the pump for one bed. Refused until the Caretaker has a pump to drive."""
     with connect() as db:
-        _ = _get_bed(db, request.bed_id)
+        _ = bed_or_404(db, request.bed_id)
     raise HTTPException(
         503,
         "No pump is connected to the Caretaker yet, so watering can't start from here.",
