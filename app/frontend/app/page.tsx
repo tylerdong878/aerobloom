@@ -1,11 +1,14 @@
-import { Suspense } from "react";
+import type { Metadata } from "next";
+import { DashboardView } from "./dashboard/dashboard-view";
 
-import { DashboardView } from "./dashboard-view";
+export const metadata: Metadata = {
+  title: "Garden dashboard",
+};
 
-export default function DashboardPage() {
+export default function Home() {
   return (
-    <Suspense>
+    <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
       <DashboardView />
-    </Suspense>
+    </main>
   );
 }

@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { ActivityExportEventsData, ActivityExportEventsErrors, ActivityExportEventsResponses, ActivityListEventsData, ActivityListEventsErrors, ActivityListEventsResponses, DroneCurrentMissionData, DroneCurrentMissionResponses, DroneMissionCommandData, DroneMissionCommandErrors, DroneMissionCommandResponses, DroneStartMissionData, DroneStartMissionErrors, DroneStartMissionResponses, GardenBedReadingsData, GardenBedReadingsErrors, GardenBedReadingsResponses, GardenBedWateringData, GardenBedWateringErrors, GardenBedWateringResponses, GardenCreateBedData, GardenCreateBedErrors, GardenCreateBedResponses, GardenDeleteBedData, GardenDeleteBedErrors, GardenDeleteBedResponses, GardenGetBedData, GardenGetBedErrors, GardenGetBedResponses, GardenListBedsData, GardenListBedsResponses, GardenSummaryData, GardenSummaryResponses, GardenUpdateBedData, GardenUpdateBedErrors, GardenUpdateBedResponses, GardenWaterData, GardenWaterErrors, GardenWaterResponses, InspectionsBedInspectionsData, InspectionsBedInspectionsErrors, InspectionsBedInspectionsResponses, InspectionsDeleteInspectionData, InspectionsDeleteInspectionErrors, InspectionsDeleteInspectionResponses, InspectionsInspectionImageData, InspectionsInspectionImageErrors, InspectionsInspectionImageResponses, InspectionsInspectPhotoData, InspectionsInspectPhotoErrors, InspectionsInspectPhotoResponses, MonitoringLatestReadingData, MonitoringLatestReadingResponses, MonitoringSaveReadingData, MonitoringSaveReadingErrors, MonitoringSaveReadingResponses, ProcessingAnalyseUploadedFrameData, ProcessingAnalyseUploadedFrameErrors, ProcessingAnalyseUploadedFrameResponses, ProcessingModelStatusData, ProcessingModelStatusResponses, ScheduleGetScheduleData, ScheduleGetScheduleResponses, ScheduleUpdateScheduleData, ScheduleUpdateScheduleErrors, ScheduleUpdateScheduleResponses, SystemHelloData, SystemHelloResponses, SystemReadRootData, SystemReadRootResponses } from './types.gen';
+import type { ActivityExportEventsData, ActivityExportEventsErrors, ActivityExportEventsResponses, ActivityListEventsData, ActivityListEventsErrors, ActivityListEventsResponses, GardenBedReadingsData, GardenBedReadingsErrors, GardenBedReadingsResponses, GardenBedWateringData, GardenBedWateringErrors, GardenBedWateringResponses, GardenCreateBedData, GardenCreateBedErrors, GardenCreateBedResponses, GardenDeleteBedData, GardenDeleteBedErrors, GardenDeleteBedResponses, GardenGetBedData, GardenGetBedErrors, GardenGetBedResponses, GardenListBedsData, GardenListBedsResponses, GardenSummaryData, GardenSummaryResponses, GardenUpdateBedData, GardenUpdateBedErrors, GardenUpdateBedResponses, GardenWaterData, GardenWaterErrors, GardenWaterResponses, InspectionsBedInspectionsData, InspectionsBedInspectionsErrors, InspectionsBedInspectionsResponses, InspectionsDeleteInspectionData, InspectionsDeleteInspectionErrors, InspectionsDeleteInspectionResponses, InspectionsInspectionImageData, InspectionsInspectionImageErrors, InspectionsInspectionImageResponses, InspectionsInspectPhotoData, InspectionsInspectPhotoErrors, InspectionsInspectPhotoResponses, MonitoringLatestReadingData, MonitoringLatestReadingResponses, MonitoringSaveReadingData, MonitoringSaveReadingErrors, MonitoringSaveReadingResponses, ProcessingAnalyseUploadedFrameData, ProcessingAnalyseUploadedFrameErrors, ProcessingAnalyseUploadedFrameResponses, ProcessingModelStatusData, ProcessingModelStatusResponses, ScheduleGetScheduleData, ScheduleGetScheduleResponses, ScheduleUpdateScheduleData, ScheduleUpdateScheduleErrors, ScheduleUpdateScheduleResponses, SystemHelloData, SystemHelloResponses, SystemReadRootData, SystemReadRootResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -202,37 +202,6 @@ export const activityListEvents = <ThrowOnError extends boolean = false>(options
  * The whole history (or one type of event) as a CSV download.
  */
 export const activityExportEvents = <ThrowOnError extends boolean = false>(options?: Options<ActivityExportEventsData, ThrowOnError>): RequestResult<ActivityExportEventsResponses, ActivityExportEventsErrors, ThrowOnError> => (options?.client ?? client).get<ActivityExportEventsResponses, ActivityExportEventsErrors, ThrowOnError>({ url: '/api/events.csv', ...options });
-
-/**
- * Current Mission
- *
- * The running mission, or null. Always null until the drone bridge reports missions.
- */
-export const droneCurrentMission = <ThrowOnError extends boolean = false>(options?: Options<DroneCurrentMissionData, ThrowOnError>): RequestResult<DroneCurrentMissionResponses, unknown, ThrowOnError> => (options?.client ?? client).get<DroneCurrentMissionResponses, unknown, ThrowOnError>({ url: '/api/missions/current', ...options });
-
-/**
- * Start Mission
- */
-export const droneStartMission = <ThrowOnError extends boolean = false>(options: Options<DroneStartMissionData, ThrowOnError>): RequestResult<DroneStartMissionResponses, DroneStartMissionErrors, ThrowOnError> => (options.client ?? client).post<DroneStartMissionResponses, DroneStartMissionErrors, ThrowOnError>({
-    url: '/api/missions',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Mission Command
- */
-export const droneMissionCommand = <ThrowOnError extends boolean = false>(options: Options<DroneMissionCommandData, ThrowOnError>): RequestResult<DroneMissionCommandResponses, DroneMissionCommandErrors, ThrowOnError> => (options.client ?? client).post<DroneMissionCommandResponses, DroneMissionCommandErrors, ThrowOnError>({
-    url: '/api/missions/{mission_id}/command',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
 
 /**
  * Read Root

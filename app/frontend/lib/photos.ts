@@ -27,18 +27,3 @@ export async function shrinkPhoto(file: File): Promise<Blob> {
   bitmap.close();
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob ?? file), "image/jpeg", 0.9));
 }
-
-export const isPhoto = (file: File) =>
-  file.type.startsWith("image/") || /\.(jpe?g|png|webp|heic|bmp|tiff?)$/i.test(file.name);
-
-/** The navigator names each photo after its waypoint: maps/<map>/inspections/<stamp>/bed_1.jpg. */
-export const waypointOf = (fileName: string) => fileName.replace(/\.[^.]+$/, "");
-
-/** The mission folder's stamp ("20261108-153000", the drone laptop's local time) as a date. */
-export function flightTime(path: string): Date | null {
-  const match = path.match(/(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/);
-  if (!match) return null;
-  const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
-  const date = new Date(year, month - 1, day, hour, minute, second);
-  return Number.isNaN(date.getTime()) ? null : date;
-}

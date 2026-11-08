@@ -1,7 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Card,
@@ -10,16 +8,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  monitoringLatestReading,
-  type Reading,
-  type StoredReading,
-} from "@/lib/client";
-
-// The ESP32 sends a reading every 5 seconds, so poll at the same rate.
-const POLL_INTERVAL_MS = 5000;
-// A reading older than this means the ESP32 has probably stopped sending.
-const STALE_AFTER_MS = 30000;
+import type { Reading } from "@/lib/client";
+import { useLatestReading, type LatestReading } from "@/lib/use-latest-reading";
 
 const AIR: [label: string, key: keyof Reading, unit: string][] = [
   ["Air temperature", "air_temperature_c", "°C"],
@@ -41,39 +31,14 @@ const SPECTRUM: [label: string, key: keyof Reading][] = [
 ];
 
 export function MonitoringView() {
-  // undefined until the first response arrives; null when the ESP32 hasn't sent anything yet
-  const [latest, setLatest] = useState<StoredReading | null | undefined>();
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function poll() {
-      const { data, error } = await monitoringLatestReading({
-        cache: "no-store",
-      });
-      if (cancelled) return;
-      if (error || data === undefined) {
-        setError("Can't reach the backend. Is it running?");
-        return;
-      }
-      setLatest(data);
-      setError(null);
-    }
-
-    poll();
-    const timer = setInterval(poll, POLL_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, []);
+  const reading = useLatestReading();
+  const { latest, error } = reading;
 
   return (
     <div className="flex flex-col gap-4">
       <div>
         <h1 className="text-2xl font-semibold">Monitoring</h1>
-        <p className="text-sm text-muted-foreground">{status(latest)}</p>
+        <p className="text-sm text-muted-foreground">{status(reading)}</p>
       </div>
 
       {error && (
@@ -133,10 +98,9 @@ function Readings({ reading }: { reading: Reading }) {
   );
 }
 
-function status(latest: StoredReading | null | undefined) {
+function status({ latest, stale }: LatestReading) {
   if (latest === undefined) return "Connecting…";
   if (latest === null) return "Waiting for the ESP32 to send a reading…";
   const received = new Date(latest.received_at);
-  const stale = Date.now() - received.getTime() > STALE_AFTER_MS;
   return `${stale ? "Last reading (stale)" : "Latest reading"} from ${latest.reading.device_id}, ${received.toLocaleString()}`;
 }

@@ -9,7 +9,6 @@ FastAPI server for the dashboard.
 | `inspections.py` | Inspection photos: SAM 3 finds the plants, each gets a stress score, the photo is kept |
 | `schedule.py` | Watering mode, rules and inspection flights |
 | `activity.py` | The history log and its CSV export |
-| `drone.py` | Missions and the `/ws` live channel; drone parts wait on the ROS 2 bridge |
 | `processing.py` | Plant detection on an uploaded frame (SAM 3), and whether the model is ready |
 
 ## Running
@@ -29,8 +28,7 @@ go in `media/` (also not committed), or wherever `MEDIA_DIR` points.
 
 `POST /api/beds/{id}/inspections` takes a photo, runs SAM 3 from the `processing` package
 on it, and stores the plant outlines and stress score (see `processing/README.md`). The
-dashboard sends photos from a bed's page or imports a whole mission folder from the Beds
-page. From the command line:
+dashboard sends a photo for the selected bed. From the command line:
 
 ```
 curl -F image=@bed_1.jpg http://localhost:8000/api/beds/1/inspections
