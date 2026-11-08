@@ -7,6 +7,9 @@ Publishes maps/<map>/map_obstacles.ply, map_free.ply and map_cloud.ply (latched)
 `topic_prefix`. dry_run uses /rtabmap, where RTAB-Map would publish them, and adds a
 pretend drone that flies whatever cmd_vel the navigator sends, starting above the map
 origin (where mapping began, so known free space), `start` z metres above the floor.
+It also stands in for the Tello and tag_detector so the inspector can be tried: it takes
+off and lands on tello/command, publishes tello/state, and reports the tags in
+maps/<map>/tag_poses.yaml on tags/detections when its camera would see them.
 map_publisher uses /map_static: when navigating on a saved map the map does not change,
 so showing and planning on the full-detail exports beats RTAB-Map's live, thinned map.
 """
@@ -16,16 +19,22 @@ from pathlib import Path
 
 import numpy as np
 import rclpy
+import yaml
+from aerobloom_interfaces.msg import TagDetection, TagDetections, TelloState
 from geometry_msgs.msg import TransformStamped, Twist
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import PointCloud2, PointField
 from sensor_msgs_py import point_cloud2
-from std_msgs.msg import Header
+from scipy.spatial.transform import Rotation
+from std_msgs.msg import Header, String
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 MAPS_DIR = Path(__file__).resolve().parents[3] / "maps"
 PLY_TYPES = {"float": "<f4", "double": "<f8", "uchar": "u1", "uint8": "u1", "int": "<i4"}
+# Tello forward camera: half fields of view, and base_link -> optical frame (x right, y down)
+HALF_FOV = (math.radians(41), math.radians(31))
+BODY_TO_OPTICAL = np.array([[0, -1, 0], [0, 0, -1], [1, 0, 0]], float)
 
 
 def read_ply(path):
@@ -70,6 +79,7 @@ class DryRun(Node):
         self.declare_parameter("map", "lab")
         self.declare_parameter("maps_dir", str(MAPS_DIR))
         self.declare_parameter("start", [0.0, 0.0, 1.0, 0.0])
+        self.declare_parameter("battery", 90)
         self.declare_parameter("topic_prefix", prefix)
         folder = Path(self.get_parameter("maps_dir").value) / self.get_parameter("map").value
         prefix = self.get_parameter("topic_prefix").value
@@ -101,12 +111,21 @@ class DryRun(Node):
 
         x, y, z, yaw = self.get_parameter("start").value
         z += floor
+        self.floor_ = floor
         self.pos_, self.yaw_ = np.array([x, y, z]), yaw
         self.cmd_, self.cmd_time_ = Twist(), 0.0
+        self.flying_, self.climb_to_ = True, None
+        self.battery_ = self.get_parameter("battery").value
+        self.tags_ = self.load_tags(folder)
         self.tf_ = TransformBroadcaster(self)
         self.create_subscription(Twist, "cmd_vel", self.on_cmd, 10)
+        self.create_subscription(String, "tello/command", self.on_command, 10)
+        self.state_pub_ = self.create_publisher(TelloState, "tello/state", 10)
+        self.tags_pub_ = self.create_publisher(TagDetections, "tags/detections", 10)
         self.create_timer(0.05, self.step)
-        self.get_logger().info(f"Pretend drone at ({x:.2f}, {y:.2f}, {z:.2f})")
+        self.create_timer(0.1, self.publish_state)
+        self.get_logger().info(f"Pretend drone at ({x:.2f}, {y:.2f}, {z:.2f}), "
+                               f"tags {', '.join(map(str, self.tags_)) or 'none'}")
 
     @staticmethod
     def load(path):
@@ -127,12 +146,70 @@ class DryRun(Node):
                                "re-run export_map for exact obstacles")
         return v[~white], v[white] if white.any() else None
 
+    @staticmethod
+    def load_tags(folder):
+        path = folder / "tag_poses.yaml"
+        if not path.exists():
+            return {}
+        tags = (yaml.safe_load(path.read_text()) or {}).get("tags") or {}
+        return {int(k): (np.array(v["position"]), Rotation.from_quat(v["orientation"]))
+                for k, v in tags.items()}
+
     def on_cmd(self, msg):
         self.cmd_, self.cmd_time_ = msg, time.monotonic()
 
+    def on_command(self, msg):
+        self.get_logger().info(f"command: {msg.data}")
+        if msg.data == "takeoff" and not self.flying_:
+            self.flying_, self.climb_to_ = True, self.floor_ + 0.8
+        elif msg.data == "land" and self.flying_:
+            self.climb_to_ = self.floor_
+        elif msg.data == "emergency":
+            self.flying_, self.climb_to_ = False, None
+            self.pos_[2] = self.floor_
+
+    def publish_state(self):
+        h = round((self.pos_[2] - self.floor_) * 100) if self.flying_ else 0
+        self.state_pub_.publish(TelloState(
+            yaw=round(-math.degrees(self.yaw_)), h=h, tof=max(10, h), bat=self.battery_))
+        self.publish_tags()
+
+    def publish_tags(self):
+        """What tag_detector would report: tags in front of the camera, facing it."""
+        msg = TagDetections()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = "tello_camera_forward"
+        yaw = Rotation.from_euler("z", self.yaw_)
+        for tid, (pos, rot) in self.tags_.items():
+            cam = BODY_TO_OPTICAL @ yaw.inv().apply(pos - self.pos_)
+            if not 0.2 < cam[2] < 3.0:
+                continue
+            if abs(math.atan2(cam[0], cam[2])) > HALF_FOV[0] or \
+                    abs(math.atan2(cam[1], cam[2])) > HALF_FOV[1]:
+                continue
+            if np.dot(rot.apply([0, 0, 1]), self.pos_ - pos) <= 0:
+                continue
+            det = TagDetection(id=tid)
+            det.pose.position.x, det.pose.position.y, det.pose.position.z = map(float, cam)
+            q = (Rotation.from_matrix(BODY_TO_OPTICAL) * yaw.inv() * rot).as_quat()
+            o = det.pose.orientation
+            o.x, o.y, o.z, o.w = map(float, q)
+            det.center_x = float(cam[0] / cam[2] / math.tan(HALF_FOV[0]))
+            det.center_y = float(cam[1] / cam[2] / math.tan(HALF_FOV[1]))
+            det.size_px = float(0.15 * 933.0 / cam[2])
+            msg.tags.append(det)
+        self.tags_pub_.publish(msg)
+
     def step(self):
         dt = 0.05
-        c = self.cmd_ if time.monotonic() - self.cmd_time_ < 0.5 else Twist()
+        if self.climb_to_ is not None:
+            # Taking off or landing: straight up or down, sticks ignored like the Tello does
+            self.pos_[2] += float(np.clip(self.climb_to_ - self.pos_[2], -0.4 * dt, 0.6 * dt))
+            if abs(self.climb_to_ - self.pos_[2]) < 1e-3:
+                self.flying_ = self.climb_to_ > self.floor_
+                self.climb_to_ = None
+        c = (self.cmd_ if time.monotonic() - self.cmd_time_ < 0.5
+             and self.flying_ and self.climb_to_ is None else Twist())
         cy, sy = math.cos(self.yaw_), math.sin(self.yaw_)
         # Same scale the navigator assumes: full stick = 1 m/s and 1.5 rad/s
         self.pos_ += np.array([cy * c.linear.x - sy * c.linear.y,

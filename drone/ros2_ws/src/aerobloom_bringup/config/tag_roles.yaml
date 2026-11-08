@@ -1,0 +1,18 @@
+# AprilTag 36h11, 0.15 m. What each tag ID marks.
+#   dock          home: take off from and land on it
+#   checkpoints   tags placed for localization only
+#   plants        plant_id -> tag, and the dashboard bed its videos go to (bed_id null:
+#                 keep the video on the drone side only)
+dock: 0
+checkpoints: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+plants:
+  plant_1: {tag: 20, bed_id: null}
+  plant_2: {tag: 21, bed_id: null}
+  plant_3: {tag: 22, bed_id: null}
+  plant_4: {tag: 23, bed_id: null}
+  plant_5: {tag: 24, bed_id: null}
+  plant_6: {tag: 25, bed_id: null}
+  plant_7: {tag: 26, bed_id: null}
+  plant_8: {tag: 27, bed_id: null}
+  plant_9: {tag: 28, bed_id: null}
+  plant_10: {tag: 29, bed_id: null}

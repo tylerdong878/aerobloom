@@ -5,7 +5,10 @@
 Runs the same camera, depth and RTAB-Map pipeline as vslam.launch.py (that is how the
 drone knows where it is), with RTAB-Map in localization mode so the map stays as it was.
 Take off facing something you mapped, wait for the drone to appear on the map in RViz,
-then set goals with 2D Goal Pose.
+then set goals with 2D Goal Pose. Also runs tag_detector and the plant inspector:
+
+    ros2 action send_goal --feedback /inspect_plant \
+      aerobloom_interfaces/action/InspectPlant "{plant_id: plant_1}"
 """
 
 import sqlite3
@@ -93,7 +96,23 @@ def include_vslam(context):
         }.items(),
     )] + tag_frames(maps_dir / name) + [Node(
         package='aerobloom_navigation', executable='map_publisher', output='screen',
-        parameters=[{'map': name, 'maps_dir': str(maps_dir)}])]
+        parameters=[{'map': name, 'maps_dir': str(maps_dir)}]),
+    ] + inspection(name, str(maps_dir), detector=True)
+
+
+def inspection(name, maps_dir, detector, **params):
+    """tag_detector and the inspector, set up from config/inspection.yaml."""
+    config = Path(FindPackageShare('aerobloom_bringup').find('aerobloom_bringup')) / 'config'
+    nodes = [Node(
+        package='aerobloom_navigation', executable='inspector', output='screen',
+        parameters=[str(config / 'inspection.yaml'),
+                    {'map_name': name, 'maps_dir': maps_dir,
+                     'map_topic': '/map_static/octomap_occupied_space', **params}])]
+    if detector:
+        nodes.append(Node(
+            package='aerobloom_perception', executable='tag_detector', output='screen',
+            parameters=[{'camera_info_file': str(config / 'tello_camera.yaml')}]))
+    return nodes
 
 
 def generate_launch_description():

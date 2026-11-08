@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 import pygame
 import rclpy
+from aerobloom_interfaces.msg import TelloState
 from geometry_msgs.msg import Twist
 from rclpy.duration import Duration
 from rclpy.executors import SingleThreadedExecutor
@@ -106,10 +107,16 @@ class KeyboardTeleop(Node):
         self.cmd_vel_pub_ = self.create_publisher(Twist, "cmd_vel", 10)
         self.command_pub_ = self.create_publisher(String, "tello/command", 10)
         self.create_subscription(Int32, "tello/battery", self.battery_callback, 10)
-        # The navigator drives cmd_vel while a goal is active; any movement key takes it back
+        # Something else (the inspector) may take off or land, so follow the drone itself
+        self.create_subscription(TelloState, "tello/state", self.state_callback, 10)
+        self.state_ = None
+        # The navigator (or the inspector) drives cmd_vel while it is active; any movement
+        # key takes it back
         self.nav_cancel_pub_ = self.create_publisher(Empty, "nav/cancel", 10)
-        self.create_subscription(Bool, "nav/active", self.nav_callback, 10)
-        self.nav_until_ = 0.0
+        self.auto_until_ = {}
+        for topic in ("nav/active", "inspection/active"):
+            self.create_subscription(
+                Bool, topic, lambda msg, topic=topic: self.nav_callback(topic, msg), 10)
         self.create_subscription(
             CompressedImage, "camera/image_raw/compressed", self.image_callback,
             qos_profile_sensor_data)
@@ -124,17 +131,26 @@ class KeyboardTeleop(Node):
     def battery_callback(self, msg):
         self.battery_ = msg.data
 
-    def nav_callback(self, msg):
-        # It republishes at 2 Hz, so a crashed navigator stops counting as active
-        self.nav_until_ = time.time() + 1.5 if msg.data else 0.0
+    def state_callback(self, msg):
+        self.state_ = (msg.tof, time.time())
+
+    def airborne(self):
+        """Whether the Tello says it is flying (ToF reads 10 on the ground), or None if unknown."""
+        if self.state_ is None or time.time() - self.state_[1] > 1.0:
+            return None
+        return self.state_[0] > 15
+
+    def nav_callback(self, topic, msg):
+        # They republish at 2 Hz, so a crashed node stops counting as active
+        self.auto_until_[topic] = time.time() + 1.5 if msg.data else 0.0
 
     def nav_active(self):
-        return time.time() < self.nav_until_
+        return any(time.time() < t for t in self.auto_until_.values())
 
     def cancel_nav(self):
         if self.nav_active():
             self.nav_cancel_pub_.publish(Empty())
-            self.nav_until_ = 0.0
+            self.auto_until_.clear()
 
     def image_callback(self, msg):
         with self.lock_:
@@ -211,6 +227,7 @@ def run(node):
 
     held = set()
     flying = False
+    sync_after = 0.0  # takeoff and landing take a few seconds to show in the state
     speed = SPEEDS[pygame.K_2]
     show_controls = True
     message, message_until = "", 0.0
@@ -232,10 +249,12 @@ def run(node):
                 elif key == pygame.K_t and not flying:
                     node.send("takeoff")
                     flying, show_controls = True, False
+                    sync_after = time.time() + 8.0
                 elif key == pygame.K_l and flying:
                     node.cancel_nav()
                     node.send("land")
                     flying = False
+                    sync_after = time.time() + 8.0
                 elif key == pygame.K_BACKSPACE:
                     node.cancel_nav()
                     node.send("emergency")
@@ -254,6 +273,11 @@ def run(node):
                     note = "Switching camera"
                 if note:
                     message, message_until = note, time.time() + 2
+
+        airborne = node.airborne()
+        if time.time() > sync_after and airborne is not None and airborne != flying:
+            flying = airborne
+            message, message_until = ("Took off" if flying else "Landed"), time.time() + 2
 
         if flying and node.nav_active() and held & MOVE_KEYS:
             node.cancel_nav()

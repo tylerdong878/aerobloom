@@ -1,0 +1,37 @@
+# Plant inspection (aerobloom_navigation inspector). Defaults and what each one does are
+# at the top of inspector.py; everything there can be set here.
+inspector:
+  ros__parameters:
+    dock_waypoint: home          # saved with `waypoint save home`; else where it started
+    on_failure: home             # home: fly back and land; hover: stay for teleop
+    min_battery: 20
+    standoff_distance: 0.8
+    standoff_height: 0.1
+    verify:
+      detections: 5
+      max_age: 0.5
+      search_after: 5.0
+      search_deg: 30.0
+    align:
+      tolerance: 0.06
+      distance_tolerance: 0.1
+      angle_tolerance_deg: 12.0
+      hold: 1.0
+    pattern:
+      side_cm: 40.0
+      speed_cm_s: 15.0
+      dwell_s: 1.5
+      sequence: [right, down, left, up]
+      centered: true
+      min_tof_cm: 50.0
+      clearance: 0.25
+    timeout:
+      takeoff: 25.0
+      navigate: 180.0
+      verify_tag: 20.0
+      align: 20.0
+      record_start: 5.0
+      pattern: 60.0
+      record_stop: 10.0
+      return_to_dock: 180.0
+      land: 15.0
