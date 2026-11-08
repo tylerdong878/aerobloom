@@ -98,10 +98,15 @@ class DistanceMap:
         return tuple(cand[best]) if d[best] <= r else None
 
 
-def astar(dmap, start, goal, safety, comfort, unseen_cost, max_expansions=400000):
+def astar(dmap, start, goal, safety, comfort, unseen_cost, z_cruise=None, alt_weight=0.0,
+          h_weight=1.0, region=None, max_expansions=400000):
     """Voxel path from start to goal (index tuples), or None. unseen_cost multiplies the
-    cost of space the camera never saw; None blocks it outright."""
+    cost of space the camera never saw; None blocks it outright. alt_weight adds cost per
+    metre away from z_cruise, so it keeps to the aisles instead of going over things unless
+    that is clearly shorter. h_weight > 1 is weighted A*: much faster, slightly longer paths."""
     traversable = (dmap.dist >= safety) & dmap.z_ok[None, None, :]
+    if region is not None:
+        traversable &= region
     if unseen_cost is None:
         traversable &= dmap.seen
         traversable[start] = traversable[goal] = True
@@ -109,6 +114,9 @@ def astar(dmap, start, goal, safety, comfort, unseen_cost, max_expansions=400000
     factor = 1.0 + np.clip((comfort - dmap.dist) / max(comfort - safety, 1e-6), 0.0, 1.0) * 2.0
     if unseen_cost is not None:
         factor = np.where(dmap.seen, factor, factor * unseen_cost)
+    if z_cruise is not None and alt_weight > 0:
+        z = dmap.origin[2] + np.arange(dmap.shape[2]) * dmap.res
+        factor = factor * (1.0 + alt_weight * np.abs(z - z_cruise))[None, None, :]
 
     goal_p = np.asarray(goal, float)
     g = {start: 0.0}
@@ -140,7 +148,7 @@ def astar(dmap, start, goal, safety, comfort, unseen_cost, max_expansions=400000
             if cost < g.get(nxt, math.inf):
                 g[nxt] = cost
                 parent[nxt] = cur
-                heapq.heappush(heap, (cost + math.dist(nxt, goal_p), nxt))
+                heapq.heappush(heap, (cost + h_weight * math.dist(nxt, goal_p), nxt))
     return None
 
 
@@ -169,17 +177,48 @@ def resample(points, spacing):
 
 
 def plan(obstacles, start, goal, free=None, resolution=0.1, safety=0.4, comfort=0.8,
-         unseen_cost=4.0, margin=1.0, z_min=0.4, z_max=2.5, snap_radius=0.6, spacing=0.1):
-    """(path (M, 3), DistanceMap) from start to goal in map coordinates, or (None, reason)."""
+         unseen_cost=4.0, margin=1.0, z_min=0.4, z_max=2.5, snap_radius=0.6, spacing=0.1,
+         z_cruise=None, alt_weight=1.5, h_weight=2.5, crop=(2.5, 5.0)):
+    """(path (M, 3), DistanceMap) from start to goal in map coordinates, or (None, reason).
+    Searches within each `crop` margin (m) of the start-goal box in turn (fast on big maps),
+    then the whole map if none finds a path."""
     start, goal = np.asarray(start, float), np.asarray(goal, float)
+    kw = dict(free=free, resolution=resolution, safety=safety, comfort=comfort,
+              unseen_cost=unseen_cost, margin=margin, z_min=z_min, z_max=z_max,
+              snap_radius=snap_radius, spacing=spacing, z_cruise=z_cruise,
+              alt_weight=alt_weight, h_weight=h_weight)
+    for margin_ in crop or ():
+        result = _plan(obstacles, start, goal, region_margin=margin_, **kw)
+        if result[0] is not None:
+            return result
+    return _plan(obstacles, start, goal, region_margin=None, **kw)
+
+
+def _plan(obstacles, start, goal, free, resolution, safety, comfort, unseen_cost, margin,
+          z_min, z_max, snap_radius, spacing, z_cruise, alt_weight, h_weight, region_margin):
+    region = None
+    if region_margin:
+        lo = np.minimum(start, goal) - region_margin
+        hi = np.maximum(start, goal) + region_margin
+        lo[2], hi[2] = z_min, z_max
+        # Keep obstacles a band beyond the search region so clearance near its edge is exact
+        band = comfort + 2 * resolution
+        keep = lambda pts: pts[np.all((pts >= lo - band) & (pts <= hi + band), axis=1)]
+        obstacles = keep(obstacles)
+        free = keep(free) if free is not None and len(free) else free
     dmap = DistanceMap(obstacles, np.array([start, goal]), resolution, margin, z_min, z_max, free)
+    if region_margin:
+        idx = np.indices(dmap.shape).reshape(3, -1).T
+        pts = dmap.origin + idx * resolution
+        region = np.all((pts >= lo) & (pts <= hi), axis=1).reshape(dmap.shape)
     s = dmap.nearest_free(start, safety, snap_radius)
     if s is None:
         return None, "start is too close to obstacles or outside the altitude band"
     gi = dmap.nearest_free(goal, safety, snap_radius)
     if gi is None:
         return None, "goal is too close to obstacles or outside the altitude band"
-    voxels = astar(dmap, s, gi, safety, comfort, unseen_cost)
+    voxels = astar(dmap, s, gi, safety, comfort, unseen_cost, z_cruise, alt_weight, h_weight,
+                   region)
     if voxels is None:
         where = " through seen space" if unseen_cost is None else ""
         return None, f"no collision-free path{where}"

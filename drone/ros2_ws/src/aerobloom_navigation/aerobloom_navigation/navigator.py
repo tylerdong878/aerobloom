@@ -33,12 +33,14 @@ DEFAULTS = {
     "base_frame": "base_link",
     "map_name": "scratch",       # waypoints and inspection photos live in maps_dir/map_name
     "maps_dir": str(MAPS_DIR),
-    "resolution": 0.1,           # planning voxel size (m)
-    "safety_radius": 0.4,        # minimum clearance; generous because mono depth is noisy
-    "comfort_radius": 0.8,       # clearance below this costs extra, centring the path
+    "resolution": 0.15,          # planning voxel size (m)
+    "safety_radius": 0.3,        # minimum clearance (Tello ~0.1 m radius + margin)
+    "comfort_radius": 0.6,       # clearance below this costs extra, centring the path
     "unseen_cost": 4.0,          # cost multiplier for space the camera never saw; 0 forbids it
     "min_altitude": 0.4,         # above the floor, which is estimated from the map, since
-    "max_altitude": 2.5,         # phone-made maps start at hand height, not on the ground
+    "max_altitude": 2.0,         # phone-made maps start at hand height, not on the ground
+    "cruise_altitude": 1.0,      # preferred height above the floor; climbing over or under
+    "altitude_weight": 1.5,      # things costs this much extra per metre away from it
     "max_speed": 0.3,            # m/s
     "min_speed": 0.08,           # the Tello ignores tiny stick values
     "max_accel": 0.4,            # m/s^2, also sets how early it brakes
@@ -347,6 +349,8 @@ class Navigator(Node):
                           resolution=c["resolution"], safety=c["safety_radius"],
                           comfort=c["comfort_radius"],
                           unseen_cost=c["unseen_cost"] if c["unseen_cost"] > 0 else None,
+                          z_cruise=self.floor_ + c["cruise_altitude"],
+                          alt_weight=c["altitude_weight"],
                           z_min=self.band()[0], z_max=self.band()[1])
         if path is None:
             if self.mission_:

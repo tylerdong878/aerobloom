@@ -226,9 +226,11 @@ ros2 launch aerobloom_bringup dry_run.launch.py map:=lab
 
 How it works (`aerobloom_navigation/planner.py`): RTAB-Map's occupied voxels become a
 distance field (distance to the nearest obstacle), and A* searches it in 3D keeping
-`safety_radius` (0.4 m) of clearance, preferring the middle of free space and space the
-camera has actually seen (ray traced while mapping). The path is shortcut where line of
-sight allows. The tracker follows it with velocity commands, turning while it moves so the
+`safety_radius` (0.3 m) of clearance, preferring the middle of free space, space the
+camera has actually seen (ray traced while mapping), and `cruise_altitude` (1.0 m above
+the floor), so it uses the aisles and only goes over or under things when that is clearly
+shorter. It searches near the start and goal first (weighted A*, 15 cm voxels), so plans
+take about a second even on a whole lab. The path is shortcut where line of sight allows. The tracker follows it with velocity commands, turning while it moves so the
 camera faces roughly where it is going, slowing for corners and braking for the goal, and
 compensates for VSLAM's pose latency. It replans if a map update blocks the path or the
 drone drifts off it. The Tello only takes velocity sticks, so there is no minimum-snap
