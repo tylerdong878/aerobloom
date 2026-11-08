@@ -14,6 +14,7 @@ import type {
   Inspection,
   Mission,
   MissionCommand,
+  ModelStatus,
   NodeStatus,
   Reading,
   Schedule,
@@ -32,7 +33,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     response = await fetch(path, {
       cache: "no-store",
       ...init,
-      headers: { "Content-Type": "application/json", ...init?.headers },
+      // FormData bodies (photo uploads) set their own multipart Content-Type.
+      headers: typeof init?.body === "string" ? { "Content-Type": "application/json", ...init.headers } : init?.headers,
     });
   } catch {
     throw new ApiError("Can't reach the backend. Is it running?", "offline");
@@ -41,12 +43,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await response.json().catch(() => null);
     const detail = typeof body?.detail === "string" ? body.detail : null;
     if (response.status === 404 && !detail) {
-      throw new ApiError(`The backend doesn't provide ${path.split("?")[0]} yet.`, "missing");
+      throw new ApiError(`The backend doesn't provide ${path.split("?")[0]} yet.`, "missing", 404);
     }
     if (response.status >= 500 && !detail) {
-      throw new ApiError("The backend hit an error. Check its terminal.", "failed");
+      throw new ApiError("The backend hit an error. Check its terminal.", "failed", response.status);
     }
-    throw new ApiError(detail ?? `Request failed (${response.status})`, "failed");
+    throw new ApiError(detail ?? `Request failed (${response.status})`, "failed", response.status);
   }
   return response.status === 204 ? (undefined as T) : response.json();
 }
@@ -83,6 +85,21 @@ export const api = {
         ? mockApi.getInspectionsSince(id, opts.days)
         : mockApi.getInspections(id, opts.limit)
       : request(`/api/beds/${id}/inspections${query(opts)}`),
+
+  /** Runs SAM 3 on the backend: well under a second on a GPU, much longer on a CPU. */
+  uploadInspection: (bedId: number, photo: Blob, name: string, takenAt?: Date): Promise<Inspection> => {
+    if (isDemo()) return mockApi.uploadInspection();
+    const form = new FormData();
+    form.append("image", photo, name);
+    if (takenAt) form.append("taken_at", takenAt.toISOString());
+    return request(`/api/beds/${bedId}/inspections`, { method: "POST", body: form });
+  },
+
+  deleteInspection: (id: number): Promise<void> =>
+    isDemo() ? mockApi.deleteInspection(id) : request(`/api/inspections/${id}`, { method: "DELETE" }),
+
+  getModelStatus: (): Promise<ModelStatus> =>
+    isDemo() ? mockApi.getModelStatus() : request("/api/processing/status"),
 
   getWateringRuns: (id: number, days = 30): Promise<WateringRun[]> =>
     isDemo() ? mockApi.getWateringRuns(id, days) : request(`/api/beds/${id}/watering${query({ days })}`),

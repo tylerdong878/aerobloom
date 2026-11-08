@@ -35,7 +35,7 @@ REST calls go to `/api/...` and are proxied to FastAPI by `next.config.ts`.
 | --- | --- |
 | `/` | Garden map with live drone position, selected bed (`?bed=3`), live camera, activity, irrigation node |
 | `/mission` | Camera with HUD, telemetry, flight plan, pause / return home / land, flight log |
-| `/beds`, `/beds/[id]` | Bed list; moisture and stress chart, auto watering settings, photos, watering history |
+| `/beds`, `/beds/[id]` | Bed list and flight photo import; moisture and stress chart, auto watering settings, inspection photos with plant outlines (add one from a phone), watering history |
 | `/schedule` | Weekly watering grid, smart vs fixed mode, rules, inspection flights |
 | `/history` | Filterable event log (`?type=`), paging, CSV export |
 | `/monitoring`, `/camera` | Raw Caretaker readings; live SAM 3 plant detection from a phone camera |
@@ -67,6 +67,7 @@ The frontend is built against these. Shapes are in `lib/types.ts`.
 | --- | --- |
 | `GET/POST /api/beds`, `GET/PATCH/DELETE /api/beds/{id}` | Done |
 | `GET /api/beds/{id}/readings`, `/inspections`, `/watering` | Done. Air comes from the Caretaker; moisture is null until soil sensors exist |
+| `POST /api/beds/{id}/inspections`, `DELETE /api/inspections/{id}`, `GET /api/processing/status` | Done. Photos go through SAM 3 on the backend; needs the Hugging Face setup in `app/backend/README.md` |
 | `GET /api/summary`, `GET/PUT /api/schedule`, `GET /api/events`, `/api/events.csv` | Done |
 | WebSocket `/ws` | Pushes `node` messages from the Caretaker. Drone messages (`telemetry`, `mission`, `detection`, `log`) wait on the ROS 2 bridge |
 | `GET /api/missions/current`, `POST /api/missions`, `POST /api/missions/{id}/command` | Answer "bridge not running" until the ROS 2 bridge exists |

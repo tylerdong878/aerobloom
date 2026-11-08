@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { PlantCluster } from "@/components/art";
 import { BedForm } from "@/components/bed/bed-form";
+import { ImportPhotos } from "@/components/bed/import-photos";
 import { Async, EmptyState, Meter, PageBody, PageHeader, StatusPill } from "@/components/common";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
@@ -20,8 +21,15 @@ export function BedsView() {
     <PageBody>
       <PageHeader
         title="Beds"
-        subtitle="Soil moisture from the Caretaker, stress from the latest drone inspection"
-        actions={beds.data ? <BedForm onSaved={beds.reload} /> : undefined}
+        subtitle="Soil moisture from the Caretaker, stress from the latest inspection photo"
+        actions={
+          beds.data ? (
+            <>
+              {beds.data.length > 0 && <ImportPhotos beds={beds.data} onDone={beds.reload} />}
+              <BedForm onSaved={beds.reload} />
+            </>
+          ) : undefined
+        }
       />
       <Async
         res={beds}

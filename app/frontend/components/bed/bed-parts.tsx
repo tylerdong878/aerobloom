@@ -1,16 +1,12 @@
 "use client";
 
-import Link from "next/link";
-
-import { CanopyScene } from "@/components/art";
 import { Async, EmptyState, LoadingBlock, Panel } from "@/components/common";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { fmtDate, fmtLiters, fmtShortStamp, fmtTime } from "@/lib/format";
+import { fmtDate, fmtLiters, fmtTime } from "@/lib/format";
 import { litersFor } from "@/lib/garden";
-import type { BedSettings, Inspection, WateringRun, WateringTrigger } from "@/lib/types";
+import type { BedSettings, WateringRun, WateringTrigger } from "@/lib/types";
 
 type Res<T> = { data?: T; error?: string; reload: () => void };
 
@@ -109,54 +105,6 @@ export function AutoWaterForm({
           </span>
         )}
       </div>
-    </Panel>
-  );
-}
-
-export function PhotoGrid({ res, now }: { res: Res<Inspection[]>; now: number }) {
-  return (
-    <Panel
-      title="Inspection photos"
-      action={
-        <Link href="/history?type=inspect" className="text-sm font-semibold">
-          All inspections
-        </Link>
-      }
-    >
-      <Async
-        res={res}
-        loading={
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3.5">
-            {Array.from({ length: 4 }, (_, i) => (
-              <Skeleton key={i} className="h-[150px] rounded-btn bg-sand" />
-            ))}
-          </div>
-        }
-        isEmpty={(list) => list.length === 0}
-        empty={<EmptyState title="No inspections yet">Photos appear here after the drone visits this bed.</EmptyState>}
-      >
-        {(list) => (
-          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))]">
-            {list.map((shot) => (
-              <figure key={shot.id}>
-                <div className="relative h-[120px] overflow-hidden rounded-btn bg-feed sm:h-[150px]">
-                  {shot.image_url ? (
-                    // Inspection images come from the backend, outside next/image's configured hosts.
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={shot.image_url} alt={`Bed inspection, ${fmtShortStamp(shot.ts, now)}`} className="size-full object-cover" />
-                  ) : (
-                    <CanopyScene seed={shot.id} stress={shot.stress} />
-                  )}
-                  <span className="absolute top-2 left-2 rounded-full bg-hud-scrim px-2 py-0.5 font-mono text-[11px] text-hud-ink">
-                    stress {shot.stress.toFixed(2)}
-                  </span>
-                </div>
-                <figcaption className="mt-2 text-[13px] text-ink-muted">{now ? fmtShortStamp(shot.ts, now) : ""}</figcaption>
-              </figure>
-            ))}
-          </div>
-        )}
-      </Async>
     </Panel>
   );
 }

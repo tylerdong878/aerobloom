@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Async, ErrorState, LoadingBlock, PageBody, PageHeader, Panel, Segmented, StatCard, StatGrid, StatusPill } from "@/components/common";
-import { AutoWaterForm, PhotoGrid, WateringTable } from "@/components/bed/bed-parts";
+import { AutoWaterForm, WateringTable } from "@/components/bed/bed-parts";
+import { PhotoGrid } from "@/components/bed/inspections";
 import { BedForm } from "@/components/bed/bed-form";
 import { ChartLegend, MoistureChart } from "@/components/bed/moisture-chart";
 import { ConfirmAction } from "@/components/confirm-action";
@@ -226,7 +227,16 @@ function BedDetail({ bed, refreshKey, onSaved }: { bed: BedSnapshot; refreshKey:
         />
       </div>
 
-      <PhotoGrid res={photos} now={now} />
+      <PhotoGrid
+        bed={bed}
+        res={photos}
+        now={now}
+        onChanged={() => {
+          onSaved();
+          photos.reload();
+          stressPoints.reload();
+        }}
+      />
       <WateringTable res={runs} />
     </>
   );

@@ -29,17 +29,18 @@ export function MoistureChart({
   threshold: number;
   days: number;
 }) {
-  const last = readings.at(-1);
   const hasMoisture = readings.some((r) => r.moisture_pct !== null);
-  if (!last || (!hasMoisture && inspections.length === 0)) {
+  // The axis ends at the newest data point, which may be an inspection when no sensor reports.
+  const times = [...readings, ...inspections].map((r) => Date.parse(r.ts));
+  if (times.length === 0 || (!hasMoisture && inspections.length === 0)) {
     return (
       <p className="flex h-[260px] items-center justify-center rounded-xl bg-bg px-6 text-center text-sm text-ink-muted">
         No moisture or stress data yet. Moisture appears once a soil sensor is wired to this bed, and
-        stress after the drone&apos;s first inspection.
+        stress after the first inspection photo.
       </p>
     );
   }
-  const end = Date.parse(last.ts);
+  const end = Math.max(...times);
   const start = end - days * 24 * HOUR;
   const moisture = readings.map((r) => ({ t: Date.parse(r.ts), moisture: r.moisture_pct }));
   const stress = inspections.map((i) => ({ t: Date.parse(i.ts), stress: i.stress }));
@@ -116,7 +117,7 @@ export function MoistureChart({
           type="monotone"
           stroke="var(--color-watch)"
           strokeWidth={2.5}
-          dot={days > 7 ? false : { r: 2.5, fill: "var(--color-watch)", strokeWidth: 0 }}
+          dot={stress.length > 40 ? false : { r: 2.5, fill: "var(--color-watch)", strokeWidth: 0 }}
           isAnimationActive={false}
         />
         <Tooltip

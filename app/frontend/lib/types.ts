@@ -47,13 +47,35 @@ export interface Reading {
   humidity_pct: number | null;
 }
 
+export interface InspectedPlant {
+  /** Polygons in image pixels; one per separate piece of the plant. */
+  outline: [number, number][][];
+  stress: number;
+  confidence: number;
+}
+
 export interface Inspection {
   id: number;
   bed_id: number;
-  mission_id: number;
+  mission_id: number | null;
   ts: string;
   stress: number;
   image_url: string | null;
+  /** The photo's original file name. */
+  source: string | null;
+  /** Image size in pixels, the space plant outlines are in. */
+  width: number | null;
+  height: number | null;
+  plant_count: number | null;
+  plants: InspectedPlant[];
+}
+
+/** Whether SAM 3 is ready on the backend (GET /api/processing/status). */
+export interface ModelStatus {
+  signed_in: boolean;
+  downloaded: boolean;
+  loaded: boolean;
+  device: string;
 }
 
 export type WateringTrigger = "schedule" | "drone" | "manual" | "sensor";

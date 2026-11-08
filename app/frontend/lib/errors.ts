@@ -5,6 +5,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly kind: ErrorKind,
+    /** The HTTP status, when the backend answered. */
+    readonly status?: number,
   ) {
     super(message);
   }

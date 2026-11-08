@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { ActivityExportEventsData, ActivityExportEventsErrors, ActivityExportEventsResponses, ActivityListEventsData, ActivityListEventsErrors, ActivityListEventsResponses, DroneCurrentMissionData, DroneCurrentMissionResponses, DroneMissionCommandData, DroneMissionCommandErrors, DroneMissionCommandResponses, DroneStartMissionData, DroneStartMissionErrors, DroneStartMissionResponses, GardenBedInspectionsData, GardenBedInspectionsErrors, GardenBedInspectionsResponses, GardenBedReadingsData, GardenBedReadingsErrors, GardenBedReadingsResponses, GardenBedWateringData, GardenBedWateringErrors, GardenBedWateringResponses, GardenCreateBedData, GardenCreateBedErrors, GardenCreateBedResponses, GardenDeleteBedData, GardenDeleteBedErrors, GardenDeleteBedResponses, GardenGetBedData, GardenGetBedErrors, GardenGetBedResponses, GardenInspectionImageData, GardenInspectionImageErrors, GardenInspectionImageResponses, GardenListBedsData, GardenListBedsResponses, GardenSummaryData, GardenSummaryResponses, GardenUpdateBedData, GardenUpdateBedErrors, GardenUpdateBedResponses, GardenWaterData, GardenWaterErrors, GardenWaterResponses, MonitoringLatestReadingData, MonitoringLatestReadingResponses, MonitoringSaveReadingData, MonitoringSaveReadingErrors, MonitoringSaveReadingResponses, ProcessingAnalyseUploadedFrameData, ProcessingAnalyseUploadedFrameErrors, ProcessingAnalyseUploadedFrameResponses, ScheduleGetScheduleData, ScheduleGetScheduleResponses, ScheduleUpdateScheduleData, ScheduleUpdateScheduleErrors, ScheduleUpdateScheduleResponses, SystemHelloData, SystemHelloResponses, SystemReadRootData, SystemReadRootResponses } from './types.gen';
+import type { ActivityExportEventsData, ActivityExportEventsErrors, ActivityExportEventsResponses, ActivityListEventsData, ActivityListEventsErrors, ActivityListEventsResponses, DroneCurrentMissionData, DroneCurrentMissionResponses, DroneMissionCommandData, DroneMissionCommandErrors, DroneMissionCommandResponses, DroneStartMissionData, DroneStartMissionErrors, DroneStartMissionResponses, GardenBedReadingsData, GardenBedReadingsErrors, GardenBedReadingsResponses, GardenBedWateringData, GardenBedWateringErrors, GardenBedWateringResponses, GardenCreateBedData, GardenCreateBedErrors, GardenCreateBedResponses, GardenDeleteBedData, GardenDeleteBedErrors, GardenDeleteBedResponses, GardenGetBedData, GardenGetBedErrors, GardenGetBedResponses, GardenListBedsData, GardenListBedsResponses, GardenSummaryData, GardenSummaryResponses, GardenUpdateBedData, GardenUpdateBedErrors, GardenUpdateBedResponses, GardenWaterData, GardenWaterErrors, GardenWaterResponses, InspectionsBedInspectionsData, InspectionsBedInspectionsErrors, InspectionsBedInspectionsResponses, InspectionsDeleteInspectionData, InspectionsDeleteInspectionErrors, InspectionsDeleteInspectionResponses, InspectionsInspectionImageData, InspectionsInspectionImageErrors, InspectionsInspectionImageResponses, InspectionsInspectPhotoData, InspectionsInspectPhotoErrors, InspectionsInspectPhotoResponses, MonitoringLatestReadingData, MonitoringLatestReadingResponses, MonitoringSaveReadingData, MonitoringSaveReadingErrors, MonitoringSaveReadingResponses, ProcessingAnalyseUploadedFrameData, ProcessingAnalyseUploadedFrameErrors, ProcessingAnalyseUploadedFrameResponses, ProcessingModelStatusData, ProcessingModelStatusResponses, ScheduleGetScheduleData, ScheduleGetScheduleResponses, ScheduleUpdateScheduleData, ScheduleUpdateScheduleErrors, ScheduleUpdateScheduleResponses, SystemHelloData, SystemHelloResponses, SystemReadRootData, SystemReadRootResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,13 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * Model Status
+ *
+ * Whether SAM 3 is ready, so the dashboard can say what the first photo will wait for.
+ */
+export const processingModelStatus = <ThrowOnError extends boolean = false>(options?: Options<ProcessingModelStatusData, ThrowOnError>): RequestResult<ProcessingModelStatusResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ProcessingModelStatusResponses, unknown, ThrowOnError>({ url: '/api/processing/status', ...options });
 
 /**
  * Analyse Uploaded Frame
@@ -105,18 +112,6 @@ export const gardenUpdateBed = <ThrowOnError extends boolean = false>(options: O
 export const gardenBedReadings = <ThrowOnError extends boolean = false>(options: Options<GardenBedReadingsData, ThrowOnError>): RequestResult<GardenBedReadingsResponses, GardenBedReadingsErrors, ThrowOnError> => (options.client ?? client).get<GardenBedReadingsResponses, GardenBedReadingsErrors, ThrowOnError>({ url: '/api/beds/{bed_id}/readings', ...options });
 
 /**
- * Bed Inspections
- *
- * With days: everything in that window, oldest first (for charts). Otherwise the latest few.
- */
-export const gardenBedInspections = <ThrowOnError extends boolean = false>(options: Options<GardenBedInspectionsData, ThrowOnError>): RequestResult<GardenBedInspectionsResponses, GardenBedInspectionsErrors, ThrowOnError> => (options.client ?? client).get<GardenBedInspectionsResponses, GardenBedInspectionsErrors, ThrowOnError>({ url: '/api/beds/{bed_id}/inspections', ...options });
-
-/**
- * Inspection Image
- */
-export const gardenInspectionImage = <ThrowOnError extends boolean = false>(options: Options<GardenInspectionImageData, ThrowOnError>): RequestResult<GardenInspectionImageResponses, GardenInspectionImageErrors, ThrowOnError> => (options.client ?? client).get<GardenInspectionImageResponses, GardenInspectionImageErrors, ThrowOnError>({ url: '/api/inspections/{inspection_id}/image', ...options });
-
-/**
  * Bed Watering
  */
 export const gardenBedWatering = <ThrowOnError extends boolean = false>(options: Options<GardenBedWateringData, ThrowOnError>): RequestResult<GardenBedWateringResponses, GardenBedWateringErrors, ThrowOnError> => (options.client ?? client).get<GardenBedWateringResponses, GardenBedWateringErrors, ThrowOnError>({ url: '/api/beds/{bed_id}/watering', ...options });
@@ -139,6 +134,43 @@ export const gardenWater = <ThrowOnError extends boolean = false>(options: Optio
  * Summary
  */
 export const gardenSummary = <ThrowOnError extends boolean = false>(options?: Options<GardenSummaryData, ThrowOnError>): RequestResult<GardenSummaryResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GardenSummaryResponses, unknown, ThrowOnError>({ url: '/api/summary', ...options });
+
+/**
+ * Bed Inspections
+ *
+ * With days: everything in that window, oldest first (for charts). Otherwise the latest few.
+ */
+export const inspectionsBedInspections = <ThrowOnError extends boolean = false>(options: Options<InspectionsBedInspectionsData, ThrowOnError>): RequestResult<InspectionsBedInspectionsResponses, InspectionsBedInspectionsErrors, ThrowOnError> => (options.client ?? client).get<InspectionsBedInspectionsResponses, InspectionsBedInspectionsErrors, ThrowOnError>({ url: '/api/beds/{bed_id}/inspections', ...options });
+
+/**
+ * Inspect Photo
+ *
+ * Find the plants in a photo of this bed and score their stress.
+ *
+ * Well under a second on a GPU, tens of seconds on a CPU, and the first photo after a
+ * restart also waits for the model to load. A photo with no plants in it isn't saved.
+ */
+export const inspectionsInspectPhoto = <ThrowOnError extends boolean = false>(options: Options<InspectionsInspectPhotoData, ThrowOnError>): RequestResult<InspectionsInspectPhotoResponses, InspectionsInspectPhotoErrors, ThrowOnError> => (options.client ?? client).post<InspectionsInspectPhotoResponses, InspectionsInspectPhotoErrors, ThrowOnError>({
+    ...formDataBodySerializer,
+    url: '/api/beds/{bed_id}/inspections',
+    ...options,
+    headers: {
+        'Content-Type': null,
+        ...options.headers
+    }
+});
+
+/**
+ * Inspection Image
+ */
+export const inspectionsInspectionImage = <ThrowOnError extends boolean = false>(options: Options<InspectionsInspectionImageData, ThrowOnError>): RequestResult<InspectionsInspectionImageResponses, InspectionsInspectionImageErrors, ThrowOnError> => (options.client ?? client).get<InspectionsInspectionImageResponses, InspectionsInspectionImageErrors, ThrowOnError>({ url: '/api/inspections/{inspection_id}/image', ...options });
+
+/**
+ * Delete Inspection
+ *
+ * Removes the inspection and its photo, such as a blurry shot. History events stay.
+ */
+export const inspectionsDeleteInspection = <ThrowOnError extends boolean = false>(options: Options<InspectionsDeleteInspectionData, ThrowOnError>): RequestResult<InspectionsDeleteInspectionResponses, InspectionsDeleteInspectionErrors, ThrowOnError> => (options.client ?? client).delete<InspectionsDeleteInspectionResponses, InspectionsDeleteInspectionErrors, ThrowOnError>({ url: '/api/inspections/{inspection_id}', ...options });
 
 /**
  * Get Schedule

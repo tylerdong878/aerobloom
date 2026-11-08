@@ -1,6 +1,7 @@
 // A simulated garden for demos and frontend work without hardware. It builds 30 days of
 // believable history, then keeps a mission, the pump and the live channel ticking.
 
+import { ApiError } from "./errors";
 import { fmtTime, isoDay } from "./format";
 import { litersFor } from "./garden";
 import { bedStatus, STATUS_LOOK } from "./status";
@@ -19,6 +20,7 @@ import type {
   Mission,
   MissionCommand,
   MissionStop,
+  ModelStatus,
   NodeStatus,
   Reading,
   Schedule,
@@ -28,6 +30,9 @@ import type {
   WateringTrigger,
   WeekCell,
 } from "./types";
+
+/** Simulated inspections have a drawn canopy instead of a photo. */
+const NO_PHOTO = { image_url: null, source: null, width: null, height: null, plant_count: null, plants: [] };
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -213,7 +218,7 @@ function createWorld(now: number): World {
       const t = slot + (2 + i * 1.3) * MIN;
       const m = moistureAt.get(seed.id)!(t);
       const stress = round2(stressFor(m, seed, (rand() - 0.5) * 0.06));
-      inspections.push({ bed_id: seed.id, mission_id: missionId, ts: iso(t), stress, image_url: null });
+      inspections.push({ bed_id: seed.id, mission_id: missionId, ts: iso(t), stress, ...NO_PHOTO });
       const status = bedStatus({ moisture_pct: m, stress, threshold_pct: seed.threshold });
       if (!recent) {
         lastStatus.set(seed.id, status);
@@ -264,7 +269,7 @@ function createWorld(now: number): World {
     mission_id: missionIdNow,
     ts: iso(missionStart + (60 + i * 55) * 1000),
     stress: id === 1 ? 0.21 : 0.18,
-    image_url: null,
+    ...NO_PHOTO,
   }));
   thisMission.forEach((ins) => {
     stress.set(ins.bed_id, ins.stress);
@@ -438,7 +443,7 @@ function completeInspection(w: World, stop: MissionStop) {
   const now = Date.now();
   w.stress.set(id, stress);
   w.inspectedAt.set(id, now);
-  w.inspections.push({ id: w.ids.inspection++, bed_id: id, mission_id: w.sim.mission.id, ts: iso(now), stress, image_url: null });
+  w.inspections.push({ id: w.ids.inspection++, bed_id: id, mission_id: w.sim.mission.id, ts: iso(now), stress, ...NO_PHOTO });
   const status = bedStatus({ moisture_pct: moisture, stress, threshold_pct: bed.threshold_pct })!;
   const result = status === "needs_water" ? "Flagged" : status === "watch" ? "Watching" : "Healthy";
   stop.status = "done";
@@ -754,6 +759,20 @@ export const mockApi = {
     await wait();
     const since = Date.now() - days * DAY;
     return getWorld().inspections.filter((i) => i.bed_id === id && Date.parse(i.ts) >= since);
+  },
+
+  async uploadInspection(): Promise<Inspection> {
+    throw new ApiError("Photo analysis runs SAM 3 on the backend. Switch to Live to try it.", "failed");
+  },
+
+  async deleteInspection(id: number): Promise<void> {
+    await wait();
+    const w = getWorld();
+    w.inspections = w.inspections.filter((i) => i.id !== id);
+  },
+
+  async getModelStatus(): Promise<ModelStatus> {
+    return { signed_in: true, downloaded: true, loaded: true, device: "cuda" };
   },
 
   async getWateringRuns(id: number, days = 30): Promise<WateringRun[]> {
