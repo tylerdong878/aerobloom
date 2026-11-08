@@ -1,0 +1,273 @@
+# drone/ros2_ws/
+
+ROS 2 workspace for the Inspector. Targets **ROS 2 Jazzy** (Ubuntu 24.04, Python 3.12).
+
+## Packages
+
+| Package | Build type | What it holds |
+| --- | --- | --- |
+| `aerobloom_interfaces` | `ament_cmake` | Custom `.msg`/`.srv` definitions. No implementation deps, so everything can depend on it. |
+| `aerobloom_drone` | `ament_python` | Nodes that talk to the Tello. The only package importing `djitellopy`. |
+| `aerobloom_perception` | `ament_python` | Off-board vision on the camera stream: metric depth for VSLAM. Runs on the ground station. |
+| `aerobloom_navigation` | `ament_python` | 3D path planning on the VSLAM map and a tracker that flies the Tello along it. |
+| `aerobloom_bridge` | `ament_python` | The single boundary to the dashboard and the ESP32. Nothing else leaves the ROS graph. |
+| `aerobloom_bringup` | `ament_python` | Launch files and params. Look here to see what runs together. |
+
+`aerobloom_interfaces` is `ament_cmake` because `rosidl` message generation requires
+CMake even in an otherwise all-Python workspace.
+
+## Build
+
+```bash
+source /opt/ros/jazzy/setup.bash
+cd drone/ros2_ws
+rosdep install --from-paths src --ignore-src -r -y   # first time only
+sudo apt install python3-av                          # first time only, no rosdep key
+pip install --user --break-system-packages --no-deps djitellopy==2.5.0   # first time only
+colcon build --symlink-install
+source install/setup.bash
+```
+
+`djitellopy` has no rosdep key, so it's installed with pip. `--no-deps` stops it from
+pulling the `opencv-python` wheel, which would shadow the apt OpenCV that ROS uses.
+
+`--symlink-install` means edits to Python nodes take effect without rebuilding.
+You still need to rebuild after touching `package.xml`, `setup.py`, or anything in
+`aerobloom_interfaces`.
+
+Re-`source install/setup.bash` in every new shell.
+
+## Run
+
+```bash
+ros2 run aerobloom_drone camera_feed_publisher
+# or
+ros2 launch aerobloom_bringup camera_feed.launch.py
+```
+
+Requires being on the Tello's WiFi. If NetworkManager hops back to another network the
+node stays up but frames stop.
+
+Check it from another sourced shell:
+
+```bash
+ros2 topic list
+ros2 topic echo --qos-reliability best_effort --field header /camera/image_raw/compressed
+```
+
+View the feed in RViz with `rviz2 -d drone_camera_feed.rviz`. If you set it up by hand, use
+an Image display (not Camera, which needs TF and `camera_info`) with Reliability Policy set
+to Best Effort, or no frames will arrive.
+
+## Teleop
+
+With the camera node running, in another sourced shell:
+
+```bash
+ros2 run aerobloom_drone keyboard_teleop
+```
+
+Keys only register while its small window has focus; it lists the controls (same as
+`fly_fullcontrol_drone.py`). It publishes `cmd_vel` and `tello/command`, and
+`camera_feed_publisher` flies the drone, since only one process can hold the Tello
+connection. Closing the window lands; if teleop dies mid-flight the drone hovers and the
+Tello auto-lands after 15 s. Photos and videos are saved to `media/` from the camera
+topic.
+
+## VSLAM
+
+RTAB-Map with a monocular metric-depth network: `depth_estimator` runs Depth-Anything-V2
+(metric) on each front camera frame and publishes it as an RGB-D camera, RTAB-Map does
+odometry, mapping and loop closure, and RViz shows the map cloud and trajectory.
+
+One-time setup, inside the box, while on a network with internet:
+
+```bash
+sudo apt install ros-jazzy-rtabmap-ros ros-jazzy-camera-calibration
+echo "numpy==1.26.4" > /tmp/numpy-pin.txt
+pip install --user --break-system-packages -c /tmp/numpy-pin.txt torch transformers
+pip uninstall -y --break-system-packages setuptools   # torch pulls a setuptools that breaks colcon --symlink-install
+python3 -c "from transformers import AutoModelForDepthEstimation as M; [M.from_pretrained(f'depth-anything/Depth-Anything-V2-Metric-{v}-Small-hf') for v in ('Indoor', 'Outdoor')]"
+```
+
+The numpy pin keeps the apt numpy that ROS's OpenCV and cv_bridge are built against. The
+last line caches the models (~190 MB), since the Tello's WiFi has no internet.
+
+Run (on the Tello's WiFi), then fly with `keyboard_teleop` in another shell:
+
+```bash
+ros2 launch aerobloom_bringup vslam.launch.py map:=lab
+ros2 launch aerobloom_bringup vslam.launch.py map:=garden model:=depth-anything/Depth-Anything-V2-Metric-Outdoor-Small-hf
+```
+
+- Uses the GPU automatically if CUDA works in the box (`python3 -c "import torch; print(torch.cuda.is_available())"`),
+  otherwise CPU at about 5 fps, which means flying slowly and turning gently.
+- Odometry resets itself when it loses track; flying back over a mapped area lets loop
+  closure join the pieces. `rtabmap_viz:=true` opens RTAB-Map's own GUI.
+
+### Maps
+
+Each map lives in `maps/<name>/` (default `scratch`), which is not in git: maps are per-site
+and large. To let someone else fly a map, share its `rtabmap.db` (Drive, etc.).
+
+Launching with the same `map:=` continues that map. `fresh_map:=true` **deletes** it and
+starts over, so use a new name for a new map instead. After landing, stop the launch
+(RTAB-Map finishes writing the database on shutdown), then export it:
+
+```bash
+ros2 run aerobloom_perception export_map lab
+```
+
+| File | What it is |
+| --- | --- |
+| `rtabmap.db` | RTAB-Map's database. The only file you can fly on (localization needs its images and features). |
+| `map.yaml`, `map.pgm` | 2D occupancy grid, loads in Nav2's `map_server` |
+| `map_octomap.bt` | 3D OctoMap |
+| `map_obstacles.ply`, `map_free.ply` | Occupied and seen-free voxels (what the navigator plans with) |
+| `map_cloud.ply` | Coloured point cloud, for viewing |
+
+`map_octomap.ply` from `rtabmap-export` paints free voxels white among the occupied ones;
+use `map_obstacles.ply` when you need only obstacles. For a readable 3D model, export a
+textured mesh with `rtabmap-export --mesh --texture maps/<name>/rtabmap.db` and open it in
+MeshLab, or browse the map with `rtabmap-databaseViewer maps/<name>/rtabmap.db`.
+
+#### Maps from the RTAB-Map iPhone app (with AprilTags)
+
+A LiDAR iPhone/iPad Pro makes far better maps than the drone, and is how we map now. Put
+the AprilTags up first (36h11, 15 cm; IDs above 0, since RTAB-Map rejects tag 0), scan
+slowly passing each tag within ~1.5 m, then share the map's `.db` from the Files app (On My
+iPhone, RTAB-Map; "Export" in the app gives a mesh, not the database).
+
+Rebuild it for our setup. Three things differ from the phone:
+- The app writes RTAB-Map 0.24 databases and ours is 0.23, which refuses them. The table
+  layout is identical, so relabel a copy.
+- The app uses BRIEF features, which our OpenCV can't compute, so localizing would crash.
+  `--Mem/UseOdomFeatures false` re-extracts ORB features from the stored images.
+- Tags are detected and stored as landmarks, plus 3D obstacle grids with free space.
+
+```bash
+cp phone_scan.db /tmp/scan.db
+python3 -c "import sqlite3; c = sqlite3.connect('/tmp/scan.db'); c.execute(\"update Admin set version='0.23.13'\"); c.commit()"
+mkdir -p maps/lab
+rtabmap-reprocess -pub_loops --Mem/UseOdomFeatures false --Kp/DetectorStrategy 8 \
+  --Vis/FeatureType 8 --Kp/MaxFeatures 500 --Vis/MaxFeatures 1000 --GFTT/QualityLevel 0.001 \
+  --Mem/GenerateIds true --RGBD/MarkerDetection true --Marker/Dictionary 20 \
+  --Marker/Length 0.15 --RGBD/CreateOccupancyGrid true --Grid/3D true --Grid/RayTracing true \
+  --Grid/RangeMax 5 /tmp/scan.db maps/lab/rtabmap.db
+ros2 run aerobloom_perception export_map lab      # also writes tag_poses.yaml
+```
+
+`rtabmap-info maps/lab/rtabmap.db` should show `dim=32` words and a `Landmark:` count. The
+tags appear in RViz as `tag_<id>` frames under `map`.
+
+`navigation.launch.py` reads the map's feature and tag settings from the database and
+overrides the phone settings that break live localization (frame ids, re-optimizing the
+whole map on each fix). It shows and plans on the exported files (`map_publisher`, topics
+under `/map_static`) since the map does not change while localizing, and draws the RViz
+grid on the floor (`floor` frame), as phone maps start at hand height.
+
+To check localization before flying, carry the drone (motors off) from where the scan
+started, facing a tag; it is localized once `ros2 run tf2_ros tf2_echo map base_link`
+prints a pose and `base_link` shows up in the right place in RViz.
+
+#### Tello state and odometry
+
+`camera_feed_publisher` publishes the raw state packet on `tello/state`
+(`aerobloom_interfaces/msg/TelloState`, the Tello's own units). `tello_odometry` turns it
+into `nav_msgs/Odometry` on `tello/odom`. Measured on our drone: speeds are dm/s in the frame
+the yaw reading uses (not the body frame), y right and z down, yaw clockwise; speeds and ToF
+only read while flying, in 0.1 m/s steps, so it is a short-term guess, not a position.
+
+### Navigation
+
+Navigate on a saved map without mapping:
+
+```bash
+ros2 launch aerobloom_bringup navigation.launch.py map:=lab
+```
+
+It runs the same camera, depth and RTAB-Map pipeline (that is how the drone knows where it
+is), but RTAB-Map only localizes and the map is not changed. Take off with
+`keyboard_teleop` facing something you mapped, wait for the drone to appear on the map in
+RViz, then give it a goal:
+
+- **Publish Point** (RViz toolbar): click an obstacle box on something, and the drone
+  hovers `inspect_distance` (0.8 m) back and `inspect_height` (0.3 m) above it, facing it,
+  backing off or climbing if that spot is blocked. Click the floor to just fly there.
+- **2D Goal Pose**: fly there at the current height.
+- A goal with a height above the floor:
+
+  ```bash
+  ros2 topic pub --once /goal_pose geometry_msgs/msg/PoseStamped \
+    "{header: {frame_id: map}, pose: {position: {x: 2.0, y: 1.0, z: 1.2}, orientation: {w: 1.0}}}"
+  ```
+
+The orange line in RViz is the planned path, the orange arrow where it will stop.
+`vslam.launch.py` runs the navigator too, so goals also work while mapping.
+
+Waypoints are stored per map in `maps/<name>/waypoints.yaml`. Fly to a spot by hand, then:
+
+```bash
+ros2 run aerobloom_navigation waypoint save bed_1
+ros2 run aerobloom_navigation waypoint go bed_1
+ros2 run aerobloom_navigation waypoint list
+ros2 run aerobloom_navigation waypoint route bed_1 bed_2 home
+ros2 run aerobloom_navigation waypoint mission     # fly the route, photo at each stop
+```
+
+Mission photos go to `maps/<name>/inspections/<time>/`. The `inspection/request` service
+(`aerobloom_interfaces/srv/RequestInspection`) also flies the saved route.
+
+Try goals without the drone on a map's exports, with a pretend drone that flies them:
+
+```bash
+ros2 launch aerobloom_bringup dry_run.launch.py map:=lab
+```
+
+How it works (`aerobloom_navigation/planner.py`): RTAB-Map's occupied voxels become a
+distance field (distance to the nearest obstacle), and A* searches it in 3D keeping
+`safety_radius` (0.3 m) of clearance, preferring the middle of free space, space the
+camera has actually seen (ray traced while mapping), and `cruise_altitude` (1.0 m above
+the floor), so it uses the aisles and only goes over or under things when that is clearly
+shorter. It searches near the start and goal first (weighted A*, 15 cm voxels), so plans
+take about a second even on a whole lab. The path is shortcut where line of sight allows. The tracker follows it with velocity commands, turning while it moves so the
+camera faces roughly where it is going, slowing for corners and braking for the goal, and
+compensates for VSLAM's pose latency. It replans if a map update blocks the path or the
+drone drifts off it. The Tello only takes velocity sticks, so there is no minimum-snap
+trajectory optimization; its own controller handles attitude and thrust.
+
+Safety:
+- Teleop shows `AUTO` while the navigator flies. Any movement key cancels the goal and
+  gives you control back, as do `L`, `Backspace` and `Esc`.
+- If VSLAM stops tracking the drone hovers, and gives up the goal after 8 s.
+- Unseen space costs 4x (`unseen_cost`; 0 forbids it). Maps made before ray tracing have
+  no free-space layer, so there everything not occupied counts as seen.
+
+Tune live, e.g. `ros2 param set /navigator max_speed 0.4` (`safety_radius`,
+`inspect_distance`, `min_altitude`/`max_altitude` above the floor, `resolution`, ...);
+defaults are at the top of `navigator.py`.
+
+### Camera calibration
+
+`aerobloom_bringup/config/tello_camera.yaml` is our Tello calibrated at 960x720 (0.27 px
+median error). Redo it for a different drone with a checkerboard, printed or on a monitor
+(`--size` counts inner corners, `--square` is in metres):
+
+```bash
+ros2 launch aerobloom_bringup camera_feed.launch.py publish_raw:=true
+ros2 run camera_calibration cameracalibrator --size 8x6 --square 0.025 --no-service-check \
+  --ros-args -r image:=/camera/image_raw
+```
+
+Move the board around until Calibrate lights up, press it, then Save. Copy `ost.yaml`
+out of `/tmp/calibrationdata.tar.gz` over `config/tello_camera.yaml` and rebuild.
+
+## Python version
+
+Jazzy's `rclpy` is a compiled extension built against the system Python (3.12 on
+Ubuntu 24.04). Do not run these nodes from a virtualenv built on another Python, and
+do not reuse the `app/backend` environment — that one pins Python 3.14 and cannot
+import `rclpy` at all. If you need a venv here, create it with
+`--system-site-packages` so `/opt/ros/jazzy` stays importable.
+
+Install `djitellopy` for the same interpreter ROS uses, not into a separate venv.

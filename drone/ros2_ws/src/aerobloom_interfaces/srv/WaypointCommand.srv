@@ -1,0 +1,11 @@
+# Named waypoints on the current map, handled by the navigator.
+#   save NAME          remember the drone's current pose
+#   go NAME            fly there
+#   delete NAME
+#   list
+#   route NAME ...     set the inspection route (empty clears it)
+#   mission [NAME ...] fly the given waypoints, or the route, taking a photo at each
+string command
+---
+bool success
+string message
