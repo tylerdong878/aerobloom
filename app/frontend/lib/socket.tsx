@@ -117,7 +117,9 @@ function LiveSession({ demo, children }: { demo: boolean; children: ReactNode })
     const pollNode = () =>
       api.getNode().then((node) => node && receive({ type: "node", data: node }), () => {});
     pollNode();
-    const nodeTimer = setInterval(pollNode, 5000);
+    // Under uvicorn's 5 s keep-alive: polling on exactly 5 s raced its idle timeout, so the
+    // Next proxy sometimes reused a connection uvicorn was closing (ECONNRESET, a 500).
+    const nodeTimer = setInterval(pollNode, 4000);
 
     return () => {
       closed = true;
