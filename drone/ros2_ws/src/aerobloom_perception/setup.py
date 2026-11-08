@@ -22,6 +22,7 @@ setup(
         'console_scripts': [
             'depth_estimator = aerobloom_perception.depth_estimator:main',
             'export_map = aerobloom_perception.export_map:main',
+            'tag_detector = aerobloom_perception.tag_detector:main',
         ],
     },
 )
