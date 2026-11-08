@@ -52,12 +52,24 @@ src/aerobloom_processing/
   pipeline.py   entry point: media in, InspectionResult out
   frames.py     photos and videos -> frames
   segment.py    find plants with SAM 3, prompted with "plant"
+  health.py     stress score from leaf colour
   cli.py        Typer CLI, a thin wrapper over pipeline
 ```
 
 ## Extending
 
-- **Health and species:** not implemented yet. Each detected plant has a mask
-  (`segment.Detection`); `pipeline._to_plant()` is where per-plant models go.
+## Stress score
+
+Each plant gets a `stress` from 0 (healthy) to 1 (severe): the share of its lit pixels
+that are yellow or brown instead of green, doubled, so a plant that's half discoloured
+scores 1. Shadows and glare are skipped. It's a stand-in for a trained model: it catches
+yellowing and browning, not wilting. A frame's `stress` is its plants' stress weighted by
+size. The thresholds are constants at the top of `health.py`.
+
+## Extending
+
+- **Health and species:** a trained model would replace `health.stress_score()`. Each
+  detected plant has a mask (`segment.Detection`); `pipeline._to_plant()` is where
+  per-plant models go.
 - **Drone telemetry:** `FrameMeta` already has optional height and attitude fields for
   the ROS side to fill in.

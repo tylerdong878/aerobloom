@@ -57,4 +57,5 @@ def _describe(result: FrameResult) -> str:
     if result.meta.time_s is not None:
         where += f" @ {result.meta.time_s:.1f}s"
     count = len(result.plants)
-    return f"{where}: {count} {'plant' if count == 1 else 'plants'}"
+    found = f"{where}: {count} {'plant' if count == 1 else 'plants'}"
+    return found if result.stress is None else f"{found}, stress {result.stress:.2f}"

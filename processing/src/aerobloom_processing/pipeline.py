@@ -10,7 +10,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import frames, segment
+from . import frames, health, segment
 from .frames import Frame
 from .models import BoundingBox, FrameResult, InspectionResult, Plant
 from .segment import DEFAULT_PROMPT, Detection
@@ -40,11 +40,17 @@ def analyse_frame(frame: Frame, prompt: str = DEFAULT_PROMPT) -> FrameResult:
 
     `prompt` is what SAM 3 looks for, such as "plant" or "tomato plant".
     """
-    plants = [_to_plant(detection) for detection in segment.find_plants(frame.image, prompt)]
-    return FrameResult(meta=frame.meta, plants=plants)
+    detections = segment.find_plants(frame.image, prompt)
+    height, width = frame.image.shape[:2]
+    return FrameResult(
+        meta=frame.meta,
+        width=width,
+        height=height,
+        plants=[_to_plant(detection, frame.image) for detection in detections],
+    )
 
 
-def _to_plant(detection: Detection) -> Plant:
+def _to_plant(detection: Detection, image: np.ndarray) -> Plant:
     mask = detection.mask.astype(np.uint8)
     x, y, width, height = cv2.boundingRect(mask)
     return Plant(
@@ -52,6 +58,7 @@ def _to_plant(detection: Detection) -> Plant:
         outline=_outline(mask),
         area_frac=float(detection.mask.mean()),
         confidence=detection.confidence,
+        stress=health.stress_score(image, detection.mask),
     )
 
 

@@ -36,11 +36,23 @@ class Plant(BaseModel):
     outline: list[list[tuple[int, int]]]
     area_frac: float  # share of the frame the plant covers
     confidence: float  # 0-1, how sure the segmenter is that this is a plant
+    stress: float  # 0 healthy to 1 severe, from leaf colour; see health.py
 
 
 class FrameResult(BaseModel):
     meta: FrameMeta
+    width: int  # frame size in pixels, the space bbox and outline coordinates are in
+    height: int
     plants: list[Plant]
+
+    @computed_field
+    @property
+    def stress(self) -> float | None:
+        """Stress over every plant in the frame, weighted by size. None if there are none."""
+        area = sum(plant.area_frac for plant in self.plants)
+        if area == 0:
+            return None
+        return sum(plant.stress * plant.area_frac for plant in self.plants) / area
 
 
 class InspectionResult(BaseModel):
