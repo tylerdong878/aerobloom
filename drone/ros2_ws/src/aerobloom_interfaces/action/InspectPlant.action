@@ -1,0 +1,10 @@
+# Fly to a plant's AprilTag, check it is the right tag, film it while flying a small
+# square in front of it, return to the dock and land. plant_id as in tag_roles.yaml.
+string plant_id
+---
+bool success
+string video_path
+string error
+---
+string state
+float32 progress   # 0..1 over the whole inspection
