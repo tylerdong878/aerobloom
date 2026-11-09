@@ -55,6 +55,18 @@ ros2 topic list
 ros2 topic echo --qos-reliability best_effort --field header /camera/image_raw/compressed
 ```
 
+### Dashboard
+
+The camera launch also starts `aerobloom_bridge`'s `dashboard_bridge`, which streams the
+camera and battery to the web dashboard's backend (`app/backend`) over a WebSocket. It
+runs in `vslam.launch.py` and `navigation.launch.py` too, since they include the camera
+launch. Without a backend it just retries quietly. On its own:
+`ros2 run aerobloom_bridge dashboard_bridge`.
+
+The Tello's WiFi reaches nothing else, so run the backend on the same laptop (the
+default, `localhost:8000`), or give the laptop a second network adapter and pass
+`backend:=http://<address>:8000`. `dashboard:=false` leaves the bridge out.
+
 View the feed in RViz with `rviz2 -d drone_camera_feed.rviz`. If you set it up by hand, use
 an Image display (not Camera, which needs TF and `camera_info`) with Reliability Policy set
 to Best Effort, or no frames will arrive.
