@@ -52,7 +52,7 @@ export function GardenMap({
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col">
-        <div className="flex flex-1 flex-col gap-3 rounded-lg border bg-muted/40 bg-[linear-gradient(to_right,var(--border)_1px,transparent_1px),linear-gradient(to_bottom,var(--border)_1px,transparent_1px)] bg-[size:24px_24px] p-3 sm:p-4">
+        <div className="flex flex-1 flex-col gap-3 rounded-lg border bg-muted/40 bg-[linear-gradient(to_right,var(--input)_1px,transparent_1px),linear-gradient(to_bottom,var(--input)_1px,transparent_1px)] bg-[size:24px_24px] p-3 sm:p-4">
           {beds === undefined ? (
             error ? (
               <p className="m-auto max-w-xs text-center text-muted-foreground">{error}</p>
@@ -88,7 +88,7 @@ export function GardenMap({
               <button
                 type="button"
                 onClick={onAdd}
-                className="flex min-h-24 flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-muted-foreground transition-colors outline-none hover:bg-card hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="flex min-h-24 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-input text-muted-foreground transition-colors outline-none hover:bg-card hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
                 style={{ gridRow: addRow + 1, gridColumn: addCol + 1 }}
               >
                 <PlusIcon className="size-4" />
@@ -98,7 +98,7 @@ export function GardenMap({
           )}
 
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="flex size-12 items-center justify-center rounded-lg border border-dashed bg-card/60">
+            <span className="flex size-12 items-center justify-center rounded-lg border border-dashed border-input bg-card/60">
               <Quadcopter className="size-9 opacity-40" />
             </span>
             <span className="flex flex-col">
