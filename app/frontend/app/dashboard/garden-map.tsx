@@ -143,11 +143,23 @@ function BedTile({
           </span>
         )}
       </span>
-      <span className="flex justify-center gap-1 text-muted-foreground/60">
-        {Array.from({ length: sprouts }, (_, index) => (
-          <SproutIcon key={index} className="size-4 sm:size-5" />
-        ))}
-      </span>
+      {bed.photo_url ? (
+        <span className="relative min-h-12 flex-1 overflow-hidden rounded-md bg-muted">
+          {/* eslint-disable-next-line @next/next/no-img-element -- served by FastAPI through the proxy */}
+          <img
+            src={bed.photo_url}
+            alt={`Latest photo of bed ${bed.id}`}
+            loading="lazy"
+            className="absolute inset-0 size-full object-cover"
+          />
+        </span>
+      ) : (
+        <span className="flex justify-center gap-1 text-muted-foreground/60">
+          {Array.from({ length: sprouts }, (_, index) => (
+            <SproutIcon key={index} className="size-4 sm:size-5" />
+          ))}
+        </span>
+      )}
       <span className="flex min-w-0 flex-col">
         <span className="truncate text-sm font-medium leading-tight">{bed.crop}</span>
         <span className="text-xs text-muted-foreground">Bed {bed.id}</span>

@@ -54,6 +54,7 @@ class BedSnapshot(Bed):
     temp_c: float | None
     humidity_pct: float | None
     inspected_at: datetime | None
+    photo_url: str | None  # the latest inspection photo, for the map tile
 
 
 class BedReading(BaseModel):
@@ -125,6 +126,10 @@ def _snapshot(db: sqlite3.Connection, bed: Bed) -> BedSnapshot:
         "SELECT ts FROM inspections WHERE bed_id = ? ORDER BY ts DESC LIMIT 1",
         (bed.id,),
     ).fetchone()
+    photo = db.execute(
+        "SELECT id FROM inspections WHERE bed_id = ? AND image_path IS NOT NULL ORDER BY ts DESC LIMIT 1",
+        (bed.id,),
+    ).fetchone()
     return BedSnapshot(
         **bed.model_dump(),
         # Soil moisture and calibrated light need sensors the Caretaker doesn't have yet.
@@ -133,6 +138,7 @@ def _snapshot(db: sqlite3.Connection, bed: Bed) -> BedSnapshot:
         temp_c=temp_c,
         humidity_pct=humidity_pct,
         inspected_at=datetime.fromisoformat(latest["ts"]) if latest else None,
+        photo_url=f"/api/inspections/{photo['id']}/image" if photo else None,
     )
 
 

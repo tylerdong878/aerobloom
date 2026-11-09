@@ -28,6 +28,8 @@ export interface BedSnapshot extends Bed {
   temp_c: number | null;
   humidity_pct: number | null;
   inspected_at: string | null;
+  /** The latest inspection photo, for the map tile. */
+  photo_url: string | null;
 }
 
 /** What a person enters when adding or editing a bed. */

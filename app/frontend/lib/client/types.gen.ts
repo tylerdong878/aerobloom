@@ -138,6 +138,10 @@ export type BedSnapshot = {
      * Inspected At
      */
     inspected_at: string | null;
+    /**
+     * Photo Url
+     */
+    photo_url: string | null;
 };
 
 /**
