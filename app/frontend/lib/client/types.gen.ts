@@ -235,6 +235,51 @@ export type BoundingBox = {
 };
 
 /**
+ * DronePhoto
+ */
+export type DronePhoto = {
+    /**
+     * Bed Id
+     */
+    bed_id: number;
+};
+
+/**
+ * DroneStatus
+ */
+export type DroneStatus = {
+    /**
+     * Connected
+     */
+    connected: boolean;
+    /**
+     * Connected At
+     */
+    connected_at: string | null;
+    telemetry: DroneTelemetry | null;
+};
+
+/**
+ * DroneTelemetry
+ *
+ * Picked from the Tello's state packets by the bridge.
+ */
+export type DroneTelemetry = {
+    /**
+     * Battery Pct
+     */
+    battery_pct: number;
+    /**
+     * Height Cm
+     */
+    height_cm: number;
+    /**
+     * Flight Time S
+     */
+    flight_time_s: number;
+};
+
+/**
  * EventPage
  */
 export type EventPage = {
@@ -1220,6 +1265,61 @@ export type InspectionsDeleteInspectionResponses = {
 };
 
 export type InspectionsDeleteInspectionResponse = InspectionsDeleteInspectionResponses[keyof InspectionsDeleteInspectionResponses];
+
+export type DroneStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/drone/status';
+};
+
+export type DroneStatusResponses = {
+    /**
+     * Successful Response
+     */
+    200: DroneStatus;
+};
+
+export type DroneStatusResponse = DroneStatusResponses[keyof DroneStatusResponses];
+
+export type DroneCameraStreamData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/drone/stream';
+};
+
+export type DroneCameraStreamResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type DroneInspectPhotoData = {
+    body: DronePhoto;
+    path?: never;
+    query?: never;
+    url: '/api/drone/photo';
+};
+
+export type DroneInspectPhotoErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DroneInspectPhotoError = DroneInspectPhotoErrors[keyof DroneInspectPhotoErrors];
+
+export type DroneInspectPhotoResponses = {
+    /**
+     * Successful Response
+     */
+    201: Inspection;
+};
+
+export type DroneInspectPhotoResponse = DroneInspectPhotoResponses[keyof DroneInspectPhotoResponses];
 
 export type ScheduleGetScheduleData = {
     body?: never;

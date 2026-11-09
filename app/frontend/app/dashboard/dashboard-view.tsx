@@ -9,10 +9,12 @@ import { Separator } from "@/components/ui/separator";
 import { api } from "@/lib/api";
 import { shrinkPhoto } from "@/lib/photos";
 import type { BedSnapshot, HistoryEvent } from "@/lib/types";
+import { useDrone } from "@/lib/use-drone";
 import { useLatestReading } from "@/lib/use-latest-reading";
 import { cn } from "@/lib/utils";
 
 import { BedForm } from "./bed-form";
+import { DroneCamera } from "./drone-camera";
 import { GardenMap } from "./garden-map";
 import { InspectionPhoto } from "./inspection-photo";
 import { PlantPanel } from "./plant-panel";
@@ -31,6 +33,7 @@ export function DashboardView() {
   const beds = useFetch(api.listBeds, [version]);
   const events = useFetch(() => api.getEvents({ limit: RECENT_EVENTS }), [version]);
   const sensors = useLatestReading();
+  const drone = useDrone();
   const now = useNow();
 
   const [chosenId, setChosenId] = useState<number | null>(null);
@@ -51,12 +54,13 @@ export function DashboardView() {
   const uploading = upload !== null && upload.error === null;
   const fileInput = useRef<HTMLInputElement>(null);
 
-  async function uploadPhoto(file: File) {
+  // A photo of the selected bed, from a file or the drone camera, through SAM 3.
+  async function inspect(take: (bedId: number) => Promise<unknown>) {
     if (selectedId === null) return;
     const bedId = selectedId;
     setUpload({ bedId, error: null });
     try {
-      await api.uploadInspection(bedId, await shrinkPhoto(file), file.name);
+      await take(bedId);
       setUpload(null);
       refresh();
     } catch (error) {
@@ -110,9 +114,21 @@ export function DashboardView() {
                   : "–"}
             </span>
           </span>
-          <span className="flex items-center gap-1.5 text-muted-foreground">
-            <span className="size-2 rounded-full bg-muted-foreground/40" />
-            Drone not connected
+          <span
+            className="flex items-center gap-1.5 text-muted-foreground"
+            title={drone?.connected ? "Drone camera streaming" : "The drone bridge isn't streaming"}
+          >
+            <span className={cn("size-2 rounded-full", drone?.connected ? "bg-emerald-500" : "bg-muted-foreground/40")} />
+            {drone?.connected ? (
+              <>
+                Drone
+                {drone.telemetry && (
+                  <span className="text-foreground tabular-nums">{drone.telemetry.battery_pct}%</span>
+                )}
+              </>
+            ) : (
+              "Drone not connected"
+            )}
           </span>
         </div>
       </header>
@@ -145,7 +161,9 @@ export function DashboardView() {
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = "";
-                if (file) void uploadPhoto(file);
+                if (file) {
+                  void inspect(async (bedId) => api.uploadInspection(bedId, await shrinkPhoto(file), file.name));
+                }
               }}
             />
             <Button size="lg" variant="outline" className="h-11" disabled title="No pump is connected to the Caretaker yet">
@@ -165,6 +183,14 @@ export function DashboardView() {
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
+          {drone?.connected && (
+            <DroneCamera
+              drone={drone}
+              bedId={selectedId}
+              busy={uploading}
+              onPhoto={() => void inspect(api.droneInspection)}
+            />
+          )}
           {selected && (
             <PlantPanel
               bed={selected}

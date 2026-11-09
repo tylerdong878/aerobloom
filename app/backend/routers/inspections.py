@@ -1,7 +1,6 @@
 """Inspection photos: find the plants with SAM 3 and keep the photo with their outlines.
 
-Photos come from a phone or laptop on the dashboard for now, and from drone missions once
-the drone bridge exists.
+Photos come from a phone or laptop on the dashboard, or from the drone camera (see drone.py).
 """
 
 import json
@@ -114,11 +113,19 @@ def inspect_photo(
     Well under a second on a GPU, tens of seconds on a CPU, and the first photo after a
     restart also waits for the model to load. A photo with no plants in it isn't saved.
     """
-    name = image.filename or "photo.jpg"
+    return inspect_image(
+        bed_id, image.file.read(), image.filename or "photo.jpg", taken_at
+    )
+
+
+def inspect_image(
+    bed_id: int, data: bytes, name: str, taken_at: datetime | None = None
+) -> Inspection:
+    """Run SAM 3 on an encoded image and save it as an inspection of the bed."""
     with connect() as db:
         _ = bed_or_404(db, bed_id)
     try:
-        frame = _shrink(decode_image(image.file.read(), source=name))
+        frame = _shrink(decode_image(data, source=name))
     except ValueError as error:
         raise HTTPException(
             400, f"{name} isn't an image the backend can read."

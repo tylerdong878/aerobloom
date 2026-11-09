@@ -8,6 +8,7 @@ from fastapi.routing import APIRoute
 from database import create_tables
 from routers import (
     activity,
+    drone,
     garden,
     inspections,
     monitoring,
@@ -43,6 +44,7 @@ app.include_router(processing.router)
 app.include_router(monitoring.router)
 app.include_router(garden.router)
 app.include_router(inspections.router)
+app.include_router(drone.router)
 app.include_router(schedule.router)
 app.include_router(activity.router)
 

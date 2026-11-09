@@ -4,11 +4,9 @@ import { ChevronLeftIcon, ChevronRightIcon, ImageOffIcon, Trash2Icon } from "luc
 import { useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
-  CardAction,
   CardContent,
   CardHeader,
   CardTitle,
@@ -21,7 +19,6 @@ import { ago } from "./status";
 
 const OUTLINE_COLOUR = "#22c55e";
 
-// The drone has no video link yet, so this card shows the bed's inspection photos instead.
 export function InspectionPhoto({
   inspections,
   uploading,
@@ -62,12 +59,6 @@ export function InspectionPhoto({
     <Card>
       <CardHeader>
         <CardTitle>Inspection photo</CardTitle>
-        <CardAction>
-          <Badge variant="outline" className="gap-1.5 text-muted-foreground">
-            <span className="size-2 rounded-full bg-muted-foreground/40" />
-            Drone camera not connected
-          </Badge>
-        </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="relative aspect-video overflow-hidden rounded-lg bg-neutral-950 text-neutral-300">
@@ -117,7 +108,7 @@ export function InspectionPhoto({
               </p>
               {!uploading && inspections !== undefined && (
                 <p className="text-xs text-neutral-500">
-                  Add one from a phone or laptop. SAM 3 outlines each plant.
+                  Add one from a phone, a laptop or the drone camera. SAM 3 outlines each plant.
                 </p>
               )}
             </div>

@@ -7,6 +7,7 @@ FastAPI server for the dashboard.
 | `monitoring.py` | Readings from the Caretaker ESP32 |
 | `garden.py` | Beds (add, edit, delete), their sensor history, watering, the dashboard summary |
 | `inspections.py` | Inspection photos: SAM 3 finds the plants, the photo is kept with their outlines |
+| `drone.py` | The drone camera: the bridge streams in over a WebSocket, the dashboard watches it as MJPEG |
 | `schedule.py` | Watering mode, rules and inspection flights |
 | `activity.py` | The history log and its CSV export |
 | `processing.py` | Plant detection on an uploaded frame (SAM 3), and whether the model is ready |
@@ -39,6 +40,21 @@ https://huggingface.co/facebook/sam3, then run `uv run hf auth login` here with 
 token. The first photo downloads about 3.5 GB; after a restart the first photo waits for
 the model to load. On Linux the default PyTorch build uses an NVIDIA GPU if there is one;
 otherwise SAM 3 runs on the CPU, which is slower. `GET /api/processing/status` says which.
+
+## Drone camera
+
+A drone bridge on the laptop joined to the Tello's Wi-Fi connects to `/api/drone/ws`. It
+sends each camera frame as a JPEG (binary message) and `{"battery_pct", "height_cm",
+"flight_time_s"}` as JSON text about once a second. The bridge is the ROS node
+`aerobloom_bridge/dashboard_bridge` (`drone/ros2_ws`), started by the camera launch. The dashboard polls
+`GET /api/drone/status`, plays `GET /api/drone/stream` (MJPEG) in an `<img>`, and
+`POST /api/drone/photo` runs the current frame through SAM 3 as an inspection of a bed.
+Nothing is stored except those photos. One bridge at a time; a second is refused.
+
+The Tello's Wi-Fi has no internet or LAN, so either run the backend on the same laptop as
+the bridge (the default, `localhost`), give that laptop a second network adapter, or put
+a Tello EDU on your router with its `ap` command. For the last two, start the backend
+with `--host 0.0.0.0` and point the bridge at this machine's address.
 
 ## Checks
 

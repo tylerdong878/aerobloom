@@ -59,6 +59,22 @@ export interface Inspection {
   plants: InspectedPlant[];
 }
 
+/** Picked from the Tello's state packets by the drone bridge. */
+export interface DroneTelemetry {
+  battery_pct: number;
+  /** Above the takeoff point; 0 on the ground. */
+  height_cm: number;
+  flight_time_s: number;
+}
+
+/** Whether the drone bridge is streaming (GET /api/drone/status). */
+export interface DroneStatus {
+  connected: boolean;
+  /** Changes when the bridge reconnects. */
+  connected_at: string | null;
+  telemetry: DroneTelemetry | null;
+}
+
 export type EventType = "inspect" | "water" | "alert" | "flight";
 
 export interface HistoryEvent {

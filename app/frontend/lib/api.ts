@@ -5,6 +5,7 @@ import { ApiError } from "./errors";
 import type {
   BedInput,
   BedSnapshot,
+  DroneStatus,
   EventPage,
   EventType,
   Inspection,
@@ -65,6 +66,12 @@ export const api = {
     form.append("image", photo, name);
     return request(`/api/beds/${bedId}/inspections`, { method: "POST", body: form });
   },
+
+  getDrone: (): Promise<DroneStatus> => request("/api/drone/status"),
+
+  /** Inspects a bed from the drone camera's current frame, through SAM 3 like an upload. */
+  droneInspection: (bedId: number): Promise<Inspection> =>
+    request("/api/drone/photo", json("POST", { bed_id: bedId })),
 
   deleteInspection: (id: number): Promise<void> => request(`/api/inspections/${id}`, { method: "DELETE" }),
 
