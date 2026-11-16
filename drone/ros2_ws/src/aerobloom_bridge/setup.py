@@ -20,7 +20,7 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            # Add the bridge node here once the transport is settled.
+            'dashboard_bridge = aerobloom_bridge.dashboard_bridge:main',
         ],
     },
 )

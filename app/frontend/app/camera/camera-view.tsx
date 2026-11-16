@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { processingAnalyseUploadedFrame, type FrameResult } from "@/lib/api";
+import { processingAnalyseUploadedFrame, type FrameResult } from "@/lib/client";
 
 const FRAME_INTERVAL_MS = 500;
 const JPEG_QUALITY = 0.8;

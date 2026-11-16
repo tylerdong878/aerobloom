@@ -40,6 +40,8 @@ class Plant(BaseModel):
 
 class FrameResult(BaseModel):
     meta: FrameMeta
+    width: int  # frame size in pixels, the space bbox and outline coordinates are in
+    height: int
     plants: list[Plant]
 
 

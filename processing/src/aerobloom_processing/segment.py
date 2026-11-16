@@ -59,12 +59,18 @@ def load() -> tuple[Sam3Model, Sam3Processor]:
     with _load_lock:
         if _model is None:
             model = Sam3Model.from_pretrained(CHECKPOINT).eval()
-            torch.nn.Module.to(model, _device())
+            torch.nn.Module.to(model, device())
             _model = model, Sam3Processor.from_pretrained(CHECKPOINT)
     return _model
 
 
-def _device() -> str:
+def is_loaded() -> bool:
+    """Whether the model is in memory, so the next frame won't wait for it to load."""
+    return _model is not None
+
+
+def device() -> str:
+    """Where the model runs: "cuda" (NVIDIA), "mps" (Apple Silicon) or "cpu"."""
     if torch.cuda.is_available():
         return "cuda"
     if torch.backends.mps.is_available():  # Apple Silicon GPU
