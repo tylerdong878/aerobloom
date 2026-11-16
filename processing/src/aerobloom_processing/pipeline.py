@@ -40,8 +40,14 @@ def analyse_frame(frame: Frame, prompt: str = DEFAULT_PROMPT) -> FrameResult:
 
     `prompt` is what SAM 3 looks for, such as "plant" or "tomato plant".
     """
-    plants = [_to_plant(detection) for detection in segment.find_plants(frame.image, prompt)]
-    return FrameResult(meta=frame.meta, plants=plants)
+    detections = segment.find_plants(frame.image, prompt)
+    height, width = frame.image.shape[:2]
+    return FrameResult(
+        meta=frame.meta,
+        width=width,
+        height=height,
+        plants=[_to_plant(detection) for detection in detections],
+    )
 
 
 def _to_plant(detection: Detection) -> Plant:

@@ -1,36 +1,58 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# app/frontend
 
-## Getting Started
+The AeroBloom dashboard: Next.js 16 (App Router), Tailwind 4, shadcn/ui (base-nova) and
+Recharts.
 
-First, run the development server:
+## Running
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
+pnpm dev            # http://localhost:3000
+pnpm dev:phone      # HTTPS on the LAN, needed for the /camera page on a phone
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Everything on screen is real data from the FastAPI backend. Hardware that isn't wired up
+yet (drone, pump, soil probe) shows "not connected" instead of made-up numbers. REST calls
+go to `/api/...` and are proxied to FastAPI by `next.config.ts`; set `BACKEND_URL` if the
+backend isn't on `http://localhost:8000`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Screens
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Route | What it shows |
+| --- | --- |
+| `/` | Garden map (add, edit, delete beds), the selected bed's last inspection and the Caretaker's air and light readings, inspection photos with SAM 3 plant outlines (add one from a phone or laptop), the watering schedule, recent activity |
+| `/monitoring`, `/camera` | Raw Caretaker readings; live SAM 3 plant detection from a phone camera |
 
-## Learn More
+## Layout
 
-To learn more about Next.js, take a look at the following resources:
+```text
+app/page.tsx         the dashboard
+app/dashboard/       its parts: garden map, plant panel, inspection photo, bed form, watering schedule
+lib/api.ts           every REST call the dashboard makes
+lib/use-latest-reading.ts  polls the Caretaker's latest reading (shared with /monitoring)
+lib/types.ts         shapes the API returns
+lib/client/          generated FastAPI client (pnpm api:generate)
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Styling is plain shadcn/ui with its neutral theme (`app/globals.css`).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Backend contract
 
-## Deploy on Vercel
+| Endpoint | Status |
+| --- | --- |
+| `GET/POST /api/beds`, `PATCH/DELETE /api/beds/{id}` | Done |
+| `GET/POST /api/beds/{id}/inspections`, `DELETE /api/inspections/{id}` | Done. Photos go through SAM 3 on the backend; needs the Hugging Face setup in `app/backend/README.md` |
+| `GET/PUT /api/schedule`, `GET /api/events` | Done. The schedule is saved, but nothing runs it until the pump and drone are connected |
+| `GET /api/monitoring/readings/latest` | Done. BME280 and AS7341 readings from the Caretaker |
+| `POST /api/water` | Answers "no pump connected" until the ESP32 drives a pump. The dashboard shows the pump as not connected |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Checks
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+pnpm exec tsc --noEmit
+pnpm lint
+pnpm build
+```
+
+After changing a backend route or model, regenerate the client with the backend running:
+`pnpm api:generate`.

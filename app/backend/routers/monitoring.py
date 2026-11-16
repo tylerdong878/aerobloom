@@ -1,19 +1,13 @@
 """Sensor readings from the Caretaker ESP32 (monitoring/firmware)."""
 
-import os
-import sqlite3
-from collections.abc import Generator
-from contextlib import contextmanager
 from datetime import UTC, datetime
-from pathlib import Path
 
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-router = APIRouter(prefix="/api/monitoring", tags=["monitoring"])
+from database import connect
 
-# Override with the MONITORING_DB environment variable.
-DEFAULT_DB_PATH = Path(__file__).parent.parent / "monitoring.db"
+router = APIRouter(prefix="/api/monitoring", tags=["monitoring"])
 
 
 class Reading(BaseModel):
@@ -42,30 +36,6 @@ class StoredReading(BaseModel):
     id: int
     received_at: datetime
     reading: Reading
-
-
-@contextmanager
-def connect() -> Generator[sqlite3.Connection]:
-    """A connection that commits on success, rolls back on error, and always closes."""
-    db = sqlite3.connect(os.environ.get("MONITORING_DB", DEFAULT_DB_PATH))
-    try:
-        with db:
-            yield db
-    finally:
-        db.close()
-
-
-def create_tables():
-    """Run once at startup; see the lifespan in main.py."""
-    with connect() as db:
-        _ = db.execute("""
-            CREATE TABLE IF NOT EXISTS readings (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                device_id TEXT NOT NULL,
-                received_at TEXT NOT NULL,
-                reading TEXT NOT NULL
-            )
-        """)
 
 
 @router.post("/readings", status_code=201, response_model=StoredReading)

@@ -17,6 +17,12 @@ const nextConfig: NextConfig = {
 
   // Proxy API calls to FastAPI so the browser only talks to one origin: no CORS, and no
   // mixed-content errors when the page is served over HTTPS for camera access.
+  experimental: {
+    // Photo inspections wait on SAM 3, which can take minutes on a CPU (and the first one
+    // downloads the model). The proxy's default 30 s would cut them off.
+    proxyTimeout: 10 * 60_000,
+  },
+
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${BACKEND_URL}/api/:path*` }];
   },
