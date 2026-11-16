@@ -1,10 +1,8 @@
-import queue
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
 
-import av
 import cv2
 import numpy as np
 import pygame
@@ -17,6 +15,8 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import Bool, Empty, Int32, String
+
+from .video import VideoWriter
 
 SPEEDS = {pygame.K_1: 30, pygame.K_2: 50, pygame.K_3: 80}
 MOVE_KEYS = {pygame.K_w, pygame.K_a, pygame.K_s, pygame.K_d,
@@ -37,52 +37,6 @@ CONTROLS = [
     ("Backspace", "EMERGENCY motor stop"),
     ("RViz goal", "fly there (AUTO); a move key cancels"),
 ]
-
-
-class Recorder:
-    """H.264 (libx264) via PyAV, encoded on a background thread so callbacks don't stall."""
-
-    def __init__(self, path, w, h):
-        self.out = av.open(str(path), "w")
-        self.stream = self.out.add_stream("libx264", rate=FPS)
-        self.stream.width, self.stream.height, self.stream.pix_fmt = w, h, "yuv420p"
-        self.stream.options = {"crf": "18", "preset": "veryfast"}
-        self.frames = queue.Queue(maxsize=FPS * 3)
-        self.start, self.written = time.time(), 0
-        self.thread = threading.Thread(target=self._encode, daemon=True)
-        self.thread.start()
-
-    def _encode(self):
-        try:
-            while (bgr := self.frames.get()) is not None:
-                for packet in self.stream.encode(av.VideoFrame.from_ndarray(bgr, format="bgr24")):
-                    self.out.mux(packet)
-            for packet in self.stream.encode():
-                self.out.mux(packet)
-        except Exception as e:
-            print("video encoding failed:", e)
-        finally:
-            self.out.close()
-
-    def write(self, bgr):
-        # repeat or skip frames by wall clock so playback is real speed even if frames
-        # arrive unevenly
-        due = int((time.time() - self.start) * FPS) + 1
-        if due <= self.written or not self.thread.is_alive():
-            return
-        for _ in range(due - self.written):
-            try:
-                self.frames.put_nowait(bgr)
-            except queue.Full:
-                break
-        self.written = due
-
-    def release(self):
-        try:
-            self.frames.put(None, timeout=2)
-        except queue.Full:
-            pass
-        self.thread.join(timeout=10)
 
 
 class KeyboardTeleop(Node):
@@ -163,7 +117,7 @@ class KeyboardTeleop(Node):
             if frame.shape[1::-1] != self.video_size_:
                 # keeps the recording one size across camera switches
                 frame = cv2.resize(frame, self.video_size_, interpolation=cv2.INTER_LINEAR)
-            self.video_.write(frame)
+            self.video_.write(frame, time.time())
 
     def send(self, command):
         self.command_pub_.publish(String(data=command))
@@ -201,14 +155,17 @@ class KeyboardTeleop(Node):
                 h, w = frame.shape[:2]
                 path = self.media_path("mp4")
                 try:
-                    self.video_ = Recorder(path, w, h)
+                    self.video_ = VideoWriter(path, w, h, crf=18)
                 except Exception as exc:
                     self.get_logger().error(f"could not start video: {exc}")
                     return "Could not start video"
                 self.video_size_, self.video_start_ = (w, h), time.time()
                 self.get_logger().info(f"recording: {path}")
                 return "Recording"
-        video.release()
+        error = video.close()
+        if error:
+            self.get_logger().error(f"video encoding failed: {error}")
+            return "Video failed"
         self.get_logger().info("video saved")
         return "Video saved"
 

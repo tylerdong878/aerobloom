@@ -21,6 +21,7 @@ setup(
     entry_points={
         'console_scripts': [
             'dashboard_bridge = aerobloom_bridge.dashboard_bridge:main',
+            'video_uploader = aerobloom_bridge.video_uploader:main',
         ],
     },
 )

@@ -3,7 +3,7 @@ import math
 import numpy as np
 import pytest
 
-from aerobloom_navigation.pattern import in_map, square
+from aerobloom_navigation.pattern import aimed, in_map, square
 
 
 def test_centered_square_goes_round_the_start_and_back():
@@ -36,3 +36,12 @@ def test_in_map_right_is_to_the_drones_right():
     np.testing.assert_allclose(p[1], [1.0, 2.0, 0.8], atol=1e-9)
     # Facing +x (yaw 0), right is -y
     np.testing.assert_allclose(in_map([(0.4, 0.0)], centre, 0.0)[0], [1.0, 1.6, 0.5], atol=1e-9)
+
+
+def test_aimed_square_sits_around_the_plant():
+    points = aimed(square(0.4, ["right", "down", "left", "up"], centered=True), (0.0, 0.25))
+    offsets = np.array([p for p, _ in points])
+    np.testing.assert_allclose(offsets[0], [0.0, 0.25])     # head-on at the plant first
+    np.testing.assert_allclose(offsets[1], [-0.2, 0.45])
+    np.testing.assert_allclose(offsets[-1], [0.0, 0.25])    # and finishes there
+    assert [dwell for _, dwell in points] == [True] * 6 + [False]

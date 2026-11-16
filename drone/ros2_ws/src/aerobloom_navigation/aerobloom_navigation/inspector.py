@@ -1,5 +1,6 @@
 import json
 import math
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -26,7 +27,7 @@ from std_srvs.srv import Trigger
 
 from .drone_pose import DronePose
 from .navigator import MAPS_DIR, wrap
-from .pattern import in_map, square
+from .pattern import aimed, in_map, square
 from .planner import DistanceMap
 
 # Every value here can be set in aerobloom_bringup/config/inspection.yaml
@@ -41,6 +42,8 @@ DEFAULTS = {
     "takeoff_if_landed": True,
     "recorder_required": True,       # false: fly the inspection without video (testing)
     "on_failure": "home",            # home: fly back and land; hover: stay for teleop
+    "skip_to": "",                   # testing: VERIFY_TAG or ALIGN (start in front of the
+                                     # tag), or PATTERN (fly the square right here)
     "min_battery": 20,               # %; below this it stops and flies home
     "landed_tof_cm": 15,             # the ToF reads 10 on the ground
     "pose_timeout": 1.0,
@@ -91,8 +94,11 @@ DT = 0.1
 
 
 class Inspector(Node):
-    """Inspects one plant: flies to its AprilTag, checks it is the right tag, films it
-    while flying a small square in front of it, then flies back to the dock and lands.
+    """Inspects one plant: flies to its AprilTag, checks it is the right tag, films the
+    plant while flying a small square in front of it, taking a photo head-on and at each
+    corner, then flies back to the dock and lands. The tag finds the plant; the plant's
+    aim_cm in tag_roles.yaml ([right, up] from the tag's centre to the plant's) moves the
+    photos and the square onto the plant itself.
 
         inspect_plant    InspectPlant action; plant_id as in tag_roles.yaml
 
@@ -104,10 +110,12 @@ class Inspector(Node):
         ALIGN            servo on the tag: centred, at standoff distance, square to it
         RECORD_START     check the square is clear of the map and high enough, then
                          video_recorder's record/start
-        PATTERN          the square, closed loop on the VSLAM pose, dwelling at each corner
+        PATTERN          to the plant's centre (aim_cm), then the square around it, closed
+                         loop on the VSLAM pose, dwelling at the centre and each corner and
+                         taking a record/snapshot halfway through each dwell
         RECORD_STOP      record/stop
         RETURN_TO_DOCK   nav/go_to the dock waypoint
-        LAND, DELIVER    (upload is the bridge's job, after landing)
+        LAND, DELIVER    (uploading the photos is the bridge's job, after landing)
 
     Only one node moves the drone at a time: the navigator during NAVIGATE and
     RETURN_TO_DOCK, this node (cmd_vel at 10 Hz, which also keeps the Tello from
@@ -144,6 +152,7 @@ class Inspector(Node):
         self.go_to_ = ActionClient(self, GoTo, "nav/go_to")
         self.record_start_ = self.create_client(StartRecording, "record/start")
         self.record_stop_ = self.create_client(Trigger, "record/stop")
+        self.snapshot_ = self.create_client(Trigger, "record/snapshot")
         self.server_ = ActionServer(
             self, InspectPlant, "inspect_plant", self.execute,
             goal_callback=self.goal_callback,
@@ -153,6 +162,9 @@ class Inspector(Node):
         self.tello_ = None               # (TelloState, monotonic time)
         self.state_ = "IDLE"
         self.token_ = 0                  # bumped on every state change; stale callbacks check it
+        # Action and service results arrive as executor tasks, outside the node's callback
+        # group, so state changes and the loop must not interleave
+        self.lock_ = threading.RLock()
         self.handle_ = None
         self.reset()
 
@@ -164,9 +176,11 @@ class Inspector(Node):
     def reset(self):
         self.plant_, self.tag_ = None, None
         self.tag_seen_ = None            # (TagDetection, monotonic time) of the target tag
+        self.count_, self.others_ = 0, set()  # VERIFY_TAG's; tags_callback can run first
         self.done_ = None
         self.error_ = ""
         self.video_path_ = ""
+        self.photos_ = []
         self.recording_ = False
         self.dock_ = None
         self.go_to_handle_ = None
@@ -197,6 +211,7 @@ class Inspector(Node):
             return InspectPlant.Result(error=f"Unknown plant '{plant}' (see tag_roles.yaml)")
         self.reset()
         self.handle_, self.plant_, self.tag_ = handle, plant, int(role["tag"])
+        self.aim_ = [v / 100.0 for v in role.get("aim_cm") or (0.0, 0.0)]
         self.started_ = datetime.now()
         self.done_ = Future()
         self.get_logger().info(f"Inspecting {plant} (tag {self.tag_})")
@@ -218,6 +233,10 @@ class Inspector(Node):
                 InspectPlant.Feedback(state=self.state_, progress=float(self.progress_)))
 
     def enter(self, state):
+        with self.lock_:
+            self.enter_locked(state)
+
+    def enter_locked(self, state):
         self.token_ += 1
         self.state_, self.since_ = state, time.monotonic()
         self.progress_ = STATES.index(state) / len(STATES)
@@ -227,17 +246,27 @@ class Inspector(Node):
             enter()
 
     def finish(self):
+        with self.lock_:
+            self.finish_locked()
+
+    def finish_locked(self):
         self.token_ += 1
         success = not self.error_
         if success:
-            self.get_logger().info(f"Inspected {self.plant_}: {self.video_path_ or 'no video'}")
+            self.get_logger().info(f"Inspected {self.plant_}: {self.video_path_ or 'no video'}, "
+                                   f"{len(self.photos_)} photos")
         self.state_ = "IDLE"
         done, self.done_, self.handle_ = self.done_, None, None
         done.set_result(InspectPlant.Result(
-            success=success, video_path=self.video_path_, error=self.error_))
+            success=success, video_path=self.video_path_, photos=list(self.photos_),
+            error=self.error_))
 
     def abort(self, reason, home=True, force_home=False):
         """Stop the inspection, then fly back and land (on_failure: home), or hover."""
+        with self.lock_:
+            self.abort_locked(reason, home, force_home)
+
+    def abort_locked(self, reason, home, force_home):
         if self.state_ == "IDLE":
             return
         self.get_logger().error(f"Inspection stopped in {self.state_}: {reason}")
@@ -304,6 +333,10 @@ class Inspector(Node):
     # Main loop
 
     def step(self):
+        with self.lock_:
+            self.step_locked()
+
+    def step_locked(self):
         if self.state_ == "IDLE":
             return
         if self.handle_ is not None and self.handle_.is_cancel_requested:
@@ -349,7 +382,15 @@ class Inspector(Node):
         if pose is None:
             return
         self.dock_ = self.dock_pose(pose)
-        self.enter("NAVIGATE")
+        skip = self.cfg("skip_to").upper()
+        first = {"": "NAVIGATE", "VERIFY_TAG": "VERIFY_TAG", "ALIGN": "ALIGN",
+                 "PATTERN": "RECORD_START"}.get(skip)
+        if first is None:
+            self.abort(f"skip_to must be VERIFY_TAG, ALIGN or PATTERN, not '{skip}'", home=False)
+            return
+        if skip:
+            self.get_logger().warn(f"skip_to {skip}: starting at {first}")
+        self.enter(first)
 
     def enter_navigate(self):
         try:
@@ -473,10 +514,14 @@ class Inspector(Node):
             self.abort("no pose to place the pattern")
             return
         c = self.cfg_
-        offsets = square(c["pattern.side_cm"] / 100.0, list(c["pattern.sequence"]),
-                         c["pattern.centered"])
+        offsets = aimed(square(c["pattern.side_cm"] / 100.0, list(c["pattern.sequence"]),
+                               c["pattern.centered"]), self.aim_)
         points = in_map([o for o, _ in offsets], pose[0], pose[1])
         self.pattern_ = [(p, dwell) for p, (_, dwell) in zip(points, offsets)]
+        # One photo at the centre and per corner: a closed square ends on the corner it
+        # started from
+        self.photo_legs_ = {i for i, (p, dwell) in enumerate(self.pattern_) if dwell and not any(
+            np.allclose(p, q, atol=0.01) for q, _ in self.pattern_[:i])}
         self.pattern_yaw_ = pose[1]
 
         drop = pose[0][2] - points[:, 2].min()
@@ -499,6 +544,7 @@ class Inspector(Node):
             return
         metadata = {"plant_id": self.plant_, "tag": self.tag_, "map": c["map_name"],
                     "started": self.started_.isoformat(timespec="seconds"),
+                    "aim_cm": [v * 100.0 for v in self.aim_],
                     "pattern": {k.split(".", 1)[1]: (list(v) if k.endswith("sequence") else v)
                                 for k, v in c.items() if k.startswith("pattern.")}}
         token = self.token_
@@ -506,9 +552,11 @@ class Inspector(Node):
             StartRecording.Request(name=self.plant_, metadata=json.dumps(metadata)))
 
         def started(f):
-            if token != self.token_:
-                return
             res = f.result()
+            if token != self.token_:
+                if res.success:
+                    self.record_stop_.call_async(Trigger.Request())  # stopped meanwhile
+                return
             if not res.success:
                 self.abort(f"recorder: {res.message}")
                 return
@@ -531,9 +579,24 @@ class Inspector(Node):
                         f"({b[0]:.2f}, {b[1]:.2f}, {b[2]:.2f})")
         return ""
 
+    def take_photo(self):
+        """record/snapshot. A missing photo is logged, not a reason to abort."""
+        if not self.snapshot_.service_is_ready():
+            self.get_logger().warn("No record/snapshot, no photo")
+            return
+
+        def taken(f):
+            res = f.result()
+            if res.success:
+                self.photos_.append(res.message)
+            else:
+                self.get_logger().warn(f"No photo: {res.message}")
+        self.snapshot_.call_async(Trigger.Request()).add_done_callback(taken)
+
     def enter_pattern(self):
         self.leg_, self.leg_since_ = 0, time.monotonic()
         self.dwell_until_ = None
+        self.photo_at_ = None
         self.lost_since_ = None
         self.last_v_ = np.zeros(3)
 
@@ -557,7 +620,13 @@ class Inspector(Node):
         if dist < c["pattern.tolerance_cm"] / 100.0 or self.dwell_until_ is not None:
             if self.dwell_until_ is None:
                 self.dwell_until_ = time.monotonic() + (c["pattern.dwell_s"] if dwell else 0.0)
+                if self.recording_ and self.leg_ in self.photo_legs_:
+                    # Halfway through the dwell, once the drone has settled
+                    self.photo_at_ = time.monotonic() + c["pattern.dwell_s"] / 2
             v = np.clip(err, -0.08, 0.08)
+            if self.photo_at_ is not None and time.monotonic() >= self.photo_at_:
+                self.photo_at_ = None
+                self.take_photo()
             if time.monotonic() >= self.dwell_until_:
                 self.next_leg()
         elif time.monotonic() - self.leg_since_ > c["pattern.leg_timeout_s"]:
@@ -574,7 +643,7 @@ class Inspector(Node):
 
     def next_leg(self):
         self.leg_ += 1
-        self.leg_since_, self.dwell_until_ = time.monotonic(), None
+        self.leg_since_, self.dwell_until_, self.photo_at_ = time.monotonic(), None, None
         if self.leg_ >= len(self.pattern_):
             self.hover()
             self.enter("RECORD_STOP")

@@ -5,6 +5,7 @@
     ros2 launch aerobloom_bringup camera_feed.launch.py publish_raw:=true
     ros2 launch aerobloom_bringup camera_feed.launch.py backend:=http://192.168.1.20:8000
     ros2 launch aerobloom_bringup camera_feed.launch.py dashboard:=false
+    ros2 launch aerobloom_bringup camera_feed.launch.py dry_run:=true   # only log commands
 
 Switch cameras while it runs:
 
@@ -62,6 +63,12 @@ def generate_launch_description():
                     'this laptop; the Tello WiFi reaches nothing else.',
     )
 
+    dry_run = DeclareLaunchArgument(
+        'dry_run',
+        default_value='false',
+        description='Only log takeoff, land and sticks instead of flying (drone held by hand).',
+    )
+
     camera_feed_publisher = Node(
         package='aerobloom_drone',
         executable='camera_feed_publisher',
@@ -72,6 +79,7 @@ def generate_launch_description():
             'jpeg_quality': LaunchConfiguration('jpeg_quality'),
             'fps': LaunchConfiguration('fps'),
             'camera': LaunchConfiguration('camera'),
+            'dry_run': LaunchConfiguration('dry_run'),
         }],
     )
 
@@ -91,6 +99,7 @@ def generate_launch_description():
         fps,
         dashboard,
         backend,
+        dry_run,
         camera_feed_publisher,
         dashboard_bridge,
     ])

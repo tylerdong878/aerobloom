@@ -280,9 +280,12 @@ defaults are at the top of `navigator.py`.
 ### Plant inspection
 
 `navigation.launch.py` also runs `tag_detector` (AprilTag 36h11, 0.15 m, poses on
-`tags/detections`) and the `inspector`, which inspects one plant: flies to its tag,
-checks it is the right ID, lines up on it, films a 40 cm square in front of it, flies
-back to the dock and lands.
+`tags/detections`), `video_recorder`, `video_uploader` and the `inspector`, which
+inspects one plant: flies to its tag, checks it is the right ID, lines up on it, films a
+40 cm square in front of it with a photo head-on and at each corner, flies back to the
+dock, lands, and the photos go to the dashboard as inspections of the plant's bed. The tag
+finds the plant; `aim_cm: [right, up]` on the plant in `tag_roles.yaml` (cm from the tag's
+centre to the plant's) moves the photos and the square onto the plant itself.
 
 ```bash
 ros2 run aerobloom_navigation waypoint save home    # hovering over the dock; else it returns
@@ -310,11 +313,46 @@ dwelling at each corner) -> RECORD_STOP -> RETURN_TO_DOCK -> LAND -> DELIVER.
   localization) flies home and lands (`on_failure: home`; `hover` leaves it to you), as
   does a battery under `min_battery` (20%). The result says which state failed and why.
 - The navigator ignores other goals while an inspection runs.
-- Video comes from `video_recorder`, which is not written yet: until then run
-  `ros2 param set /inspector recorder_required false` to fly without filming.
 
-`dry_run.launch.py` runs it on the pretend drone, which reports the tags in the map's
-`tag_poses.yaml` whenever its camera would see them.
+Photos and video: `video_recorder` (`aerobloom_drone`) films only the square, to
+`media/inspections/<plant>/<time>.mp4` (H.264, real timing even when the WiFi stream
+stutters, playable in a browser), saves the inspector's snapshots next to it as
+`<time>_<n>.jpg` (5 per plant: head-on, then the 4 corners), and writes a `<time>.json`
+sidecar: plant, tag, map, the square's settings, duration, frame counts and the photos.
+`bag:=true` on it also records a rosbag of the camera, TF, Tello state and tag
+detections. After landing, `video_uploader` (`aerobloom_bridge`) posts each photo to the
+dashboard backend (`POST /api/beds/<bed_id>/inspections`, `backend:=` on the launch,
+default `http://localhost:8000`), to the bed set for that plant in `tag_roles.yaml`;
+SAM 3 outlines the plants and the photos show up under that bed. It retries until the
+backend answers, marks the sidecar `uploaded`, and keeps the local files. Photos with no
+plants found are skipped; the video stays on the laptop (the backend takes photos only).
+Plants with `bed_id: null` stay on the laptop; set `bed_id` to the bed's id in the
+dashboard. Without the recorder (the dry run), set
+`ros2 param set /inspector recorder_required false` to fly without filming.
+
+Testing in steps:
+
+```bash
+ros2 launch aerobloom_bringup dry_run.launch.py map:=labmapgood     # no drone; fake tags
+ros2 launch aerobloom_bringup navigation.launch.py map:=labmapgood dry_run:=true
+ros2 param set /inspector skip_to PATTERN    # just the square, right where it is
+```
+
+- `dry_run.launch.py`: the pretend drone reports the tags in the map's `tag_poses.yaml`
+  whenever its camera would see them, so whole inspections run without the Tello.
+- `dry_run:=true`: the real Tello streams video and state, but takeoff, land and sticks
+  are only logged (`[dry run] rc ...`). Carry it by hand to see what the inspector would
+  do; set `height_source vslam` on `/navigator` and `/inspector` too, since a held drone
+  reports no height.
+- `skip_to`: `VERIFY_TAG` or `ALIGN` start in front of the tag, `PATTERN` flies only the
+  square where the drone is (still checked against the map). Set it back with `""`.
+
+Tests (the mission tests fly whole inspections on the pretend drone, about a minute):
+
+```bash
+python3 -m pytest src/aerobloom_navigation/test src/aerobloom_drone/test/test_video.py \
+  src/aerobloom_bridge/test/test_video_uploader.py
+```
 
 ### Camera calibration
 

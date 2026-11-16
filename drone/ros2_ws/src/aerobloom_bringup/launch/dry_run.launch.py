@@ -32,7 +32,7 @@ def tags_and_inspector(context):
     name = LaunchConfiguration('map').perform(context)
     folder = Path(LaunchConfiguration('maps_dir').perform(context)) / name
     return nav.tag_frames(folder) + nav.inspection(
-        name, '/tmp/aerobloom_dry_run', detector=False, recorder_required=False)
+        name, '/tmp/aerobloom_dry_run', camera=False, recorder_required=False)
 
 
 def generate_launch_description():

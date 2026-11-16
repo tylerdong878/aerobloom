@@ -23,6 +23,14 @@ def square(side, sequence, centered):
     return [(c + shift, True) for c in corners] + [(np.zeros(2), False)]
 
 
+def aimed(pattern, aim):
+    """The pattern moved to sit around the plant instead of where it starts: aim is the
+    plant's (right, up) offset in metres from there. Starts by flying to the plant's centre
+    and dwelling there, for the head-on view."""
+    aim = np.asarray(aim, float)
+    return [(aim, True)] + [(offset + aim, dwell) for offset, dwell in pattern]
+
+
 def in_map(offsets, centre, yaw):
     """(right, up) offsets around centre to map points, for a drone facing yaw."""
     right = np.array([math.sin(yaw), -math.cos(yaw), 0.0])

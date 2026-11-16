@@ -129,6 +129,13 @@ class CameraFeedPublisher(Node):
         # waiting behind it. busy_ serializes the blocking commands.
         self.declare_parameter("cmd_vel_timeout", 0.5)
         self.cmd_vel_timeout_ = self.get_parameter("cmd_vel_timeout").value
+        # Stream video and state as usual but only log takeoff, land and sticks, so what
+        # the inspector or navigator would do can be watched with the drone held by hand.
+        # Reports ToF >= 1 m after a logged takeoff so the nodes believe it is flying.
+        self.declare_parameter("dry_run", False)
+        self.dry_run_ = self.get_parameter("dry_run").value
+        if self.dry_run_:
+            self.get_logger().warn("DRY RUN: takeoff, land and sticks are only logged")
         self.busy_ = threading.Lock()
         self.flying_ = False
         self.last_cmd_vel_ = None
@@ -255,6 +262,11 @@ class CameraFeedPublisher(Node):
             self.get_logger().warn("EMERGENCY motor stop")
             return
 
+        if self.dry_run_ and command in ("takeoff", "land"):
+            self.get_logger().info(f"[dry run] {command}")
+            self.flying_ = command == "takeoff"
+            return
+
         with self.busy_:
             self.get_logger().info(f"command: {command}")
             try:
@@ -283,6 +295,10 @@ class CameraFeedPublisher(Node):
         # Sticks are meaningless mid-takeoff/land, and must not queue up behind one
         if not self.flying_ or not self.busy_.acquire(blocking=False):
             return
+        if self.dry_run_:
+            self.busy_.release()
+            self.get_logger().info(f"[dry run] rc {self.to_rc(msg)}", throttle_duration_sec=0.5)
+            return
         try:
             self.tello_.send_rc_control(*self.to_rc(msg))
         finally:
@@ -305,7 +321,7 @@ class CameraFeedPublisher(Node):
         if (self.last_cmd_vel_ is not None
                 and time.monotonic() - self.last_cmd_vel_ > self.cmd_vel_timeout_):
             self.last_cmd_vel_ = None
-            if self.flying_:
+            if self.flying_ and not self.dry_run_:
                 self.get_logger().warn("cmd_vel stopped, hovering")
                 self.tello_.send_rc_control(0, 0, 0, 0)
 
@@ -326,12 +342,14 @@ class CameraFeedPublisher(Node):
             setattr(msg, field, int(state.get(field, 0)))
         for field in ("agx", "agy", "agz", "baro"):
             setattr(msg, field, float(state.get(field, 0.0)))
+        if self.dry_run_ and self.flying_:
+            msg.tof = max(msg.tof, 100)
         self.state_pub_.publish(msg)
 
 
     def destroy_node(self):
         # Never leave it in the air with nobody controlling it
-        if self.flying_:
+        if self.flying_ and not self.dry_run_:
             try:
                 self.tello_.land()
             except Exception as exc:
