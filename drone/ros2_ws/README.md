@@ -12,6 +12,7 @@ ROS 2 workspace for the Inspector. Targets **ROS 2 Jazzy** (Ubuntu 24.04, Python
 | `aerobloom_navigation` | `ament_python` | 3D path planning on the VSLAM map and a tracker that flies the Tello along it. |
 | `aerobloom_bridge` | `ament_python` | The single boundary to the dashboard and the ESP32. Nothing else leaves the ROS graph. |
 | `aerobloom_bringup` | `ament_python` | Launch files and params. Look here to see what runs together. |
+| `aerobloom_sim` | `ament_python` | The stack on the simulator in `sim/`, no Tello. Test scaffolding: nothing else imports it. |
 
 `aerobloom_interfaces` is `ament_cmake` because `rosidl` message generation requires
 CMake even in an otherwise all-Python workspace.
@@ -353,6 +354,34 @@ Tests (the mission tests fly whole inspections on the pretend drone, about a min
 python3 -m pytest src/aerobloom_navigation/test src/aerobloom_drone/test/test_video.py \
   src/aerobloom_bridge/test/test_video_uploader.py
 ```
+
+### Simulator
+
+The whole stack can fly the simulator in `sim/` instead of the Tello: the real
+`tag_detector`, navigator, inspector, recorder, uploader and dashboard bridge, on the
+sim's rendered camera. Its garden has five raised beds with an AprilTag sign at the front
+of each (tags 20-24, `plant_1` to `plant_5` in `aerobloom_sim/config/tag_roles.yaml`).
+No VSLAM: the sim publishes the drone's true pose as `map -> base_link`, and the garden is
+exported as the map `maps/sim_garden` on every launch (`waypoints.yaml` with `home` over
+the pad is written once, so waypoints you save there stay).
+
+One-time setup, inside the box, so ROS's Python can render on the GPU (without it the sim
+falls back to a basic renderer):
+
+```bash
+pip install --user --break-system-packages moderngl
+```
+
+```bash
+ros2 launch aerobloom_sim sim.launch.py                  # rviz:=false dashboard:=false
+ros2 action send_goal --feedback /inspect_plant \
+  aerobloom_interfaces/action/InspectPlant "{plant_id: plant_1}"
+```
+
+It takes off from the pad, inspects and lands again in about a minute; the photos and
+video go to `media/inspections/` as on the real drone. Publish Point, 2D Goal Pose,
+waypoints and `keyboard_teleop` work as usual. The sim camera matches the real one's focal
+length (`aerobloom_sim/config/sim_camera.yaml`), and `sim/pose` always has the true pose.
 
 ### Camera calibration
 

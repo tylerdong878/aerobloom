@@ -85,7 +85,7 @@ class CameraFeedPublisher(Node):
                 Image, "camera/image_raw", qos_profile_sensor_data)
 
         # Connect to the drone and start the decoder thread
-        self.tello_ = Tello()
+        self.tello_ = self.make_tello()
         self.tello_.connect()
         self.get_logger().info(
             f"Tello connected, battery {self.tello_.get_battery()}%")
@@ -151,6 +151,10 @@ class CameraFeedPublisher(Node):
         self.create_timer(0.1, self.state_callback)
         self.create_timer(0.1, self.watchdog_callback)
 
+
+    def make_tello(self):
+        """The drone to fly; aerobloom_sim's sim_drone returns the simulator instead."""
+        return Tello()
 
     def select_camera(self, camera: str):
         """Point the video stream at one of the two cameras.

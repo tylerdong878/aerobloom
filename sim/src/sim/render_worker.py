@@ -52,8 +52,9 @@ def render(renderer, s):
         h, w = img.shape[:2]
         grey = cv2.cvtColor(cv2.resize(img, DOWN_RES, interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY)
         img = cv2.resize(cv2.cvtColor(grey, cv2.COLOR_GRAY2RGB), (w, h), interpolation=cv2.INTER_LINEAR)
-    view = "downward camera" if s["down"] else "first person" if s["fpv"] else "chase cam"
-    hud.draw(img, s, f"SIMULATOR ({view}, {renderer.name})")
+    if os.environ.get("TELLO_SIM_HUD", "1") != "0":
+        view = "downward camera" if s["down"] else "first person" if s["fpv"] else "chase cam"
+        hud.draw(img, s, f"SIMULATOR ({view}, {renderer.name})")
     return img
 
 

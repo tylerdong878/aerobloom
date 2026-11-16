@@ -17,6 +17,13 @@ FLOWERS = [(225, 60, 85), (245, 205, 60), (175, 95, 210), (250, 250, 250), (250,
 PARTS = []
 PATHS = [((0.0, 0.5), (0.0, 7.2)), ((-2.4, 4.0), (1.2, 4.0)), ((0.0, 2.0), (4.5, -1.0))]
 
+# AprilTag 36h11 as the drone's tag_detector reads it: the black square is TAG_SIZE across,
+# 8x8 cells with a black outer ring; the 6x6 inner bits are row-major from the top, 1 = black
+# (from OpenCV's DICT_APRILTAG_36h11)
+TAG_SIZE = 0.15
+TAG_BITS = {20: 0x0ad6da47e, 21: 0xd1a633e5e, 22: 0x805a754ce, 23: 0x14bcc7b06, 24: 0xc6ec2acba}
+TAGS = {}  # id -> ((x, y, z) centre, facing deg: the face looks along (cos, sin), 0 = +x)
+
 
 def _add(shape, pos, size, color, yaw=0.0, mat="default", pitch=0.0):
     PARTS.append((shape, pos, size, color, yaw, mat, pitch))
@@ -140,6 +147,33 @@ def _bed(x, y, w, d, rng):
             _grass_tuft(gx, gy, rng, 1.3)
 
 
+def _tag(tid, x, y, z, facing):
+    """A tag sign on a post, centred at (x, y, z), its face looking toward `facing` deg."""
+    TAGS[tid] = ((x, y, z), facing)
+    f = math.radians(facing)
+    n, right = (math.cos(f), math.sin(f)), (-math.sin(f), math.cos(f))
+    yaw = facing - 90  # box local +y onto the face normal
+    board, cell = 0.24, TAG_SIZE / 8
+    _add("cyl", (x - n[0] * 0.02, y - n[1] * 0.02, 0.0), (0.03, 0.03, z - board / 2), WOOD, mat="wood")
+    _add("box", (x, y, z - board / 2), (board, 0.012, board), (240, 240, 240), yaw, mat="paint")
+    bits = TAG_BITS[tid]
+    for row in range(8):
+        black = [row in (0, 7) or col in (0, 7) or bool(bits >> (35 - (row - 1) * 6 - (col - 1)) & 1)
+                 for col in range(8)]
+        col = 0
+        while col < 8:
+            if not black[col]:
+                col += 1
+                continue
+            end = col
+            while end + 1 < 8 and black[end + 1]:
+                end += 1
+            along, up = ((col + end) / 2 - 3.5) * cell, (3.5 - row) * cell
+            _add("box", (x + right[0] * along + n[0] * 0.0075, y + right[1] * along + n[1] * 0.0075,
+                         z + up - cell / 2), ((end - col + 1) * cell, 0.003, cell), (18, 18, 18), yaw, mat="paint")
+            col = end + 1
+
+
 def _tree(x, y, h, rng):
     _add("cone", (x, y, 0.0), (0.42, 0.42, h * 0.9), (105, 78, 55), mat="bark")
     _add("cyl", (x, y, 0.0), (0.26, 0.26, h), (105, 78, 55), mat="bark")
@@ -210,6 +244,14 @@ def _build():
         gx, gy = rng.uniform(-11, 11), rng.uniform(-10, 12.5)
         if not _near_path(gx, gy) and math.hypot(gx, gy) > 0.7:
             _grass_tuft(gx, gy, rng)
+
+    # one tag per bed, at the front edge facing open ground (after the rng calls, so the
+    # garden itself is unchanged)
+    _tag(20, 2.5, 2.44, 0.55, -90)
+    _tag(21, 2.5, 5.56, 0.55, 90)
+    _tag(22, -2.44, 4.0, 0.55, 0)
+    _tag(23, -1.5, 7.84, 0.55, -90)
+    _tag(24, 4.94, -1.5, 0.55, 180)
 
 
 _build()

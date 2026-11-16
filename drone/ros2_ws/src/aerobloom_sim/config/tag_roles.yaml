@@ -1,0 +1,11 @@
+# The sim garden's tags (sim/src/sim/world.py), same format as aerobloom_bringup's
+# tag_roles.yaml. One tag per bed, on a sign at its front edge 0.55 m up; the plants sit
+# behind and above it, so the photos aim 20 cm higher.
+dock: 0
+checkpoints: []
+plants:
+  plant_1: {tag: 20, bed_id: null, aim_cm: [0, 20]}
+  plant_2: {tag: 21, bed_id: null, aim_cm: [0, 20]}
+  plant_3: {tag: 22, bed_id: null, aim_cm: [0, 20]}
+  plant_4: {tag: 23, bed_id: null, aim_cm: [0, 20]}
+  plant_5: {tag: 24, bed_id: null, aim_cm: [0, 20]}

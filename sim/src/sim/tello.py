@@ -8,6 +8,8 @@ OpenGL isn't available.
     TELLO_SIM=fpv python scripts/fly_fullcontrol_drone.py   # first person
     TELLO_SIM_RENDER=basic                                  # force the OpenCV renderer
     TELLO_SIM_RES=1920x1440                                 # GPU render size (default 1440x1080)
+    TELLO_SIM_FOV=54.5                                      # horizontal field of view, deg (default 70)
+    TELLO_SIM_HUD=0                                         # camera frames without text or minimap
 """
 import atexit
 import logging
@@ -63,7 +65,7 @@ class SimTello:
 
     def __init__(self, *args, **kwargs):
         self.lock = threading.Lock()
-        self.fov = 70.0  # horizontal; the Tello's 82.6 deg is diagonal
+        self.fov = float(os.environ.get("TELLO_SIM_FOV", 70.0))  # horizontal; the Tello's 82.6 deg is diagonal
         self.fpv = os.environ.get("TELLO_SIM") == "fpv"
         self.rc = (0, 0, 0, 0)
         self.camera = self.CAMERA_FORWARD
@@ -284,6 +286,11 @@ class SimTello:
         with self.lock:
             self._reset_state()
             self.rc = (0, 0, 0, 0)
+
+    def true_pose(self):
+        """(x, y, z, heading): where the drone really is. heading deg, 0 = +y, clockwise."""
+        with self.lock:
+            return self.x, self.y, self.z, self.heading
 
 
 class _FrameRead:
