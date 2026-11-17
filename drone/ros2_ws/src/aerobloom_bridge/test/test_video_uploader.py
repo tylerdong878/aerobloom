@@ -107,3 +107,19 @@ def test_ignores_uploaded_and_broken_sidecars(tmp_path):
     (tmp_path / "plant_1" / "junk.json").write_text("{not json")
     uploads, calls, _ = make(tmp_path, [])
     assert uploads.pending() == [] and uploads.run_once(now=0) == [] and calls == []
+
+
+def test_node_logs_any_severity_in_turn():
+    # rclpy raises when one call site changes severity, which killed the upload thread
+    from rclpy.logging import get_logger
+
+    from aerobloom_bridge.video_uploader import VideoUploader
+
+    logger = get_logger("test_video_uploader")
+
+    class Node:  # one logger for the node's life, like rclpy's, so call sites are remembered
+        def get_logger(self):
+            return logger
+
+    for level in ("info", "warn", "info", "error", "warn"):
+        VideoUploader.log(Node(), f"a {level} message", level)
