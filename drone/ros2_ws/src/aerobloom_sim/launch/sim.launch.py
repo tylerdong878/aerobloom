@@ -11,7 +11,9 @@ video_uploader, and the dashboard bridge. Fly by hand with keyboard_teleop as us
 
 With the dashboard backend in sim mode (AEROBLOOM_SIM=1) its five beds are the sim's, so
 "Inspect with drone" on a bed flies there and the photos land on that bed. Sim photos and
-videos go to media/sim_inspections, never to the real drone's media/inspections.
+videos go to media/sim_inspections, never to the real drone's media/inspections. It also
+starts the simulated Caretakers (sim.caretaker: weather, soil moisture and pumps for the
+five beds) unless caretaker:=false.
 """
 
 import os
@@ -19,7 +21,7 @@ import sys
 from pathlib import Path
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
@@ -75,6 +77,10 @@ def sim_stack(context):
         Node(package='aerobloom_bridge', executable='dashboard_bridge', output='screen',
              parameters=[{'backend': backend, 'tag_roles_file': roles}],
              condition=IfCondition(LaunchConfiguration('dashboard'))),
+        ExecuteProcess(cmd=[sys.executable, '-u', '-m', 'sim.caretaker', '--backend', backend],
+                       additional_env={'PYTHONPATH': env['PYTHONPATH']}, output='screen',
+                       name='caretakers',
+                       condition=IfCondition(LaunchConfiguration('caretaker'))),
     ]
 
 
@@ -88,6 +94,8 @@ def generate_launch_description():
         DeclareLaunchArgument('dashboard', default_value='true',
                               description='Stream the sim camera and battery to the dashboard.'),
         DeclareLaunchArgument('rviz', default_value='true'),
+        DeclareLaunchArgument('caretaker', default_value='true',
+                              description='Simulate the beds\' Caretakers: weather, soil, pumps.'),
         OpaqueFunction(function=sim_stack),
         Node(package='rviz2', executable='rviz2',
              arguments=['-d', PathJoinSubstitution(

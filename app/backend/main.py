@@ -15,6 +15,7 @@ from routers import (
     monitoring,
     processing,
     schedule,
+    sim,
 )
 
 
@@ -49,6 +50,7 @@ app.include_router(inspections.router)
 app.include_router(drone.router)
 app.include_router(schedule.router)
 app.include_router(activity.router)
+app.include_router(sim.router)
 
 
 @app.get("/", tags=["system"])

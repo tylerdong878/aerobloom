@@ -384,7 +384,21 @@ video go to `media/sim_inspections/`, kept apart from the real drone's.
 With the dashboard backend in sim mode (`AEROBLOOM_SIM=1`, see `app/backend/README.md`)
 its beds are the sim's five, `bed_id` 1-5 in `aerobloom_sim/config/tag_roles.yaml`: the
 dashboard shows the sim camera live, "Fly to Bed N and inspect" sends the drone, and the
-photos land on that bed with SAM 3's plant outlines. Publish Point, 2D Goal Pose,
+photos land on that bed with SAM 3's plant outlines. It also starts the sim Caretakers
+(weather, soil moisture, pumps); the whole setup is in `sim/README.md`.
+
+The real VSLAM on the sim, instead of the true pose:
+
+```bash
+ros2 launch aerobloom_sim sim_vslam.launch.py                   # map the garden (maps/sim_vslam)
+ros2 launch aerobloom_sim sim_vslam.launch.py localize:=true    # navigate on that map
+```
+
+It runs `vslam.launch.py` (Outdoor depth model, the sim camera's calibration) on the sim
+camera, and `vslam_check` compares RTAB-Map's pose with the true one, logging the error
+every 5 s and publishing it on `sim/vslam_error/{position,height,yaw}` (`rqt_plot`).
+A first scripted flight lost odometry at takeoff and drifted 1-2 m, with up to 1.5 m
+of height error: the same trouble as on the real drone, now measurable. Publish Point, 2D Goal Pose,
 waypoints and `keyboard_teleop` work as usual. The sim camera matches the real one's focal
 length (`aerobloom_sim/config/sim_camera.yaml`), and `sim/pose` always has the true pose.
 

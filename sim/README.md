@@ -8,6 +8,63 @@ that's it. Like the real Tello, it lands itself on low battery or after 15 s wit
 commands. It also reports the same sensor state (height, ToF, barometer, attitude,
 speed, acceleration, temperature) through `get_current_state()` and the `get_*` methods.
 
+## The whole system on the sim
+
+The drone, the dashboard and the Caretakers can all run on the sim garden, with no
+hardware: the drone flies itself to a bed and photographs it, the beds' soil dries with
+simulated weather and gets watered, and the dashboard shows and controls all of it.
+
+Once, inside the `ros2-jazzy` box, build the drone workspace and let ROS's Python render
+on the GPU:
+
+```bash
+cd ~/Documents/GitHub/aerobloom/drone/ros2_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install
+pip install --user --break-system-packages moderngl
+```
+
+Then three terminals:
+
+```bash
+# 1. backend, in sim mode (normal terminal)
+cd app/backend
+AEROBLOOM_SIM=1 uv run fastapi dev main.py
+
+# 2. dashboard (normal terminal), then open http://localhost:3000
+cd app/frontend
+pnpm dev
+
+# 3. the sim drone and the sim Caretakers (inside the box)
+cd ~/Documents/GitHub/aerobloom/drone/ros2_ws
+source /opt/ros/jazzy/setup.bash && source install/setup.bash
+ros2 launch aerobloom_sim sim.launch.py
+```
+
+The dashboard shows a Simulation badge, the five sim beds, the sim drone's camera and a
+Simulated garden panel. Things to try:
+
+- **Fly to Bed N and inspect**: the drone takes off, flies to the bed's tag, takes five
+  photos, flies home and lands; the photos show up on the bed with SAM 3's outlines.
+- **Simulated garden panel**: speed time up (up to a year an hour), jump to a season, pick
+  the weather (heatwave, drought, rain) or shift the temperature. The soil dries faster
+  in heat and sun; rain wets it.
+- **Watering**: beds 1-4 water themselves when their soil drops below 30% (the schedule's
+  smart mode, with its quiet hours and runs a day); bed 5 doesn't, so it turns red and
+  "Water Bed 5" runs its pump. Every run, dry alert and flight goes in the history.
+
+`sim.launch.py` options: `rviz:=false`, `dashboard:=false`, `caretaker:=false`,
+`backend:=http://<address>:8000`. Sim data lives in `app/backend/sim.db` and
+`media-sim/`, apart from the real garden's; delete both to start over. The Caretakers
+alone, without ROS: `python3 -m sim.caretaker` from `sim/src` (standard library only).
+
+What's real and what's simulated: the drone code (tag detector, navigator, inspector,
+recorder, uploader, bridge), backend and dashboard are the real ones. The sim stands in
+for the Tello, for VSLAM (it publishes the true pose; see `sim_vslam.launch.py` to run the
+real VSLAM instead) and for the Caretaker ESP32s (`caretaker.py`, which speaks the same
+HTTP as `monitoring/firmware`). The drone camera's lighting doesn't follow the simulated
+time of day.
+
 ## Setup
 
 Installed with the drone env (see `drone/README.md`):
@@ -68,4 +125,5 @@ src/sim/render_gl.py      GPU renderer
 src/sim/render_cv.py      fallback renderer
 src/sim/hud.py            on-screen text and minimap
 src/sim/export_map.py     the garden as a drone map folder
+src/sim/caretaker.py      simulated Caretakers: weather, soil, pumps, posted to the backend
 ```

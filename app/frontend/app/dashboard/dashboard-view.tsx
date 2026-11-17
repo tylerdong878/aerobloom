@@ -13,6 +13,7 @@ import { shrinkPhoto } from "@/lib/photos";
 import type { BedSnapshot, HistoryEvent } from "@/lib/types";
 import { useDrone } from "@/lib/use-drone";
 import { useLatestReading } from "@/lib/use-latest-reading";
+import { useSim } from "@/lib/use-sim";
 import { cn } from "@/lib/utils";
 
 import { BedForm } from "./bed-form";
@@ -20,6 +21,7 @@ import { DroneCamera } from "./drone-camera";
 import { GardenMap } from "./garden-map";
 import { InspectionPhoto } from "./inspection-photo";
 import { PlantPanel } from "./plant-panel";
+import { SimPanel } from "./sim-panel";
 import { airReadingValid, bedStatus, clock, eventDot, sensorStatus } from "./status";
 import { messageOf, useFetch, useNow } from "./use-fetch";
 import { WateringSchedule } from "./watering-schedule";
@@ -30,16 +32,25 @@ const PHOTOS_PER_BED = 20;
 // each), so keep reloading for a while to show them as they arrive.
 const PHOTO_UPLOAD_WINDOW_MS = 90_000;
 const PHOTO_UPLOAD_POLL_MS = 5_000;
+// Beds carry their Caretaker's latest soil reading, which changes every few seconds.
+const BEDS_POLL_MS = 5_000;
 
 export function DashboardView() {
   // Bumped after any change, so everything that could have changed reloads.
   const [version, setVersion] = useState(0);
   const refresh = () => setVersion((current) => current + 1);
 
-  const beds = useFetch(api.listBeds, [version]);
-  const events = useFetch(() => api.getEvents({ limit: RECENT_EVENTS }), [version]);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((current) => current + 1), BEDS_POLL_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  const beds = useFetch(api.listBeds, [version, tick]);
+  const events = useFetch(() => api.getEvents({ limit: RECENT_EVENTS }), [version, tick]);
   const sensors = useLatestReading();
   const drone = useDrone();
+  const { sim, set: setSim } = useSim();
   const now = useNow();
 
   const [chosenId, setChosenId] = useState<number | null>(null);
@@ -71,6 +82,21 @@ export function DashboardView() {
       refresh();
     } catch (error) {
       setUpload({ bedId, error: messageOf(error) });
+    }
+  }
+
+  const [watering, setWatering] = useState<{ bedId: number; error: string | null } | null>(null);
+
+  async function water() {
+    if (!selected) return;
+    const bedId = selected.id;
+    setWatering({ bedId, error: null });
+    try {
+      await api.water(bedId, selected.water_seconds);
+      setWatering(null);
+      refresh();
+    } catch (error) {
+      setWatering({ bedId, error: messageOf(error) });
     }
   }
 
@@ -143,7 +169,7 @@ export function DashboardView() {
         </div>
         <Separator orientation="vertical" className="hidden h-5 sm:block" />
         <span className="hidden text-muted-foreground sm:inline">Garden dashboard</span>
-        {drone?.sim && (
+        {sim?.enabled && (
           <Badge variant="secondary" title="The backend runs on the drone simulator's garden (AEROBLOOM_SIM=1)">
             Simulation
           </Badge>
@@ -183,6 +209,8 @@ export function DashboardView() {
           <ThemeToggle />
         </div>
       </header>
+
+      {sim?.enabled && <SimPanel sim={sim} now={now} onChange={(patch) => void setSim(patch)} />}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-4">
@@ -226,9 +254,22 @@ export function DashboardView() {
                 }
               }}
             />
-            <Button size="lg" variant="outline" className="h-11" disabled title="No pump is connected to the Caretaker yet">
+            <Button
+              size="lg"
+              variant="outline"
+              className="h-11"
+              disabled={!selected?.pump_ready || watering?.error === null}
+              title={
+                watering?.bedId === selected?.id && watering?.error
+                  ? watering.error
+                  : selected?.pump_ready
+                    ? `Run Bed ${selected.id}'s pump for ${selected.water_seconds} s`
+                    : "This bed's Caretaker has no pump connected"
+              }
+              onClick={() => void water()}
+            >
               <DropletsIcon />
-              Pump not connected
+              {selected?.pump_ready ? `Water Bed ${selected.id} · ${selected.water_seconds} s` : "Pump not connected"}
             </Button>
             <Button
               size="lg"
@@ -326,6 +367,7 @@ export function DashboardView() {
 function describe(event: HistoryEvent) {
   const bed = event.bed_id !== null ? `Bed ${event.bed_id}` : "Garden";
   if (event.type === "inspect") return `${bed} inspected`;
+  if (event.type === "flight") return `${bed}: drone flight ${event.result === "Done" ? "done" : "failed"}`;
   return `${bed}: ${event.detail}`;
 }
 

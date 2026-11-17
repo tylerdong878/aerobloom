@@ -49,6 +49,10 @@ def generate_launch_description():
             description='RGB-D size relative to the camera frame (0.5 = 480x360).'),
         DeclareLaunchArgument('tello', default_value='true',
                               description='Start the Tello camera node.'),
+        DeclareLaunchArgument(
+            'camera_info_file',
+            default_value=PathJoinSubstitution([bringup, 'config', 'tello_camera.yaml']),
+            description='Calibration of the camera the depth network runs on.'),
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument('rtabmap_viz', default_value='false',
                               description="RTAB-Map's own GUI, useful for loop closures."),
@@ -91,7 +95,7 @@ def generate_launch_description():
             'model': LaunchConfiguration('model'),
             'max_depth': LaunchConfiguration('max_depth'),
             'output_scale': LaunchConfiguration('output_scale'),
-            'camera_info_file': PathJoinSubstitution([bringup, 'config', 'tello_camera.yaml']),
+            'camera_info_file': LaunchConfiguration('camera_info_file'),
         }],
     )
 

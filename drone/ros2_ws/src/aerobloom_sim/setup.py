@@ -25,6 +25,7 @@ setup(
     entry_points={
         'console_scripts': [
             'sim_drone = aerobloom_sim.sim_drone:main',
+            'vslam_check = aerobloom_sim.vslam_check:main',
         ],
     },
 )

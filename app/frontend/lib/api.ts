@@ -12,6 +12,9 @@ import type {
   Inspection,
   Schedule,
   ScheduleUpdate,
+  Season,
+  SimView,
+  SimWeather,
 } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -82,6 +85,19 @@ export const api = {
   cancelInspectionFlight: (): Promise<DroneMission> => request("/api/drone/cancel", { method: "POST" }),
 
   deleteInspection: (id: number): Promise<void> => request(`/api/inspections/${id}`, { method: "DELETE" }),
+
+  /** Runs the bed's pump; its Caretaker starts within a few seconds. */
+  water: (bedId: number, seconds: number): Promise<unknown> =>
+    request("/api/water", json("POST", { bed_id: bedId, seconds })),
+
+  getSim: (): Promise<SimView> => request("/api/sim"),
+
+  updateSim: (patch: {
+    speed?: number;
+    weather?: SimWeather;
+    temp_offset_c?: number;
+    jump_to?: Season;
+  }): Promise<SimView> => request("/api/sim/controls", json("PUT", patch)),
 
   getSchedule: (): Promise<Schedule> => request("/api/schedule"),
 

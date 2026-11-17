@@ -33,9 +33,23 @@ AEROBLOOM_SIM=1 uv run fastapi dev main.py
 
 runs the dashboard on the drone simulator's garden: `sim.db` and `media-sim/` instead, so
 nothing simulated mixes with real data, the sim's five beds are added on first start
-(`sim_garden.py`), and the dashboard shows a Simulation badge. Fly them with the drone
+(`sim_garden.py`), and the dashboard shows a Simulation badge and panel. `routers/sim.py`
+holds the panel's controls (time speed, weather, temperature, season jumps) and the
+simulator's clock and weather, which `sim/src/sim/caretaker.py` reports. The whole
+setup is in `sim/README.md`. Fly them with the drone
 stack on the sim, `ros2 launch aerobloom_sim sim.launch.py` (see "Simulator" in
 `drone/ros2_ws/README.md`). Delete `sim.db` and `media-sim/` to start the garden over.
+
+## Watering
+
+A bed's `sensor_id` is the `device_id` of the Caretaker in it: its soil moisture and light
+show on the bed. A Caretaker with a pump sends `"pump": true`, and the reply to its
+reading carries `water_seconds`, how long to run the pump now (0 most of the time).
+`watering.py` decides: `POST /api/water` by hand, or for beds with `auto_water` the
+schedule's smart mode (soil below the bed's threshold) or fixed mode (set time and days),
+both within quiet hours and max runs a day by the Caretaker's own clock (`measured_at`).
+Runs go in `watering_runs` with the moisture before and after, and in the history with
+dry alerts.
 
 ## Inspection photos
 

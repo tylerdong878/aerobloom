@@ -79,16 +79,47 @@ export function PlantPanel({
 
         <Separator />
 
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="text-muted-foreground">Soil moisture and nutrients</span>
-          <span className="text-xs text-muted-foreground">Soil probe not connected</span>
-        </div>
+        <Soil bed={bed} />
 
         <Separator />
 
         <AirAndLight sensors={sensors} />
       </CardContent>
     </Card>
+  );
+}
+
+// The bed's own Caretaker: its soil probe against the bed's watering threshold.
+function Soil({ bed }: { bed: BedSnapshot }) {
+  const moisture = bed.moisture_pct;
+  if (moisture === null) {
+    return (
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-muted-foreground">Soil moisture</span>
+        <span className="text-xs text-muted-foreground">
+          {bed.sensor_id ? `Waiting for ${bed.sensor_id}` : "Soil probe not connected"}
+        </span>
+      </div>
+    );
+  }
+  const look = statusLook(bedStatus(bed));
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-muted-foreground">Soil moisture</span>
+        <span className="text-xs text-muted-foreground">
+          {bed.auto_water ? `Waters itself below ${bed.threshold_pct}%` : `Needs water below ${bed.threshold_pct}%`}
+        </span>
+      </div>
+      <div className="flex items-center gap-3">
+        <span className={cn("text-2xl font-semibold tabular-nums", look.text)}>{moisture.toFixed(0)}%</span>
+        <div className="relative h-2 flex-1 overflow-hidden rounded-full bg-muted">
+          <div className={cn("h-full rounded-full", look.dot)} style={{ width: `${Math.min(100, moisture / 0.6)}%` }} />
+          {/* The threshold, on the same 0-60 % scale as the bar */}
+          <div className="absolute inset-y-0 w-px bg-foreground/60" style={{ left: `${bed.threshold_pct / 0.6}%` }} />
+        </div>
+      </div>
+    </div>
   );
 }
 

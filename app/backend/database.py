@@ -16,6 +16,12 @@ DEFAULT_MEDIA_DIR = Path(__file__).parent / ("media-sim" if SIM else "media")
 
 # Columns added after a table was first released, so older databases get them too.
 ADDED_COLUMNS = {
+    "beds": {
+        "sensor_id": "TEXT",  # device_id of the Caretaker that measures and waters it
+    },
+    "watering_runs": {
+        "local_day": "TEXT",  # the Caretaker's own date, for runs-per-day limits
+    },
     "inspections": {
         "plant_count": "INTEGER",
         "plants": "TEXT",  # JSON: each plant's outline and confidence

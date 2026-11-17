@@ -40,6 +40,7 @@ export function BedForm({
   const [plantCount, setPlantCount] = useState(String(bed?.plant_count ?? 3));
   const [plantedOn, setPlantedOn] = useState(bed?.planted_on ?? "");
   const [waypoint, setWaypoint] = useState(bed?.waypoint ?? "");
+  const [sensorId, setSensorId] = useState(bed?.sensor_id ?? "");
   const [busy, setBusy] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +54,7 @@ export function BedForm({
       plant_count: Number(plantCount),
       planted_on: plantedOn || null,
       waypoint: waypoint.trim() || null,
+      sensor_id: sensorId.trim() || null,
     };
     try {
       const saved = bed
@@ -141,6 +143,19 @@ export function BedForm({
               />
               <p className="text-xs text-muted-foreground">
                 The waypoint the drone saves next to this bed. Optional until the drone flies.
+              </p>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="bed-sensor">Caretaker</Label>
+              <Input
+                id="bed-sensor"
+                value={sensorId}
+                onChange={(event) => setSensorId(event.target.value)}
+                placeholder="aerobloom_esp32_01"
+                maxLength={40}
+              />
+              <p className="text-xs text-muted-foreground">
+                The device ID of the ESP32 in this bed, for its soil moisture and pump. Optional.
               </p>
             </div>
 

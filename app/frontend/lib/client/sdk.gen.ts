@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { ActivityExportEventsData, ActivityExportEventsErrors, ActivityExportEventsResponses, ActivityListEventsData, ActivityListEventsErrors, ActivityListEventsResponses, DroneCameraStreamData, DroneCameraStreamResponses, DroneCancelInspectionData, DroneCancelInspectionResponses, DroneInspectBedData, DroneInspectBedErrors, DroneInspectBedResponses, DroneInspectPhotoData, DroneInspectPhotoErrors, DroneInspectPhotoResponses, DroneStatusData, DroneStatusResponses, GardenBedReadingsData, GardenBedReadingsErrors, GardenBedReadingsResponses, GardenBedWateringData, GardenBedWateringErrors, GardenBedWateringResponses, GardenCreateBedData, GardenCreateBedErrors, GardenCreateBedResponses, GardenDeleteBedData, GardenDeleteBedErrors, GardenDeleteBedResponses, GardenGetBedData, GardenGetBedErrors, GardenGetBedResponses, GardenListBedsData, GardenListBedsResponses, GardenSummaryData, GardenSummaryResponses, GardenUpdateBedData, GardenUpdateBedErrors, GardenUpdateBedResponses, GardenWaterData, GardenWaterErrors, GardenWaterResponses, InspectionsBedInspectionsData, InspectionsBedInspectionsErrors, InspectionsBedInspectionsResponses, InspectionsDeleteInspectionData, InspectionsDeleteInspectionErrors, InspectionsDeleteInspectionResponses, InspectionsInspectionImageData, InspectionsInspectionImageErrors, InspectionsInspectionImageResponses, InspectionsInspectPhotoData, InspectionsInspectPhotoErrors, InspectionsInspectPhotoResponses, MonitoringLatestReadingData, MonitoringLatestReadingResponses, MonitoringSaveReadingData, MonitoringSaveReadingErrors, MonitoringSaveReadingResponses, ProcessingAnalyseUploadedFrameData, ProcessingAnalyseUploadedFrameErrors, ProcessingAnalyseUploadedFrameResponses, ProcessingModelStatusData, ProcessingModelStatusResponses, ScheduleGetScheduleData, ScheduleGetScheduleResponses, ScheduleUpdateScheduleData, ScheduleUpdateScheduleErrors, ScheduleUpdateScheduleResponses, SystemHelloData, SystemHelloResponses, SystemReadRootData, SystemReadRootResponses } from './types.gen';
+import type { ActivityExportEventsData, ActivityExportEventsErrors, ActivityExportEventsResponses, ActivityListEventsData, ActivityListEventsErrors, ActivityListEventsResponses, DroneCameraStreamData, DroneCameraStreamResponses, DroneCancelInspectionData, DroneCancelInspectionResponses, DroneInspectBedData, DroneInspectBedErrors, DroneInspectBedResponses, DroneInspectPhotoData, DroneInspectPhotoErrors, DroneInspectPhotoResponses, DroneStatusData, DroneStatusResponses, GardenBedReadingsData, GardenBedReadingsErrors, GardenBedReadingsResponses, GardenBedWateringData, GardenBedWateringErrors, GardenBedWateringResponses, GardenCreateBedData, GardenCreateBedErrors, GardenCreateBedResponses, GardenDeleteBedData, GardenDeleteBedErrors, GardenDeleteBedResponses, GardenGetBedData, GardenGetBedErrors, GardenGetBedResponses, GardenListBedsData, GardenListBedsResponses, GardenSummaryData, GardenSummaryResponses, GardenUpdateBedData, GardenUpdateBedErrors, GardenUpdateBedResponses, GardenWaterData, GardenWaterErrors, GardenWaterResponses, InspectionsBedInspectionsData, InspectionsBedInspectionsErrors, InspectionsBedInspectionsResponses, InspectionsDeleteInspectionData, InspectionsDeleteInspectionErrors, InspectionsDeleteInspectionResponses, InspectionsInspectionImageData, InspectionsInspectionImageErrors, InspectionsInspectionImageResponses, InspectionsInspectPhotoData, InspectionsInspectPhotoErrors, InspectionsInspectPhotoResponses, MonitoringLatestReadingData, MonitoringLatestReadingResponses, MonitoringSaveReadingData, MonitoringSaveReadingErrors, MonitoringSaveReadingResponses, ProcessingAnalyseUploadedFrameData, ProcessingAnalyseUploadedFrameErrors, ProcessingAnalyseUploadedFrameResponses, ProcessingModelStatusData, ProcessingModelStatusResponses, ScheduleGetScheduleData, ScheduleGetScheduleResponses, ScheduleUpdateScheduleData, ScheduleUpdateScheduleErrors, ScheduleUpdateScheduleResponses, SimGetSimData, SimGetSimResponses, SimReportStateData, SimReportStateErrors, SimReportStateResponses, SimUpdateControlsData, SimUpdateControlsErrors, SimUpdateControlsResponses, SystemHelloData, SystemHelloResponses, SystemReadRootData, SystemReadRootResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -107,7 +107,7 @@ export const gardenUpdateBed = <ThrowOnError extends boolean = false>(options: O
 /**
  * Bed Readings
  *
- * Hourly averages. Air comes from the one Caretaker node, so every bed shares it.
+ * Hourly averages from the bed's Caretaker, or every Caretaker for a bed without one.
  */
 export const gardenBedReadings = <ThrowOnError extends boolean = false>(options: Options<GardenBedReadingsData, ThrowOnError>): RequestResult<GardenBedReadingsResponses, GardenBedReadingsErrors, ThrowOnError> => (options.client ?? client).get<GardenBedReadingsResponses, GardenBedReadingsErrors, ThrowOnError>({ url: '/api/beds/{bed_id}/readings', ...options });
 
@@ -119,7 +119,7 @@ export const gardenBedWatering = <ThrowOnError extends boolean = false>(options:
 /**
  * Water
  *
- * Run the pump for one bed. Refused until the Caretaker has a pump to drive.
+ * Run the bed's pump. Its Caretaker starts it on its next reading, within seconds.
  */
 export const gardenWater = <ThrowOnError extends boolean = false>(options: Options<GardenWaterData, ThrowOnError>): RequestResult<GardenWaterResponses, GardenWaterErrors, ThrowOnError> => (options.client ?? client).post<GardenWaterResponses, GardenWaterErrors, ThrowOnError>({
     url: '/api/water',
@@ -250,6 +250,37 @@ export const activityListEvents = <ThrowOnError extends boolean = false>(options
  * The whole history (or one type of event) as a CSV download.
  */
 export const activityExportEvents = <ThrowOnError extends boolean = false>(options?: Options<ActivityExportEventsData, ThrowOnError>): RequestResult<ActivityExportEventsResponses, ActivityExportEventsErrors, ThrowOnError> => (options?.client ?? client).get<ActivityExportEventsResponses, ActivityExportEventsErrors, ThrowOnError>({ url: '/api/events.csv', ...options });
+
+/**
+ * Get Sim
+ */
+export const simGetSim = <ThrowOnError extends boolean = false>(options?: Options<SimGetSimData, ThrowOnError>): RequestResult<SimGetSimResponses, unknown, ThrowOnError> => (options?.client ?? client).get<SimGetSimResponses, unknown, ThrowOnError>({ url: '/api/sim', ...options });
+
+/**
+ * Update Controls
+ */
+export const simUpdateControls = <ThrowOnError extends boolean = false>(options: Options<SimUpdateControlsData, ThrowOnError>): RequestResult<SimUpdateControlsResponses, SimUpdateControlsErrors, ThrowOnError> => (options.client ?? client).put<SimUpdateControlsResponses, SimUpdateControlsErrors, ThrowOnError>({
+    url: '/api/sim/controls',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Report State
+ *
+ * The simulator's report; the reply is the controls it should follow.
+ */
+export const simReportState = <ThrowOnError extends boolean = false>(options: Options<SimReportStateData, ThrowOnError>): RequestResult<SimReportStateResponses, SimReportStateErrors, ThrowOnError> => (options.client ?? client).post<SimReportStateResponses, SimReportStateErrors, ThrowOnError>({
+    url: '/api/sim/state',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Read Root

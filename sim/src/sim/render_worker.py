@@ -73,8 +73,8 @@ def main():
             slots[slot] = render(renderer, s)
             send(out, slot)
             slot ^= 1
-    except (BrokenPipeError, EOFError):
-        pass
+    except (BrokenPipeError, EOFError, KeyboardInterrupt):
+        pass  # the parent closed, or Ctrl-C reached the whole process group
     finally:
         del slots
         shm.close()

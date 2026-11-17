@@ -13,6 +13,8 @@ export interface Bed {
   auto_water: boolean;
   /** The drone waypoint next to this bed, e.g. "bed_1". */
   waypoint: string | null;
+  /** device_id of the Caretaker that measures and waters it. */
+  sensor_id: string | null;
   /** Cell in the garden map grid. */
   row: number;
   col: number;
@@ -30,12 +32,14 @@ export interface BedSnapshot extends Bed {
   inspected_at: string | null;
   /** The latest inspection photo, for the map tile. */
   photo_url: string | null;
+  /** Its Caretaker has a pump and is reporting, so it can be watered now. */
+  pump_ready: boolean;
 }
 
 /** What a person enters when adding or editing a bed. */
 export type BedInput = Pick<
   Bed,
-  "crop" | "planted_on" | "plant_count" | "threshold_pct" | "water_seconds" | "auto_water" | "waypoint"
+  "crop" | "planted_on" | "plant_count" | "threshold_pct" | "water_seconds" | "auto_water" | "waypoint" | "sensor_id"
 >;
 
 export interface InspectedPlant {
@@ -92,6 +96,40 @@ export interface DroneStatus {
   mission: DroneMission | null;
   /** The backend runs on the drone simulator's garden (AEROBLOOM_SIM=1). */
   sim: boolean;
+}
+
+export type SimWeather = "normal" | "heatwave" | "drought" | "rainy";
+export type Season = "spring" | "summer" | "autumn" | "winter";
+
+/** What the dashboard sets for the simulated garden. */
+export interface SimControls {
+  /** Simulated seconds per real second; 0 pauses. */
+  speed: number;
+  weather: SimWeather;
+  temp_offset_c: number;
+  jump_to: Season | null;
+  jump_id: number;
+}
+
+/** What the garden simulator (sim.caretaker) last reported. */
+export interface SimState {
+  /** Its local clock, which runs at `speed`. */
+  sim_time: string;
+  season: Season;
+  air_temp_c: number;
+  humidity_pct: number;
+  light_lux: number;
+  raining: boolean;
+  rain_today_mm: number;
+}
+
+/** GET /api/sim */
+export interface SimView {
+  /** The backend runs in sim mode (AEROBLOOM_SIM=1). */
+  enabled: boolean;
+  controls: SimControls;
+  state: SimState | null;
+  reported_at: string | null;
 }
 
 export type EventType = "inspect" | "water" | "alert" | "flight";

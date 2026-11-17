@@ -5,7 +5,7 @@ import rclpy
 import yaml
 from aerobloom_drone.camera_feed_publisher import CameraFeedPublisher
 from geometry_msgs.msg import PoseStamped, TransformStamped
-from rclpy.executors import MultiThreadedExecutor
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from sim import SimTello
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
@@ -80,7 +80,7 @@ def main(args=None):
     executor.add_node(node)
     try:
         executor.spin()
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.destroy_node()

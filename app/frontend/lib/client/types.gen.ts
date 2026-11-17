@@ -36,6 +36,10 @@ export type BedFields = {
      * Waypoint
      */
     waypoint?: string | null;
+    /**
+     * Sensor Id
+     */
+    sensor_id?: string | null;
 };
 
 /**
@@ -99,6 +103,10 @@ export type BedSnapshot = {
      */
     waypoint?: string | null;
     /**
+     * Sensor Id
+     */
+    sensor_id?: string | null;
+    /**
      * Id
      */
     id: number;
@@ -142,6 +150,10 @@ export type BedSnapshot = {
      * Photo Url
      */
     photo_url: string | null;
+    /**
+     * Pump Ready
+     */
+    pump_ready: boolean;
 };
 
 /**
@@ -176,6 +188,10 @@ export type BedUpdate = {
      * Waypoint
      */
     waypoint?: string | null;
+    /**
+     * Sensor Id
+     */
+    sensor_id?: string | null;
 };
 
 /**
@@ -681,6 +697,22 @@ export type Reading = {
      * Air Pressure Hpa
      */
     air_pressure_hpa: number;
+    /**
+     * Soil Moisture Pct
+     */
+    soil_moisture_pct?: number | null;
+    /**
+     * Light Lux
+     */
+    light_lux?: number | null;
+    /**
+     * Pump
+     */
+    pump?: boolean;
+    /**
+     * Measured At
+     */
+    measured_at?: string | null;
 };
 
 /**
@@ -699,6 +731,25 @@ export type Rules = {
      * Max Runs Per Day
      */
     max_runs_per_day?: number;
+};
+
+/**
+ * SavedReading
+ */
+export type SavedReading = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Received At
+     */
+    received_at: string;
+    reading: Reading;
+    /**
+     * Water Seconds
+     */
+    water_seconds?: number;
 };
 
 /**
@@ -739,6 +790,106 @@ export type ScheduleUpdate = {
      * Flights
      */
     flights?: Array<InspectionFlight> | null;
+};
+
+/**
+ * SimControls
+ */
+export type SimControls = {
+    /**
+     * Speed
+     */
+    speed?: number;
+    /**
+     * Weather
+     */
+    weather?: 'normal' | 'heatwave' | 'drought' | 'rainy';
+    /**
+     * Temp Offset C
+     */
+    temp_offset_c?: number;
+    /**
+     * Jump To
+     */
+    jump_to?: 'spring' | 'summer' | 'autumn' | 'winter' | null;
+    /**
+     * Jump Id
+     */
+    jump_id?: number;
+};
+
+/**
+ * SimControlsUpdate
+ */
+export type SimControlsUpdate = {
+    /**
+     * Speed
+     */
+    speed?: number | null;
+    /**
+     * Weather
+     */
+    weather?: 'normal' | 'heatwave' | 'drought' | 'rainy' | null;
+    /**
+     * Temp Offset C
+     */
+    temp_offset_c?: number | null;
+    /**
+     * Jump To
+     */
+    jump_to?: 'spring' | 'summer' | 'autumn' | 'winter' | null;
+};
+
+/**
+ * SimState
+ *
+ * What the simulator reports.
+ */
+export type SimState = {
+    /**
+     * Sim Time
+     */
+    sim_time: string;
+    /**
+     * Season
+     */
+    season: 'spring' | 'summer' | 'autumn' | 'winter';
+    /**
+     * Air Temp C
+     */
+    air_temp_c: number;
+    /**
+     * Humidity Pct
+     */
+    humidity_pct: number;
+    /**
+     * Light Lux
+     */
+    light_lux: number;
+    /**
+     * Raining
+     */
+    raining: boolean;
+    /**
+     * Rain Today Mm
+     */
+    rain_today_mm: number;
+};
+
+/**
+ * SimView
+ */
+export type SimView = {
+    /**
+     * Enabled
+     */
+    enabled: boolean;
+    controls: SimControls;
+    state: SimState | null;
+    /**
+     * Reported At
+     */
+    reported_at: string | null;
 };
 
 /**
@@ -919,7 +1070,7 @@ export type MonitoringSaveReadingResponses = {
     /**
      * Successful Response
      */
-    201: StoredReading;
+    201: SavedReading;
 };
 
 export type MonitoringSaveReadingResponse = MonitoringSaveReadingResponses[keyof MonitoringSaveReadingResponses];
@@ -1169,8 +1320,10 @@ export type GardenWaterResponses = {
     /**
      * Successful Response
      */
-    202: unknown;
+    202: WateringRun;
 };
+
+export type GardenWaterResponse = GardenWaterResponses[keyof GardenWaterResponses];
 
 export type GardenSummaryData = {
     body?: never;
@@ -1523,6 +1676,72 @@ export type ActivityExportEventsResponses = {
      */
     200: unknown;
 };
+
+export type SimGetSimData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/sim';
+};
+
+export type SimGetSimResponses = {
+    /**
+     * Successful Response
+     */
+    200: SimView;
+};
+
+export type SimGetSimResponse = SimGetSimResponses[keyof SimGetSimResponses];
+
+export type SimUpdateControlsData = {
+    body: SimControlsUpdate;
+    path?: never;
+    query?: never;
+    url: '/api/sim/controls';
+};
+
+export type SimUpdateControlsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SimUpdateControlsError = SimUpdateControlsErrors[keyof SimUpdateControlsErrors];
+
+export type SimUpdateControlsResponses = {
+    /**
+     * Successful Response
+     */
+    200: SimView;
+};
+
+export type SimUpdateControlsResponse = SimUpdateControlsResponses[keyof SimUpdateControlsResponses];
+
+export type SimReportStateData = {
+    body: SimState;
+    path?: never;
+    query?: never;
+    url: '/api/sim/state';
+};
+
+export type SimReportStateErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SimReportStateError = SimReportStateErrors[keyof SimReportStateErrors];
+
+export type SimReportStateResponses = {
+    /**
+     * Successful Response
+     */
+    200: SimControls;
+};
+
+export type SimReportStateResponse = SimReportStateResponses[keyof SimReportStateResponses];
 
 export type SystemReadRootData = {
     body?: never;
