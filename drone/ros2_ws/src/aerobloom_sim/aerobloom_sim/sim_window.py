@@ -165,7 +165,7 @@ class SimWindow(KeyboardTeleop):
 def fitted(rgb, width, height):
     """The picture scaled to fit width x height without stretching, as a pygame surface."""
     k = min(width / rgb.shape[1], height / rgb.shape[0])
-    size = (round(rgb.shape[1] * k), round(rgb.shape[0] * k))
+    size = (max(1, round(rgb.shape[1] * k)), max(1, round(rgb.shape[0] * k)))
     if rgb.shape[1::-1] != size:
         rgb = cv2.resize(rgb, size, interpolation=cv2.INTER_AREA)
     return pygame.image.frombuffer(np.ascontiguousarray(rgb).tobytes(), size, "RGB")
@@ -197,9 +197,6 @@ def run(node, chase):
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
-            elif event.type == pygame.VIDEORESIZE:
-                screen = pygame.display.set_mode((max(event.w, 480), max(event.h, 320)),
-                                                 pygame.RESIZABLE)
             elif event.type == pygame.WINDOWFOCUSLOST:
                 held.clear()
             elif event.type == pygame.KEYUP:
@@ -256,6 +253,7 @@ def run(node, chase):
 
         chase_frame, camera = chase.frame, node.camera_frame()
         big, small = (camera, chase_frame) if swapped else (chase_frame, camera)
+        screen = pygame.display.get_surface()
         sw, sh = screen.get_size()
         inset_h = max(120, round(INSET_H * sh / H))
         vx, vy, vw, vh = 0, 0, sw, sh
