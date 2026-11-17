@@ -174,7 +174,7 @@ def fitted(rgb, width, height):
 def run(node, chase):
     """pygame loop, like keyboard_teleop's. Returns whether still flying."""
     pygame.init()
-    screen = pygame.display.set_mode((W, H))
+    screen = pygame.display.set_mode((W, H), pygame.RESIZABLE)
     pygame.display.set_caption("AeroBloom sim - H for controls")
     font = pygame.font.SysFont(None, 26)
     clock = pygame.time.Clock()
@@ -197,6 +197,9 @@ def run(node, chase):
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
+            elif event.type == pygame.VIDEORESIZE:
+                screen = pygame.display.set_mode((max(event.w, 480), max(event.h, 320)),
+                                                 pygame.RESIZABLE)
             elif event.type == pygame.WINDOWFOCUSLOST:
                 held.clear()
             elif event.type == pygame.KEYUP:
@@ -253,20 +256,25 @@ def run(node, chase):
 
         chase_frame, camera = chase.frame, node.camera_frame()
         big, small = (camera, chase_frame) if swapped else (chase_frame, camera)
+        sw, sh = screen.get_size()
+        inset_h = max(120, round(INSET_H * sh / H))
+        vx, vy, vw, vh = 0, 0, sw, sh
         screen.fill((24, 24, 28))
         if big is not None:
-            view = fitted(big, W, H)
-            screen.blit(view, ((W - view.get_width()) // 2, (H - view.get_height()) // 2))
+            view = fitted(big, sw, sh)
+            vw, vh = view.get_size()
+            vx, vy = (sw - vw) // 2, (sh - vh) // 2
+            screen.blit(view, (vx, vy))
         if small is not None:
-            inset = fitted(small, W, INSET_H)
+            inset = fitted(small, sw // 2, inset_h)
             screen.blit(inset, (12, 12))
             pygame.draw.rect(screen, (230, 230, 230),
                              (11, 11, inset.get_width() + 2, inset.get_height() + 2), 1)
-        text("chase cam (C)" if swapped else "drone camera (C)", (18, 12 + INSET_H - 26))
+        text("chase cam (C)" if swapped else "drone camera (C)", (18, 12 + inset_h - 26))
 
         battery = node.battery_
         state = ("AUTO" if node.nav_active() else "FLYING") if flying else "LANDED"
-        y = INSET_H + 24
+        y = inset_h + 24
         text(f"Battery {'--' if battery is None else battery}%   {state}   speed {speed}",
              (12, y), (255, 80, 60) if battery is not None and battery < 20 else (255, 255, 0))
         text(node.garden_line(), (12, y + 26), (170, 230, 170))
@@ -276,7 +284,7 @@ def run(node, chase):
         if time.time() < message_until:
             text(message, (12, y + 78))
         # Right-hand side, under the sim's minimap (top right); its status text is bottom left
-        left, top = W - 572, round(222 * H / 720)
+        left, top = max(12, vx + vw - 572), vy + round(222 * vh / 720)
         if show_controls:
             rows = CONTROLS + SIM_CONTROLS
             panel = pygame.Surface((560, 24 * len(rows) + 16), pygame.SRCALPHA)
