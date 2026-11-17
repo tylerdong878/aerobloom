@@ -7,7 +7,9 @@
 The sim garden is exported as a map (maps/sim_garden) on every launch, and the sim drone
 publishes its true pose as map -> base_link where RTAB-Map would. Everything else is the
 real thing: tag_detector on the rendered camera, navigator, inspector, video_recorder,
-video_uploader, and the dashboard bridge. Fly by hand with keyboard_teleop as usual.
+video_uploader, and the dashboard bridge. RViz shows the map, the plan and the drone's
+camera; the sim window shows the drone from behind and flies it like keyboard_teleop
+(don't run both), and changes the simulated garden.
 
 With the dashboard backend in sim mode (AEROBLOOM_SIM=1) its five beds are the sim's, so
 "Inspect with drone" on a bed flies there and the photos land on that bed. Sim photos and
@@ -57,8 +59,13 @@ def sim_stack(context):
 
     return [
         Node(package='aerobloom_sim', executable='sim_drone', output='screen',
-             parameters=[{'tag_poses_file': str(maps_dir / name / 'tag_poses.yaml')}],
+             parameters=[{'tag_poses_file': str(maps_dir / name / 'tag_poses.yaml'),
+                          'publish_raw': True}],  # for RViz's camera panel
              additional_env=env),
+        Node(package='aerobloom_sim', executable='sim_window', output='screen',
+             parameters=[{'backend': backend}],
+             additional_env={'TELLO_SIM_RES': '1280x720', 'PYTHONPATH': env['PYTHONPATH']},
+             condition=IfCondition(LaunchConfiguration('window'))),
         Node(package='aerobloom_navigation', executable='drone_marker'),
         Node(package='aerobloom_navigation', executable='map_publisher', output='screen',
              parameters=[{'map': name, 'maps_dir': str(maps_dir)}]),
@@ -95,11 +102,13 @@ def generate_launch_description():
         DeclareLaunchArgument('dashboard', default_value='true',
                               description='Stream the sim camera and battery to the dashboard.'),
         DeclareLaunchArgument('rviz', default_value='true'),
+        DeclareLaunchArgument('window', default_value='true',
+                              description='The sim window: chase cam, teleop and garden controls.'),
         DeclareLaunchArgument('caretaker', default_value='true',
                               description='Simulate the beds\' Caretakers: weather, soil, pumps.'),
         OpaqueFunction(function=sim_stack),
         Node(package='rviz2', executable='rviz2',
              arguments=['-d', PathJoinSubstitution(
-                 [FindPackageShare('aerobloom_bringup'), 'rviz', 'navigation.rviz'])],
+                 [FindPackageShare('aerobloom_sim'), 'rviz', 'sim.rviz'])],
              condition=IfCondition(LaunchConfiguration('rviz'))),
     ])

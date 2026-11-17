@@ -227,7 +227,7 @@ class SimTello:
     def get_flight_time(self): return self.get_state_field("time")
 
     def get_frame_read(self):
-        return _FrameRead(self)
+        return FrameRead(self)
 
     def set_video_direction(self, direction):
         with self.lock:
@@ -293,8 +293,10 @@ class SimTello:
             return self.x, self.y, self.z, self.heading
 
 
-class _FrameRead:
-    """Like djitellopy's BackgroundFrameRead: .frame is always the latest frame."""
+class FrameRead:
+    """Like djitellopy's BackgroundFrameRead: .frame is always the latest frame. Renders
+    whatever `sim._snapshot()` returns, so anything with one can be drawn (aerobloom_sim's
+    sim window draws the ROS drone with it)."""
 
     def __init__(self, sim):
         self.sim = sim

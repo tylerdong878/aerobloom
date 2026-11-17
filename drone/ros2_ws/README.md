@@ -361,7 +361,9 @@ python3 -m pytest src/aerobloom_navigation/test src/aerobloom_drone/test/test_vi
 
 The whole stack can fly the simulator in `sim/` instead of the Tello: the real
 `tag_detector`, navigator, inspector, recorder, uploader and dashboard bridge, on the
-sim's rendered camera. Its garden has five raised beds with an AprilTag sign at the front
+sim's rendered camera, with RViz (`aerobloom_sim/rviz/sim.rviz`: navigation's view with the
+drone's camera) and a sim window: a chase cam of the drone plus its camera, teleop with
+`keyboard_teleop`'s keys, and the garden's time and weather keys. Its garden has five raised beds with an AprilTag sign at the front
 of each (tags 20-24, `plant_1` to `plant_5` in `aerobloom_sim/config/tag_roles.yaml`).
 No VSLAM: the sim publishes the drone's true pose as `map -> base_link`, and the garden is
 exported as the map `maps/sim_garden` on every launch (`waypoints.yaml` with `home` over

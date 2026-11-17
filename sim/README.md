@@ -41,8 +41,13 @@ source /opt/ros/jazzy/setup.bash && source install/setup.bash
 ros2 launch aerobloom_sim sim.launch.py
 ```
 
-The dashboard shows a Simulation badge, the five sim beds, the sim drone's camera and a
-Simulated garden panel. Things to try:
+Two windows open with the launch: RViz (the map, planned path, the drone 3x life size and
+its camera; Publish Point and 2D Goal Pose send it places) and the sim window (the drone
+from behind in the garden with the minimap, its camera inset, `C` swaps them). The sim
+window flies it like `keyboard_teleop`, same keys (`H` lists them; don't run both), and
+changes the garden: `[` `]` time speed, `F1`-`F4` seasons, `N` weather, `-` `=`
+temperature. The dashboard shows a Simulation badge, the five sim beds, the sim drone's
+camera and a Simulated garden panel. Things to try:
 
 - **Fly to Bed N and inspect**: the drone takes off, flies to the bed's tag, takes five
   photos, flies home and lands; the photos show up on the bed with SAM 3's outlines.
@@ -53,7 +58,7 @@ Simulated garden panel. Things to try:
   smart mode, with its quiet hours and runs a day); bed 5 doesn't, so it turns red and
   "Water Bed 5" runs its pump. Every run, dry alert and flight goes in the history.
 
-`sim.launch.py` options: `rviz:=false`, `dashboard:=false`, `caretaker:=false`,
+`sim.launch.py` options: `rviz:=false`, `window:=false`, `dashboard:=false`, `caretaker:=false`,
 `backend:=http://<address>:8000`. Sim data lives in `app/backend/sim.db` and
 `media-sim/`, apart from the real garden's; delete both to start over. The Caretakers
 alone, without ROS: `python3 -m sim.caretaker` from `sim/src` (standard library only).
