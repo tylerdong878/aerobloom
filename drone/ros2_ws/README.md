@@ -382,14 +382,19 @@ ros2 action send_goal --feedback /inspect_plant \
   aerobloom_interfaces/action/InspectPlant "{plant_id: plant_1}"
 ```
 
-It takes off from the pad, inspects and lands again in about a minute; the photos and
-video go to `media/sim_inspections/`, kept apart from the real drone's.
+It takes off from the pad, inspects and lands again in about a minute and a half; the
+photos and video go to `media/sim_inspections/`, kept apart from the real drone's.
 
 With the dashboard backend in sim mode (`AEROBLOOM_SIM=1`, see `app/backend/README.md`)
-its beds are the sim's five, `bed_id` 1-5 in `aerobloom_sim/config/tag_roles.yaml`: the
-dashboard shows the sim camera live, "Fly to Bed N and inspect" sends the drone, and the
-photos land on that bed with SAM 3's plant outlines. It also starts the sim Caretakers
-(weather, soil moisture, pumps); the whole setup is in `sim/README.md`.
+its beds are the sim's five, `bed_id` 1-5 for `plant_1`-`plant_5` (tags 20-24) in
+`aerobloom_sim/config/tag_roles.yaml`. The dashboard shows the sim camera live, "Fly to
+Bed N and inspect" sends the drone, the schedule's inspection flights fly the beds on
+their own, and the photos land on the bed with SAM 3's plant outlines. The launch also
+runs the simulated garden, the `garden` node: its clock, season and weather, and the
+beds' Caretakers (sensors and pumps). Its settings are the sim window's Garden panel and
+keys, or `ros2 param set /garden ...`, and the cameras draw its time of day, season and
+weather. The whole setup, every way to send the drone and what's not done yet are in
+`sim/README.md`.
 
 The real VSLAM on the sim, instead of the true pose:
 

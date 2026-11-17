@@ -28,6 +28,7 @@ setup(
             'sim_drone = aerobloom_sim.sim_drone:main',
             'vslam_check = aerobloom_sim.vslam_check:main',
             'sim_window = aerobloom_sim.sim_window:main',
+            'garden = aerobloom_sim.garden:main',
         ],
     },
 )

@@ -1,4 +1,6 @@
+import json
 import math
+import time
 from pathlib import Path
 
 import rclpy
@@ -6,7 +8,9 @@ import yaml
 from aerobloom_drone.camera_feed_publisher import CameraFeedPublisher
 from geometry_msgs.msg import PoseStamped, TransformStamped
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from sim import SimTello
+from std_msgs.msg import String
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 
@@ -18,6 +22,9 @@ class SimDrone(CameraFeedPublisher):
         map -> tag_<id>    static tf for each tag in tag_poses_file, all in one message:
                            separate static publishers can take seconds to be discovered
         sim/pose           geometry_msgs/PoseStamped, the same, always: to compare VSLAM against
+
+The camera draws the garden's season, time of day and weather from garden/state (the
+garden node); without it, a summer day.
 
     Needs the repo's sim/src on PYTHONPATH; sim.launch.py sets it and the TELLO_SIM_* camera
     settings.
@@ -34,6 +41,11 @@ class SimDrone(CameraFeedPublisher):
         self.create_timer(1.0 / self.get_parameter("pose_rate").value, self.pose_callback)
         self.static_tf_ = StaticTransformBroadcaster(self)
         self.publish_tags(self.get_parameter("tag_poses_file").value)
+        self.create_subscription(String, "garden/state", self.garden_callback,
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+
+    def garden_callback(self, msg):
+        self.tello_.env = {**json.loads(msg.data), "received": time.time()}
 
     def publish_tags(self, path):
         if not path:

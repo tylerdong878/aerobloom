@@ -14,8 +14,11 @@ camera; the sim window shows the drone from behind and flies it like keyboard_te
 With the dashboard backend in sim mode (AEROBLOOM_SIM=1) its five beds are the sim's, so
 "Inspect with drone" on a bed flies there and the photos land on that bed. Sim photos and
 videos go to media/sim_inspections, never to the real drone's media/inspections. It also
-starts the simulated Caretakers (sim.caretaker: weather, soil moisture and pumps for the
-five beds) unless caretaker:=false.
+runs the simulated garden (the garden node: clock, season, weather, snow, and the five
+beds' Caretakers) unless garden:=false. Its settings are in the sim: the sim window's
+Garden panel and keys, or `ros2 param set /garden weather rainy`; the dashboard only gets
+the Caretakers' sensor readings. The cameras draw the garden's time of day, season and
+weather.
 """
 
 import os
@@ -23,7 +26,7 @@ import sys
 from pathlib import Path
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
@@ -63,7 +66,6 @@ def sim_stack(context):
                           'publish_raw': True}],  # for RViz's camera panel
              additional_env=env),
         Node(package='aerobloom_sim', executable='sim_window', output='screen',
-             parameters=[{'backend': backend}],
              additional_env={'TELLO_SIM_RES': '1280x720', 'PYTHONPATH': env['PYTHONPATH']},
              condition=IfCondition(LaunchConfiguration('window'))),
         Node(package='aerobloom_navigation', executable='drone_marker'),
@@ -85,10 +87,10 @@ def sim_stack(context):
         Node(package='aerobloom_bridge', executable='dashboard_bridge', output='screen',
              parameters=[{'backend': backend, 'tag_roles_file': roles}],
              condition=IfCondition(LaunchConfiguration('dashboard'))),
-        ExecuteProcess(cmd=[sys.executable, '-u', '-m', 'sim.caretaker', '--backend', backend],
-                       additional_env={'PYTHONPATH': env['PYTHONPATH']}, output='screen',
-                       name='caretakers',
-                       condition=IfCondition(LaunchConfiguration('caretaker'))),
+        Node(package='aerobloom_sim', executable='garden', output='screen',
+             parameters=[{'backend': backend}],
+             additional_env={'PYTHONPATH': env['PYTHONPATH']},
+             condition=IfCondition(LaunchConfiguration('garden'))),
     ]
 
 
@@ -104,8 +106,9 @@ def generate_launch_description():
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument('window', default_value='true',
                               description='The sim window: chase cam, teleop and garden controls.'),
-        DeclareLaunchArgument('caretaker', default_value='true',
-                              description='Simulate the beds\' Caretakers: weather, soil, pumps.'),
+        DeclareLaunchArgument('garden', default_value='true',
+                              description='Simulate the garden: clock, season, weather, and the '
+                                          'beds\' Caretakers (soil, pumps).'),
         OpaqueFunction(function=sim_stack),
         Node(package='rviz2', executable='rviz2',
              arguments=['-d', PathJoinSubstitution(

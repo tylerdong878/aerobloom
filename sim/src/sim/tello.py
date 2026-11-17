@@ -70,6 +70,7 @@ class SimTello:
         self.rc = (0, 0, 0, 0)
         self.camera = self.CAMERA_FORWARD
         self.temp = 55.0
+        self.env = None  # the garden's sky and season to draw (sim.caretaker.Garden.state()), or a summer day
         self._reset_state()
         threading.Thread(target=self._physics, daemon=True).start()
 
@@ -163,7 +164,7 @@ class SimTello:
                     "pitch": self.pitch, "roll": self.roll, "flying": self.flying,
                     "rc": self.rc, "trail": list(self.trail), "t": time.time(), "fov": self.fov,
                     "fpv": self.fpv, "down": self.camera == self.CAMERA_DOWNWARD, "battery": self.battery, "bump": time.time() < self.bump_until,
-                    "speed": math.hypot(self.vx, self.vy)}
+                    "speed": math.hypot(self.vx, self.vy), "env": self.env}
 
     def _animate(self, rc, seconds):
         self.rc, self.last_cmd = rc, time.time()

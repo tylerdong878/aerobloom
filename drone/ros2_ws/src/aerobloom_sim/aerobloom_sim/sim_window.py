@@ -2,7 +2,6 @@ import json
 import math
 import threading
 import time
-import urllib.request
 
 import cv2
 import numpy as np
@@ -13,7 +12,11 @@ from aerobloom_interfaces.msg import TelloState
 from geometry_msgs.msg import PoseStamped, Twist
 from rclpy.duration import Duration
 from rclpy.executors import SingleThreadedExecutor
+from rclpy.parameter import Parameter
+from rclpy.parameter_client import AsyncParameterClient
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from sim.tello import H, W, FrameRead
+from std_msgs.msg import String
 
 SIM_SPEEDS = [(0, "paused"), (1, "real time"), (60, "1 h/min"), (1440, "1 day/min"),
               (8760, "1 year/h")]
@@ -24,36 +27,41 @@ SIM_CONTROLS = [
     ("C", "swap chase cam / drone camera"),
     ("[ / ]", "slower / faster garden time"),
     ("F1-F4", "spring, summer, autumn, winter"),
+    ("K", "skip ahead 3 hours"),
     ("N", "next weather"),
     ("- / =", "colder / warmer"),
+    ("G", "show / hide the garden panel"),
 ]
 INSET_H = 264  # the small view's height; its width keeps the picture's shape
+GARDEN_STALE_S = 5.0  # no garden/state for this long: the garden node isn't running
+NO_GARDEN = "No simulated garden: the garden node isn't running (sim.launch.py garden:=true)"
 
 
 class SimWindow(KeyboardTeleop):
     """keyboard_teleop for the sim, in a window that shows it: a chase cam of the drone in
     the garden (with the sim's minimap) and the drone's own camera, swapped with C.
 
-    Same keys and topics as keyboard_teleop, so don't run both. It also changes the
-    simulated garden through the dashboard backend in sim mode (time speed, season,
-    weather, temperature), like the dashboard's Simulation panel.
+    Same keys and topics as keyboard_teleop, so don't run both. It also runs the simulated
+    garden (the garden node's time speed, season, weather and temperature), and draws its
+    time of day, season and weather.
     """
 
     def __init__(self):
         super().__init__()
-        self.declare_parameter("backend", "http://localhost:8000")
-        self.backend_ = self.get_parameter("backend").value.rstrip("/")
         self.view_lock_ = threading.Lock()
         self.pose_ = None
         self.tello_state_ = None
         self.rc_ = (0, 0, 0, 0)
         self.trail_ = []
         self.speed_ = 0.0
-        self.garden_ = None  # GET /api/sim, or None without a sim backend
+        self.garden_ = None  # the garden node's latest garden/state, with "received"
+        self.garden_params_ = AsyncParameterClient(self, "garden")
+        self.jump_pub_ = self.create_publisher(String, "garden/jump", 10)
         self.create_subscription(PoseStamped, "sim/pose", self.pose_callback, 10)
         self.create_subscription(TelloState, "tello/state", self.tello_callback, 10)
         self.create_subscription(Twist, "cmd_vel", self.cmd_callback, 10)
-        threading.Thread(target=self.poll_garden, daemon=True).start()
+        self.create_subscription(String, "garden/state", self.garden_callback,
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
 
     def pose_callback(self, msg):
         p, q = msg.pose.position, msg.pose.orientation
@@ -85,73 +93,82 @@ class SimWindow(KeyboardTeleop):
                 "pitch": float(st.pitch) if st else 0.0, "roll": float(st.roll) if st else 0.0,
                 "flying": bool(st and st.tof > 15), "rc": self.rc_, "trail": trail,
                 "t": time.time(), "fov": 70.0, "fpv": False, "down": False,
-                "battery": float(st.bat) if st else 100.0, "bump": False, "speed": speed}
+                "battery": float(st.bat) if st else 100.0, "bump": False, "speed": speed,
+                "env": self.garden()}
 
-    # The simulated garden, through the backend
+    # The simulated garden: the garden node
 
-    def poll_garden(self):
-        while rclpy.ok():
-            try:
-                with urllib.request.urlopen(f"{self.backend_}/api/sim", timeout=2) as r:
-                    view = json.load(r)
-                self.garden_ = view if view.get("enabled") else None
-            except (OSError, ValueError):
-                self.garden_ = None
-            time.sleep(1.0)
+    def garden_callback(self, msg):
+        self.garden_ = {**json.loads(msg.data), "received": time.time()}
 
-    def set_garden(self, **patch):
-        if self.garden_ is None:
-            return "No simulated garden: start the backend with AEROBLOOM_SIM=1"
+    def garden(self):
+        """The garden's latest state, or None if the garden node isn't running."""
+        garden = self.garden_
+        if garden is None or time.time() - garden["received"] > GARDEN_STALE_S:
+            return None
+        return garden
 
-        def put():
-            request = urllib.request.Request(
-                f"{self.backend_}/api/sim/controls", json.dumps(patch).encode(),
-                {"Content-Type": "application/json"}, method="PUT")
-            try:
-                with urllib.request.urlopen(request, timeout=3) as r:
-                    self.garden_ = json.load(r)
-            except (OSError, ValueError) as exc:
-                self.get_logger().warn(f"Couldn't change the garden: {exc}")
+    def set_garden(self, **changes):
+        def done(future):
+            for result in future.result().results:
+                if not result.successful:
+                    self.get_logger().warn(f"The garden refused: {result.reason}")
 
-        threading.Thread(target=put, daemon=True).start()
-        return None
+        params = [Parameter(name, value=value) for name, value in changes.items()]
+        self.garden_params_.set_parameters(params).add_done_callback(done)
+        # Shown at once, so a second press before the next garden/state builds on this one
+        self.garden_ = {**self.garden_, **changes}
 
     def garden_key(self, key):
         """A garden control key's note for the screen, or None if it isn't one."""
-        if self.garden_ is None and key in (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET,
-                                            pygame.K_n, pygame.K_MINUS, pygame.K_EQUALS,
-                                            *SEASON_KEYS):
-            return "No simulated garden: start the backend with AEROBLOOM_SIM=1"
-        controls = (self.garden_ or {}).get("controls") or {}
+        keys = (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET, pygame.K_k, pygame.K_n,
+                pygame.K_MINUS, pygame.K_EQUALS, *SEASON_KEYS)
+        if key not in keys:
+            return None
+        garden = self.garden()
+        if garden is None:
+            return NO_GARDEN
         if key in (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET):
             speeds = [s for s, _ in SIM_SPEEDS]
-            now = controls.get("speed", 60)
-            i = min(range(len(speeds)), key=lambda j: abs(speeds[j] - now))
+            i = min(range(len(speeds)), key=lambda j: abs(speeds[j] - garden["speed"]))
             i = max(0, min(len(speeds) - 1, i + (1 if key == pygame.K_RIGHTBRACKET else -1)))
-            return self.set_garden(speed=speeds[i]) or f"Garden time: {SIM_SPEEDS[i][1]}"
-        if key in SEASON_KEYS:
-            return self.set_garden(jump_to=SEASON_KEYS[key]) or f"Jumping to {SEASON_KEYS[key]}"
+            self.set_garden(speed=speeds[i])
+            return f"Garden time: {SIM_SPEEDS[i][1]}"
+        if key in SEASON_KEYS or key == pygame.K_k:
+            to = SEASON_KEYS.get(key, "+3h")
+            self.jump_pub_.publish(String(data=to))
+            return f"Jumping to {to}" if key in SEASON_KEYS else "Skipping ahead 3 hours"
         if key == pygame.K_n:
-            weather = WEATHERS[(WEATHERS.index(controls.get("weather", "normal")) + 1) % 4]
-            return self.set_garden(weather=weather) or f"Weather: {weather}"
-        if key in (pygame.K_MINUS, pygame.K_EQUALS):
-            offset = controls.get("temp_offset_c", 0) + (1 if key == pygame.K_EQUALS else -1)
-            offset = max(-10, min(10, offset))
-            return self.set_garden(temp_offset_c=offset) or f"Temperature {offset:+.0f} °C"
-        return None
+            weather = WEATHERS[(WEATHERS.index(garden["weather"]) + 1) % len(WEATHERS)]
+            self.set_garden(weather=weather)
+            return f"Weather: {weather}"
+        offset = garden["temp_offset_c"] + (1 if key == pygame.K_EQUALS else -1)
+        offset = float(max(-10, min(10, offset)))
+        self.set_garden(temp_offset_c=offset)
+        return f"Temperature {offset:+.0f} °C"
 
-    def garden_line(self):
-        garden = self.garden_
-        if garden is None:
-            return "Garden: not simulated (backend not in sim mode)"
-        state, controls = garden.get("state"), garden["controls"]
-        speed = dict(SIM_SPEEDS).get(controls["speed"], f"x{controls['speed']}")
-        if state is None:
-            return f"Garden: waiting for sim.caretaker   {controls['weather']}   {speed}"
-        when = time.strftime("%b %d %H:%M", time.strptime(state["sim_time"][:16], "%Y-%m-%dT%H:%M"))
-        rain = "   raining" if state["raining"] else ""
-        return (f"Garden: {when} {state['season']}   {state['air_temp_c']:.0f} °C   "
-                f"{controls['weather']} {controls['temp_offset_c']:+.0f} °C{rain}   {speed}")
+    def garden_rows(self):
+        """The Garden panel: (setting, now, keys) rows, or None without the garden node."""
+        g = self.garden()
+        if g is None:
+            return None
+        when = time.strftime("%a %b %d  %H:%M", time.strptime(g["sim_time"][:16], "%Y-%m-%dT%H:%M"))
+        speed = dict(SIM_SPEEDS).get(g["speed"], f"x{g['speed']}")
+        falling = "snowing" if g["snowing"] else "raining" if g["raining"] else "dry"
+        ground = [f"{g['snow_cm']:.0f} cm of snow"] if g["snow_cm"] >= 0.5 else []
+        if g["wetness"] >= 0.05:
+            ground.append(f"{g['wetness']:.0%} wet")
+        sun = f"{g['light_lux'] / 1000:.0f} klx" if g["light_lux"] > 0 else "night"
+        return [
+            ("Time", f"{when}  {g['season']}", "F1-F4  K"),
+            ("Speed", speed, "[ ]"),
+            ("Weather", f"{g['weather']}, {falling}, {g['cloud_cover']:.0%} cloud", "N"),
+            ("Air", f"{g['air_temp_c']:.1f} °C ({g['temp_offset_c']:+.0f})  {g['humidity_pct']:.0f}% RH",
+             "- ="),
+            ("Sun", sun, ""),
+            ("Ground", ", ".join(ground) or "dry", ""),
+            ("Soil", "  ".join(f"{i + 1}: {m:.0f}%" for i, m in enumerate(g["bed_moisture_pct"])), ""),
+        ]
 
     def camera_frame(self):
         with self.lock_:
@@ -160,6 +177,24 @@ class SimWindow(KeyboardTeleop):
             return None
         frame = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         return None if frame is None else cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+
+def garden_panel(screen, text, rows, pos):
+    """The simulated garden's settings and what it's like now. Returns the panel's bottom."""
+    x, y = pos
+    rows = rows or [("", "Not running (sim.launch.py garden:=true)", "")]
+    height = 34 + 24 * len(rows)
+    panel = pygame.Surface((560, height), pygame.SRCALPHA)
+    panel.fill((0, 0, 0, 170))
+    screen.blit(panel, (x, y))
+    text("GARDEN", (x + 12, y + 8), (170, 230, 170))
+    text("G hides", (x + 470, y + 8), (150, 150, 150))
+    for i, (label, value, keys) in enumerate(rows):
+        row = y + 32 + i * 24
+        text(label, (x + 12, row), (200, 200, 200))
+        text(value, (x + 96, row))
+        text(keys, (x + 470, row), (255, 220, 80))
+    return y + height
 
 
 def fitted(rgb, width, height):
@@ -184,6 +219,7 @@ def run(node, chase):
     sync_after = 0.0
     speed = SPEEDS[pygame.K_2]
     show_controls = True
+    show_garden = True
     swapped = False  # drone camera big, chase cam small
     message, message_until = "", 0.0
 
@@ -233,6 +269,8 @@ def run(node, chase):
                     note = "Switching camera"
                 elif key == pygame.K_c:
                     swapped = not swapped
+                elif key == pygame.K_g:
+                    show_garden = not show_garden
                 else:
                     note = node.garden_key(key)
                 if note:
@@ -275,12 +313,15 @@ def run(node, chase):
         y = inset_h + 24
         text(f"Battery {'--' if battery is None else battery}%   {state}   speed {speed}",
              (12, y), (255, 80, 60) if battery is not None and battery < 20 else (255, 255, 0))
-        text(node.garden_line(), (12, y + 26), (170, 230, 170))
+        y += 30
+        if show_garden:
+            y = garden_panel(screen, text, node.garden_rows(), (12, y)) + 8
         if node.video_ is not None:
             secs = int(time.time() - node.video_start_)
-            text(f"REC {secs // 60:02d}:{secs % 60:02d}", (12, y + 52), (255, 60, 60))
+            text(f"REC {secs // 60:02d}:{secs % 60:02d}", (12, y), (255, 60, 60))
+            y += 26
         if time.time() < message_until:
-            text(message, (12, y + 78))
+            text(message, (12, y))
         # Right-hand side, under the sim's minimap (top right); its status text is bottom left
         left, top = max(12, vx + vw - 572), vy + round(222 * vh / 720)
         if show_controls:
