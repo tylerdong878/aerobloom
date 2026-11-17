@@ -216,6 +216,8 @@ RViz, then give it a goal:
   ```
 
 The orange line in RViz is the planned path, the orange arrow where it will stop.
+The drone itself is drawn 3x life size, with a red arrow the way it faces (`drone_marker`,
+on `drone/marker`); `ros2 param set /drone_marker scale 5.0` makes it bigger.
 `vslam.launch.py` runs the navigator too, so goals also work while mapping.
 
 Waypoints are stored per map in `maps/<name>/waypoints.yaml`. Fly to a spot by hand, then:

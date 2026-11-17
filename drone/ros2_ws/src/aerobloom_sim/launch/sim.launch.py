@@ -59,6 +59,7 @@ def sim_stack(context):
         Node(package='aerobloom_sim', executable='sim_drone', output='screen',
              parameters=[{'tag_poses_file': str(maps_dir / name / 'tag_poses.yaml')}],
              additional_env=env),
+        Node(package='aerobloom_navigation', executable='drone_marker'),
         Node(package='aerobloom_navigation', executable='map_publisher', output='screen',
              parameters=[{'map': name, 'maps_dir': str(maps_dir)}]),
         Node(package='aerobloom_navigation', executable='navigator', output='screen',

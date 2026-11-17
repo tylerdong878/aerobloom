@@ -127,6 +127,8 @@ def generate_launch_description():
         }.items(),
     )
 
+    drone_marker = Node(package='aerobloom_navigation', executable='drone_marker')
+
     navigator = Node(
         package='aerobloom_navigation',
         executable='navigator',
@@ -153,4 +155,4 @@ def generate_launch_description():
 
     return LaunchDescription(
         args + [OpaqueFunction(function=make_map_dir), camera, camera_tf, depth, rtabmap,
-                navigator, rviz])
+                navigator, drone_marker, rviz])
