@@ -24,12 +24,15 @@ export function GardenMap({
   selectedId,
   onSelect,
   onAdd,
+  drone,
 }: {
   beds: BedSnapshot[] | undefined;
   error: string | null;
   selectedId: number | null;
   onSelect: (id: number) => void;
   onAdd: () => void;
+  // Where the drone is: on the pad, or out inspecting a bed
+  drone: string | null;
 }) {
   // The "Add bed" tile sits where the backend will put the next bed: the first free cell.
   const taken = new Set(beds?.map((bed) => bed.row * COLUMNS + bed.col));
@@ -99,11 +102,11 @@ export function GardenMap({
 
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
             <span className="flex size-12 items-center justify-center rounded-lg border border-dashed border-input bg-card/60">
-              <Quadcopter className="size-9 opacity-40" />
+              <Quadcopter className={cn("size-9", drone === null && "opacity-40")} />
             </span>
             <span className="flex flex-col">
               Home pad
-              <span>Drone not connected</span>
+              <span>{drone ?? "Drone not connected"}</span>
             </span>
           </div>
         </div>

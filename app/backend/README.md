@@ -25,6 +25,18 @@ Everything is stored in `monitoring.db` (SQLite, not committed; tables are creat
 startup in `database.py`). Set `MONITORING_DB` to use a different file. Inspection photos
 go in `media/` (also not committed), or wherever `MEDIA_DIR` points.
 
+### Simulator
+
+```
+AEROBLOOM_SIM=1 uv run fastapi dev main.py
+```
+
+runs the dashboard on the drone simulator's garden: `sim.db` and `media-sim/` instead, so
+nothing simulated mixes with real data, the sim's five beds are added on first start
+(`sim_garden.py`), and the dashboard shows a Simulation badge. Fly them with the drone
+stack on the sim, `ros2 launch aerobloom_sim sim.launch.py` (see "Simulator" in
+`drone/ros2_ws/README.md`). Delete `sim.db` and `media-sim/` to start the garden over.
+
 ## Inspection photos
 
 `POST /api/beds/{id}/inspections` takes a photo, runs SAM 3 from the `processing` package
@@ -50,6 +62,14 @@ sends each camera frame as a JPEG (binary message) and `{"battery_pct", "height_
 `GET /api/drone/status`, plays `GET /api/drone/stream` (MJPEG) in an `<img>`, and
 `POST /api/drone/photo` runs the current frame through SAM 3 as an inspection of a bed.
 Nothing is stored except those photos. One bridge at a time; a second is refused.
+
+The same socket sends the drone on inspection flights. `POST /api/drone/inspect` with a
+`bed_id` sends `{"inspect": {"bed_id"}}` to the bridge, which runs the drone's inspector on
+each plant `tag_roles.yaml` puts in that bed and answers with `{"mission": ...}` as it goes
+(state, progress, then success or the error); `GET /api/drone/status` has it as
+`mission`, and `POST /api/drone/cancel` stops the flight. Finished flights go in the
+history. The photos arrive afterwards, uploaded by the drone's `video_uploader` to the
+bed's inspections.
 
 The Tello's Wi-Fi has no internet or LAN, so either run the backend on the same laptop as
 the bridge (the default, `localhost`), give that laptop a second network adapter, or put

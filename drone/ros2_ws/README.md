@@ -379,7 +379,12 @@ ros2 action send_goal --feedback /inspect_plant \
 ```
 
 It takes off from the pad, inspects and lands again in about a minute; the photos and
-video go to `media/inspections/` as on the real drone. Publish Point, 2D Goal Pose,
+video go to `media/sim_inspections/`, kept apart from the real drone's.
+
+With the dashboard backend in sim mode (`AEROBLOOM_SIM=1`, see `app/backend/README.md`)
+its beds are the sim's five, `bed_id` 1-5 in `aerobloom_sim/config/tag_roles.yaml`: the
+dashboard shows the sim camera live, "Fly to Bed N and inspect" sends the drone, and the
+photos land on that bed with SAM 3's plant outlines. Publish Point, 2D Goal Pose,
 waypoints and `keyboard_teleop` work as usual. The sim camera matches the real one's focal
 length (`aerobloom_sim/config/sim_camera.yaml`), and `sim/pose` always has the true pose.
 

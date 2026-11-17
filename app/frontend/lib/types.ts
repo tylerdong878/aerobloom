@@ -67,12 +67,31 @@ export interface DroneTelemetry {
   flight_time_s: number;
 }
 
+/** An inspection flight to a bed, as the drone bridge reports it. */
+export interface DroneMission {
+  bed_id: number;
+  /** The plant being inspected now. */
+  plant_id: string | null;
+  /** The drone inspector's state (NAVIGATE, PATTERN, LAND, ...); REQUESTED until it starts. */
+  state: string;
+  /** 0..1 over the current plant. */
+  progress: number;
+  /** False once it has finished, failed or been stopped. */
+  active: boolean;
+  success: boolean | null;
+  error: string | null;
+}
+
 /** Whether the drone bridge is streaming (GET /api/drone/status). */
 export interface DroneStatus {
   connected: boolean;
   /** Changes when the bridge reconnects. */
   connected_at: string | null;
   telemetry: DroneTelemetry | null;
+  /** The current or last inspection flight. */
+  mission: DroneMission | null;
+  /** The backend runs on the drone simulator's garden (AEROBLOOM_SIM=1). */
+  sim: boolean;
 }
 
 export type EventType = "inspect" | "water" | "alert" | "flight";

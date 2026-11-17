@@ -8,9 +8,12 @@ The sim garden is exported as a map (maps/sim_garden) on every launch, and the s
 publishes its true pose as map -> base_link where RTAB-Map would. Everything else is the
 real thing: tag_detector on the rendered camera, navigator, inspector, video_recorder,
 video_uploader, and the dashboard bridge. Fly by hand with keyboard_teleop as usual.
+
+With the dashboard backend in sim mode (AEROBLOOM_SIM=1) its five beds are the sim's, so
+"Inspect with drone" on a bed flies there and the photos land on that bed. Sim photos and
+videos go to media/sim_inspections, never to the real drone's media/inspections.
 """
 
-import importlib.util
 import os
 import sys
 from pathlib import Path
@@ -25,18 +28,12 @@ from launch_ros.substitutions import FindPackageShare
 # Resolves into src/ because the workspace is built with --symlink-install
 HERE = Path(__file__).resolve()
 MAPS_DIR = HERE.parents[3] / 'maps'
+# Not media/inspections: sim photos must never be uploaded to the real dashboard
+MEDIA_DIR = HERE.parents[3] / 'media' / 'sim_inspections'
 SIM_SRC = HERE.parents[5] / 'sim' / 'src'
 CONFIG = HERE.parents[1] / 'config'
 CAMERA = {'TELLO_SIM': 'fpv', 'TELLO_SIM_RES': '960x720', 'TELLO_SIM_FOV': '54.449',
           'TELLO_SIM_HUD': '0'}
-
-
-def bringup_launch(name):
-    path = Path(FindPackageShare('aerobloom_bringup').find('aerobloom_bringup')) / 'launch' / name
-    spec = importlib.util.spec_from_file_location(name.split('.')[0], path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def sim_stack(context):
@@ -56,8 +53,9 @@ def sim_stack(context):
     maps = {'map_topic': '/map_static/octomap_occupied_space',
             'free_topic': '/map_static/octomap_empty_space'}
 
-    return bringup_launch('navigation.launch.py').tag_frames(maps_dir / name) + [
+    return [
         Node(package='aerobloom_sim', executable='sim_drone', output='screen',
+             parameters=[{'tag_poses_file': str(maps_dir / name / 'tag_poses.yaml')}],
              additional_env=env),
         Node(package='aerobloom_navigation', executable='map_publisher', output='screen',
              parameters=[{'map': name, 'maps_dir': str(maps_dir)}]),
@@ -69,11 +67,13 @@ def sim_stack(context):
                           'map_topic': maps['map_topic']}]),
         Node(package='aerobloom_perception', executable='tag_detector', output='screen',
              parameters=[{'camera_info_file': str(CONFIG / 'sim_camera.yaml')}]),
-        Node(package='aerobloom_drone', executable='video_recorder', output='screen'),
+        Node(package='aerobloom_drone', executable='video_recorder', output='screen',
+             parameters=[{'media_dir': str(MEDIA_DIR)}]),
         Node(package='aerobloom_bridge', executable='video_uploader', output='screen',
-             parameters=[{'backend': backend, 'tag_roles_file': roles}]),
+             parameters=[{'backend': backend, 'tag_roles_file': roles,
+                          'media_dir': str(MEDIA_DIR)}]),
         Node(package='aerobloom_bridge', executable='dashboard_bridge', output='screen',
-             parameters=[{'backend': backend}],
+             parameters=[{'backend': backend, 'tag_roles_file': roles}],
              condition=IfCondition(LaunchConfiguration('dashboard'))),
     ]
 

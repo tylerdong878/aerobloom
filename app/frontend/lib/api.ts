@@ -5,6 +5,7 @@ import { ApiError } from "./errors";
 import type {
   BedInput,
   BedSnapshot,
+  DroneMission,
   DroneStatus,
   EventPage,
   EventType,
@@ -72,6 +73,13 @@ export const api = {
   /** Inspects a bed from the drone camera's current frame, through SAM 3 like an upload. */
   droneInspection: (bedId: number): Promise<Inspection> =>
     request("/api/drone/photo", json("POST", { bed_id: bedId })),
+
+  /** Sends the drone to the bed's plants. Returns at once; follow `mission` in getDrone. */
+  startInspectionFlight: (bedId: number): Promise<DroneMission> =>
+    request("/api/drone/inspect", json("POST", { bed_id: bedId })),
+
+  /** Stops the inspection flight; the drone hovers where it is. */
+  cancelInspectionFlight: (): Promise<DroneMission> => request("/api/drone/cancel", { method: "POST" }),
 
   deleteInspection: (id: number): Promise<void> => request(`/api/inspections/${id}`, { method: "DELETE" }),
 

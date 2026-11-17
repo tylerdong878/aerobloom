@@ -23,6 +23,7 @@ PATHS = [((0.0, 0.5), (0.0, 7.2)), ((-2.4, 4.0), (1.2, 4.0)), ((0.0, 2.0), (4.5,
 TAG_SIZE = 0.15
 TAG_BITS = {20: 0x0ad6da47e, 21: 0xd1a633e5e, 22: 0x805a754ce, 23: 0x14bcc7b06, 24: 0xc6ec2acba}
 TAGS = {}  # id -> ((x, y, z) centre, facing deg: the face looks along (cos, sin), 0 = +x)
+BEDS = []  # (x, y, width, depth, main crop) in build order
 
 
 def _add(shape, pos, size, color, yaw=0.0, mat="default", pitch=0.0):
@@ -131,6 +132,7 @@ def _bed(x, y, w, d, rng):
     _add("box", (x, y, 0.35), (w - 0.08, d - 0.08, 0.025), SOIL, mat="soil")
     kinds = [_lettuce, _tomato, _flower, _basil]
     kind = rng.choice(kinds)
+    BEDS.append((x, y, w, d, kind.__name__.strip("_")))
     nx, ny = max(1, int((w - 0.2) / 0.36)), max(1, int((d - 0.2) / 0.36))
     for i in range(nx):
         for j in range(ny):

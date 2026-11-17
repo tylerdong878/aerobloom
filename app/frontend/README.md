@@ -44,6 +44,7 @@ Styling is plain shadcn/ui with its neutral theme (`app/globals.css`).
 | `GET/POST /api/beds/{id}/inspections`, `DELETE /api/inspections/{id}` | Done. Photos go through SAM 3 on the backend; needs the Hugging Face setup in `app/backend/README.md` |
 | `GET/PUT /api/schedule`, `GET /api/events` | Done. The schedule is saved, but nothing runs it until the pump and drone are connected |
 | `GET /api/monitoring/readings/latest` | Done. BME280 and AS7341 readings from the Caretaker |
+| `GET /api/drone/status`, `POST /api/drone/inspect`, `POST /api/drone/cancel` | Done. The live drone camera, and "Fly to Bed N and inspect" with its progress; needs the drone bridge |
 | `POST /api/water` | Answers "no pump connected" until the ESP32 drives a pump. The dashboard shows the pump as not connected |
 
 ## Checks

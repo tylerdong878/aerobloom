@@ -1,11 +1,13 @@
 import math
+from pathlib import Path
 
 import rclpy
+import yaml
 from aerobloom_drone.camera_feed_publisher import CameraFeedPublisher
 from geometry_msgs.msg import PoseStamped, TransformStamped
 from rclpy.executors import MultiThreadedExecutor
 from sim import SimTello
-from tf2_ros import TransformBroadcaster
+from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 
 class SimDrone(CameraFeedPublisher):
@@ -13,6 +15,8 @@ class SimDrone(CameraFeedPublisher):
     tello/command, plus where the drone really is.
 
         map -> base_link   tf, the true pose, standing in for VSLAM (publish_tf)
+        map -> tag_<id>    static tf for each tag in tag_poses_file, all in one message:
+                           separate static publishers can take seconds to be discovered
         sim/pose           geometry_msgs/PoseStamped, the same, always: to compare VSLAM against
 
     Needs the repo's sim/src on PYTHONPATH; sim.launch.py sets it and the TELLO_SIM_* camera
@@ -23,10 +27,28 @@ class SimDrone(CameraFeedPublisher):
         super().__init__()
         self.declare_parameter("publish_tf", True)
         self.declare_parameter("pose_rate", 30.0)
+        self.declare_parameter("tag_poses_file", "")
         self.publish_tf_ = self.get_parameter("publish_tf").value
         self.tf_ = TransformBroadcaster(self)
         self.pose_pub_ = self.create_publisher(PoseStamped, "sim/pose", 10)
         self.create_timer(1.0 / self.get_parameter("pose_rate").value, self.pose_callback)
+        self.static_tf_ = StaticTransformBroadcaster(self)
+        self.publish_tags(self.get_parameter("tag_poses_file").value)
+
+    def publish_tags(self, path):
+        if not path:
+            return
+        tags = (yaml.safe_load(Path(path).read_text()) or {}).get("tags") or {}
+        frames = []
+        for tid, pose in tags.items():
+            tf = TransformStamped()
+            tf.header.stamp = self.get_clock().now().to_msg()
+            tf.header.frame_id, tf.child_frame_id = "map", f"tag_{tid}"
+            t, r = tf.transform.translation, tf.transform.rotation
+            t.x, t.y, t.z = (float(v) for v in pose["position"])
+            r.x, r.y, r.z, r.w = (float(v) for v in pose["orientation"])
+            frames.append(tf)
+        self.static_tf_.sendTransform(frames)
 
     def make_tello(self):
         return SimTello()

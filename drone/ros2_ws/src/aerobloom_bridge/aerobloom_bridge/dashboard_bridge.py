@@ -1,11 +1,17 @@
 import json
+import queue
 import select
 import threading
 import time
+from pathlib import Path
 
 import rclpy
 import websocket  # websocket-client (apt python3-websocket)
+import yaml
+from aerobloom_interfaces.action import InspectPlant
 from aerobloom_interfaces.msg import TelloState
+from ament_index_python.packages import get_package_share_directory
+from rclpy.action import ActionClient
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -27,18 +33,38 @@ class DashboardBridge(Node):
     Sending happens on its own thread: callbacks only keep the latest frame and state,
     so a slow or missing backend never holds up the executor. The thread reconnects
     whenever the backend restarts, so either can be started first.
+
+    The dashboard can also send the drone to inspect a bed: {"inspect": {"bed_id"}} runs
+    the inspector's inspect_plant on each plant tag_roles.yaml puts in that bed, one after
+    another, and {"cancel": {}} stops it. Progress goes back as {"mission": {"bed_id",
+    "plant_id", "state", "progress", "active", "success", "error"}}.
     """
 
     def __init__(self):
         super().__init__("dashboard_bridge")
         self.declare_parameter("backend", "http://localhost:8000")
         self.declare_parameter("fps", 15.0)  # the camera publishes 30
+        self.declare_parameter("tag_roles_file", "")
         backend = self.get_parameter("backend").value
         self.url_ = backend.replace("http", "ws", 1).rstrip("/") + "/api/drone/ws"
         self.period_ = 1.0 / self.get_parameter("fps").value
 
         self.jpeg_ = None
         self.telemetry_ = None
+
+        roles = self.get_parameter("tag_roles_file").value or str(
+            Path(get_package_share_directory("aerobloom_bringup")) / "config" / "tag_roles.yaml")
+        plants = (yaml.safe_load(Path(roles).read_text()) or {}).get("plants") or {}
+        self.plants_ = {}  # bed_id -> its plant ids, in tag_roles.yaml order
+        for plant, role in plants.items():
+            if role.get("bed_id") is not None:
+                self.plants_.setdefault(int(role["bed_id"]), []).append(plant)
+        self.inspect_ = ActionClient(self, InspectPlant, "inspect_plant")
+        self.commands_ = queue.Queue()  # from the backend, run on the executor
+        self.mission_ = None            # what the backend last heard, as a JSON string
+        self.queue_ = []                # plants still to inspect in this mission
+        self.goal_ = None
+        self.create_timer(0.2, self.command_callback)
 
         self.create_subscription(
             CompressedImage, "camera/image_raw/compressed", self.image_callback,
@@ -55,6 +81,71 @@ class DashboardBridge(Node):
     def state_callback(self, msg):
         self.telemetry_ = json.dumps(
             {"battery_pct": msg.bat, "height_cm": msg.h, "flight_time_s": msg.time})
+
+    # Inspection flights: commands come in on the WebSocket thread and run here
+
+    def command_callback(self):
+        while not self.commands_.empty():
+            command = self.commands_.get()
+            if "inspect" in command:
+                self.start(int(command["inspect"]["bed_id"]))
+            elif "cancel" in command:
+                self.cancel()
+
+    def report(self, bed_id, state, active, plant=None, progress=0.0, success=None, error=None):
+        self.mission_ = json.dumps({"mission": {
+            "bed_id": bed_id, "plant_id": plant, "state": state, "progress": progress,
+            "active": active, "success": success, "error": error}})
+
+    def start(self, bed_id):
+        plants = self.plants_.get(bed_id)
+        if not plants:
+            self.report(bed_id, "FAILED", False, success=False,
+                        error=f"No plant in tag_roles.yaml has bed_id {bed_id}")
+        elif not self.inspect_.server_is_ready():
+            self.report(bed_id, "FAILED", False, success=False,
+                        error="The inspector isn't running")
+        else:
+            self.bed_, self.queue_ = bed_id, list(plants)
+            self.get_logger().info(f"Dashboard: inspect bed {bed_id} ({', '.join(plants)})")
+            self.next_plant()
+
+    def next_plant(self):
+        plant = self.queue_.pop(0)
+        self.report(self.bed_, "STARTING", True, plant)
+        future = self.inspect_.send_goal_async(
+            InspectPlant.Goal(plant_id=plant),
+            feedback_callback=lambda fb, p=plant: self.report(
+                self.bed_, fb.feedback.state, True, p, float(fb.feedback.progress)))
+        future.add_done_callback(lambda f, p=plant: self.accepted(f, p))
+
+    def accepted(self, future, plant):
+        handle = future.result()
+        if not handle.accepted:
+            self.queue_ = []
+            self.report(self.bed_, "FAILED", False, plant, success=False,
+                        error="The inspector is busy")
+            return
+        self.goal_ = handle
+        handle.get_result_async().add_done_callback(lambda f, p=plant: self.finished(f, p))
+
+    def finished(self, future, plant):
+        self.goal_ = None
+        result = future.result().result
+        if result.success and self.queue_:
+            self.next_plant()
+            return
+        self.queue_ = []
+        self.report(self.bed_, "DONE" if result.success else "FAILED", False, plant, 1.0,
+                    result.success, result.error or None)
+        self.get_logger().info(
+            f"Dashboard: bed {self.bed_} {'inspected' if result.success else result.error}")
+
+    def cancel(self):
+        self.queue_ = []
+        if self.goal_ is not None:
+            self.get_logger().info("Dashboard: inspection cancelled")
+            self.goal_.cancel_goal_async()
 
     def run(self):
         problem = None
@@ -80,6 +171,7 @@ class DashboardBridge(Node):
     def stream(self, ws):
         sent = None
         next_telemetry = 0.0
+        mission = None
         while not self.stopping_.is_set():
             started = time.monotonic()
             # Only new frames: if the camera stops, the backend sees the stream stop too
@@ -92,10 +184,15 @@ class DashboardBridge(Node):
             if telemetry is not None and started >= next_telemetry:
                 ws.send(telemetry)
                 next_telemetry = started + TELEMETRY_EVERY
+            if self.mission_ is not mission:
+                mission = self.mission_
+                ws.send(mission)
             # The backend pings every 20 s and drops a connection that doesn't answer;
-            # websocket-client only answers while reading
+            # websocket-client only answers while reading. Text frames are commands.
             while select.select([ws.sock], [], [], 0)[0]:
-                ws.recv_data(control_frame=True)
+                opcode, data = ws.recv_data(control_frame=True)
+                if opcode == websocket.ABNF.OPCODE_TEXT:
+                    self.commands_.put(json.loads(data))
             self.stopping_.wait(max(0.0, started + self.period_ - time.monotonic()))
 
     def destroy_node(self):

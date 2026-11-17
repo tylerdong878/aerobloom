@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
 
+import sim_garden
 from database import create_tables
 from routers import (
     activity,
@@ -26,6 +27,7 @@ def operation_id(route: APIRoute) -> str:
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     create_tables()
+    sim_garden.seed()
     yield
 
 

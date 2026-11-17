@@ -1,9 +1,10 @@
 "use client";
 
 import { CalendarClockIcon, CameraIcon, DropletsIcon, SproutIcon, ThermometerIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -25,6 +26,10 @@ import { WateringSchedule } from "./watering-schedule";
 
 const RECENT_EVENTS = 4;
 const PHOTOS_PER_BED = 20;
+// After an inspection flight lands, the drone uploads its photos one by one (SAM 3 runs on
+// each), so keep reloading for a while to show them as they arrive.
+const PHOTO_UPLOAD_WINDOW_MS = 90_000;
+const PHOTO_UPLOAD_POLL_MS = 5_000;
 
 export function DashboardView() {
   // Bumped after any change, so everything that could have changed reloads.
@@ -69,6 +74,45 @@ export function DashboardView() {
     }
   }
 
+  const [flightError, setFlightError] = useState<string | null>(null);
+
+  async function fly() {
+    if (selectedId === null) return;
+    setFlightError(null);
+    try {
+      await api.startInspectionFlight(selectedId);
+    } catch (error) {
+      setFlightError(messageOf(error));
+    }
+  }
+
+  async function stopFlight() {
+    try {
+      await api.cancelInspectionFlight();
+    } catch (error) {
+      setFlightError(messageOf(error));
+    }
+  }
+
+  const flying = drone?.mission?.active ?? false;
+  const wasFlying = useRef(false);
+  const [photosDueUntil, setPhotosDueUntil] = useState(0);
+  useEffect(() => {
+    if (wasFlying.current && !flying) {
+      setPhotosDueUntil(Date.now() + PHOTO_UPLOAD_WINDOW_MS);
+      refresh();
+    }
+    wasFlying.current = flying;
+  }, [flying]);
+  useEffect(() => {
+    if (photosDueUntil === 0) return;
+    const timer = setInterval(() => {
+      if (Date.now() > photosDueUntil) clearInterval(timer);
+      else refresh();
+    }, PHOTO_UPLOAD_POLL_MS);
+    return () => clearInterval(timer);
+  }, [photosDueUntil]);
+
   async function deletePhoto(id: number) {
     await api.deleteInspection(id);
     refresh();
@@ -99,6 +143,11 @@ export function DashboardView() {
         </div>
         <Separator orientation="vertical" className="hidden h-5 sm:block" />
         <span className="hidden text-muted-foreground sm:inline">Garden dashboard</span>
+        {drone?.sim && (
+          <Badge variant="secondary" title="The backend runs on the drone simulator's garden (AEROBLOOM_SIM=1)">
+            Simulation
+          </Badge>
+        )}
 
         <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           <span
@@ -143,6 +192,15 @@ export function DashboardView() {
             selectedId={selectedId}
             onSelect={setChosenId}
             onAdd={() => openBedForm(null)}
+            drone={
+              !drone?.connected
+                ? null
+                : flying
+                  ? `Out inspecting Bed ${drone.mission?.bed_id}`
+                  : drone.telemetry && drone.telemetry.height_cm > 0
+                    ? "Drone flying"
+                    : "Drone on the pad"
+            }
           />
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
             <Button
@@ -191,6 +249,9 @@ export function DashboardView() {
               bedId={selectedId}
               busy={uploading}
               onPhoto={() => void inspect(api.droneInspection)}
+              onFly={() => void fly()}
+              onStop={() => void stopFlight()}
+              flightError={flightError}
             />
           )}
           {selected && (
