@@ -98,40 +98,6 @@ export interface DroneStatus {
   sim: boolean;
 }
 
-export type SimWeather = "normal" | "heatwave" | "drought" | "rainy";
-export type Season = "spring" | "summer" | "autumn" | "winter";
-
-/** What the dashboard sets for the simulated garden. */
-export interface SimControls {
-  /** Simulated seconds per real second; 0 pauses. */
-  speed: number;
-  weather: SimWeather;
-  temp_offset_c: number;
-  jump_to: Season | null;
-  jump_id: number;
-}
-
-/** What the garden simulator (sim.caretaker) last reported. */
-export interface SimState {
-  /** Its local clock, which runs at `speed`. */
-  sim_time: string;
-  season: Season;
-  air_temp_c: number;
-  humidity_pct: number;
-  light_lux: number;
-  raining: boolean;
-  rain_today_mm: number;
-}
-
-/** GET /api/sim */
-export interface SimView {
-  /** The backend runs in sim mode (AEROBLOOM_SIM=1). */
-  enabled: boolean;
-  controls: SimControls;
-  state: SimState | null;
-  reported_at: string | null;
-}
-
 export type EventType = "inspect" | "water" | "alert" | "flight";
 
 export interface HistoryEvent {

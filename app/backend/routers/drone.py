@@ -11,6 +11,9 @@ The same socket carries inspection flights: the backend sends {"inspect": {"bed_
 {"cancel": {}}, and the bridge runs the drone's inspector on the bed's plants and answers
 with {"mission": DroneMission} as it goes. The photos arrive afterwards like any other
 inspection, uploaded by the drone's video_uploader.
+
+A tour inspects several beds one after another (scheduled flights, see flights.py): each
+bed is its own mission, started when the one before ends.
 """
 
 import asyncio
@@ -32,7 +35,10 @@ router = APIRouter(prefix="/api/drone", tags=["drone"])
 BOUNDARY = "frame"
 # An inspection photo must be fresher than this, so a stalled stream isn't analysed.
 PHOTO_MAX_AGE = timedelta(seconds=2)
+# Between a tour's beds, so the last bed's photos upload and the drone settles on the pad
+TOUR_PAUSE_S = 15.0
 NOT_STREAMING = "The drone camera isn't streaming. Is the drone bridge running?"
+NOT_CONNECTED = "The drone isn't connected. Is the drone bridge running?"
 
 
 class DroneTelemetry(BaseModel):
@@ -80,6 +86,8 @@ class _Link:
         self.telemetry: DroneTelemetry | None = None
         self.mission: DroneMission | None = None
         self.ws: WebSocket | None = None
+        self.tour: list[int] = []  # beds still to inspect after the current mission
+        self.tour_name: str = ""
         # Notified on every new frame and when the bridge leaves; the MJPEG streams wait on it.
         self.changed: asyncio.Condition = asyncio.Condition()
 
@@ -116,6 +124,7 @@ async def bridge_socket(ws: WebSocket):
                     _link.telemetry = DroneTelemetry.model_validate(data)
     finally:
         _link.ws = None
+        _end_tour("the drone bridge disconnected")
         if _link.mission is not None and _link.mission.active:
             _link.mission = _link.mission.model_copy(
                 update={
@@ -124,6 +133,7 @@ async def bridge_socket(ws: WebSocket):
                     "error": "The drone bridge disconnected",
                 }
             )
+        _link.tour_name = ""
         _link.connected_at = None
         _link.frame = None
         _link.telemetry = None
@@ -138,10 +148,64 @@ def _on_mission(mission: DroneMission):
             record_event(
                 db,
                 "flight",
-                "Inspection flight",
+                _link.tour_name or "Inspection flight",
                 "Done" if mission.success else f"Failed: {mission.error or 'unknown'}",
                 mission.bed_id,
             )
+        if _link.tour:
+            _ = asyncio.get_running_loop().create_task(_next_in_tour())
+        else:
+            _link.tour_name = ""
+
+
+async def _next_in_tour():
+    await asyncio.sleep(TOUR_PAUSE_S)
+    while _link.tour:
+        bed_id = _link.tour.pop(0)
+        try:
+            _ = await start_inspection(bed_id)
+            return
+        except HTTPException as error:
+            with connect() as db:
+                record_event(
+                    db, "flight", _link.tour_name, f"Skipped: {error.detail}", bed_id
+                )
+    _link.tour_name = ""
+
+
+def _end_tour(why: str):
+    """Drop the tour's remaining beds. Its name stays for the mission still flying, if any,
+    and is cleared when that one ends."""
+    if _link.tour:
+        with connect() as db:
+            record_event(
+                db,
+                "flight",
+                _link.tour_name,
+                f"Stopped, {why}: beds {', '.join(map(str, _link.tour))} not inspected",
+            )
+    _link.tour = []
+    if _link.mission is None or not _link.mission.active:
+        _link.tour_name = ""
+
+
+def flying() -> str | None:
+    """Why the drone can't start a flight now, or None if it can."""
+    if _link.ws is None:
+        return NOT_CONNECTED
+    if _link.mission is not None and _link.mission.active or _link.tour:
+        return "The drone is already flying an inspection"
+    return None
+
+
+async def start_tour(bed_ids: list[int], name: str):
+    """Inspect the beds one after another. Raises HTTPException if the first can't start."""
+    _link.tour, _link.tour_name = list(bed_ids[1:]), name
+    try:
+        _ = await start_inspection(bed_ids[0])
+    except HTTPException:
+        _link.tour, _link.tour_name = [], ""
+        raise
 
 
 @router.get("/status", response_model=DroneStatus)
@@ -159,18 +223,22 @@ def status():
 async def inspect_bed(request: InspectRequest):
     """Fly the drone to the bed's plants and inspect them. Returns at once; follow
     `mission` in the status. The photos show up as the bed's inspections after landing."""
+    if _link.tour:
+        raise HTTPException(409, f"The drone is on {_link.tour_name.lower()}")
+    return await start_inspection(request.bed_id)
+
+
+async def start_inspection(bed_id: int) -> DroneMission:
     with connect() as db:
-        _ = bed_or_404(db, request.bed_id)
+        _ = bed_or_404(db, bed_id)
     if _link.ws is None:
-        raise HTTPException(
-            409, "The drone isn't connected. Is the drone bridge running?"
-        )
+        raise HTTPException(409, NOT_CONNECTED)
     if _link.mission is not None and _link.mission.active:
         raise HTTPException(
             409, f"The drone is already inspecting bed {_link.mission.bed_id}"
         )
-    _link.mission = DroneMission(bed_id=request.bed_id, state="REQUESTED", active=True)
-    await _link.ws.send_text(json.dumps({"inspect": {"bed_id": request.bed_id}}))
+    _link.mission = DroneMission(bed_id=bed_id, state="REQUESTED", active=True)
+    await _link.ws.send_text(json.dumps({"inspect": {"bed_id": bed_id}}))
     return _link.mission
 
 
@@ -178,6 +246,10 @@ async def inspect_bed(request: InspectRequest):
 async def cancel_inspection():
     """Stop the inspection flight. The drone hovers where it is, for teleop."""
     mission = _link.mission
+    if mission is not None and _link.tour:  # between a tour's beds
+        _end_tour("cancelled")
+        if not mission.active:
+            return mission
     if mission is None or not mission.active or _link.ws is None:
         raise HTTPException(409, "No inspection flight to cancel")
     await _link.ws.send_text(json.dumps({"cancel": {}}))

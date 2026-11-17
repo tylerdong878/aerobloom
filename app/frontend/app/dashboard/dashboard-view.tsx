@@ -13,7 +13,6 @@ import { shrinkPhoto } from "@/lib/photos";
 import type { BedSnapshot, HistoryEvent } from "@/lib/types";
 import { useDrone } from "@/lib/use-drone";
 import { useLatestReading } from "@/lib/use-latest-reading";
-import { useSim } from "@/lib/use-sim";
 import { cn } from "@/lib/utils";
 
 import { BedForm } from "./bed-form";
@@ -21,7 +20,6 @@ import { DroneCamera } from "./drone-camera";
 import { GardenMap } from "./garden-map";
 import { InspectionPhoto } from "./inspection-photo";
 import { PlantPanel } from "./plant-panel";
-import { SimPanel } from "./sim-panel";
 import { airReadingValid, bedStatus, clock, eventDot, sensorStatus } from "./status";
 import { messageOf, useFetch, useNow } from "./use-fetch";
 import { WateringSchedule } from "./watering-schedule";
@@ -50,7 +48,6 @@ export function DashboardView() {
   const events = useFetch(() => api.getEvents({ limit: RECENT_EVENTS }), [version, tick]);
   const sensors = useLatestReading();
   const drone = useDrone();
-  const { sim, set: setSim } = useSim();
   const now = useNow();
 
   const [chosenId, setChosenId] = useState<number | null>(null);
@@ -169,7 +166,7 @@ export function DashboardView() {
         </div>
         <Separator orientation="vertical" className="hidden h-5 sm:block" />
         <span className="hidden text-muted-foreground sm:inline">Garden dashboard</span>
-        {sim?.enabled && (
+        {drone?.sim && (
           <Badge variant="secondary" title="The backend runs on the drone simulator's garden (AEROBLOOM_SIM=1)">
             Simulation
           </Badge>
@@ -209,8 +206,6 @@ export function DashboardView() {
           <ThemeToggle />
         </div>
       </header>
-
-      {sim?.enabled && <SimPanel sim={sim} now={now} onChange={(patch) => void setSim(patch)} />}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-4">

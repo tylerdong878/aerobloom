@@ -33,12 +33,22 @@ AEROBLOOM_SIM=1 uv run fastapi dev main.py
 
 runs the dashboard on the drone simulator's garden: `sim.db` and `media-sim/` instead, so
 nothing simulated mixes with real data, the sim's five beds are added on first start
-(`sim_garden.py`), and the dashboard shows a Simulation badge and panel. `routers/sim.py`
-holds the panel's controls (time speed, weather, temperature, season jumps) and the
-simulator's clock and weather, which `sim/src/sim/caretaker.py` reports. The whole
-setup is in `sim/README.md`. Fly them with the drone
+(`sim_garden.py`), and the dashboard shows a Simulation badge. Like the real garden, the
+backend only knows what the sim Caretakers' sensors read; the sim's weather, season and
+time are set in the sim. The whole setup is in `sim/README.md`. Fly them with the drone
 stack on the sim, `ros2 launch aerobloom_sim sim.launch.py` (see "Simulator" in
 `drone/ros2_ws/README.md`). Delete `sim.db` and `media-sim/` to start the garden over.
+
+## Scheduled flights
+
+`flights.py` flies the schedule's inspection flights (`GET/PUT /api/schedule`) by the
+backend's clock. At a flight's time the drone inspects the beds one after another, in
+garden order: every bed (scope `all`) or only the ones the dashboard shows as Watch or
+Needs water (`flagged`: soil below its threshold + 5 %). Each bed is a normal inspection
+mission; the next starts 15 s after one lands, so its photos upload first. Cancelling
+stops the rest. A flight that can't go (the drone isn't connected or is already flying, or
+no bed is flagged) is skipped and noted in the history, never made up later; a backend
+restarted within 10 minutes of a flight's time still flies it, once.
 
 ## Watering
 
