@@ -166,7 +166,13 @@ class VideoUploader(Node):
         return (plants.get(plant) or {}).get("bed_id")
 
     def log(self, text, level):
-        getattr(self.get_logger(), level)(text)
+        # One call site per severity: rclpy refuses a call site that changes severity
+        if level == "warn":
+            self.get_logger().warn(text)
+        elif level == "error":
+            self.get_logger().error(text)
+        else:
+            self.get_logger().info(text)
 
     def active_callback(self, msg):
         self.inspecting_until_ = time.monotonic() + 1.5 if msg.data else 0.0
@@ -176,10 +182,13 @@ class VideoUploader(Node):
         while not self.stopping_.wait(period):
             if time.monotonic() < self.inspecting_until_:
                 continue
-            for sidecar in self.uploads_.run_once():
-                data = json.loads(sidecar.read_text())
-                self.uploaded_pub_.publish(String(data=json.dumps(
-                    {"plant_id": data.get("plant_id"), **data["upload"]})))
+            try:
+                for sidecar in self.uploads_.run_once():
+                    data = json.loads(sidecar.read_text())
+                    self.uploaded_pub_.publish(String(data=json.dumps(
+                        {"plant_id": data.get("plant_id"), **data["upload"]})))
+            except Exception as exc:  # keep uploading the rest; this one is retried next time
+                self.get_logger().error(f"Upload pass failed: {exc!r}")
 
     def destroy_node(self):
         self.stopping_.set()
