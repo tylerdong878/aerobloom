@@ -21,15 +21,16 @@ CMake even in an otherwise all-Python workspace.
 ```bash
 source /opt/ros/jazzy/setup.bash
 cd drone/ros2_ws
+bash ../setup_box.sh                                 # first time only: djitellopy, av, pip for the nodes
 rosdep install --from-paths src --ignore-src -r -y   # first time only
-sudo apt install python3-av                          # first time only, no rosdep key
-pip install --user --break-system-packages --no-deps djitellopy==2.5.0   # first time only
 colcon build --symlink-install
 source install/setup.bash
 ```
 
-`djitellopy` has no rosdep key, so it's installed with pip. `--no-deps` stops it from
-pulling the `opencv-python` wheel, which would shadow the apt OpenCV that ROS uses.
+The nodes run with the system `/usr/bin/python3`, not `.venv-ros`, so `setup_box.sh`
+installs `djitellopy` for the system Python too. It has no rosdep key, so it's installed
+with pip, and `--no-deps` stops it from pulling the `opencv-python` wheel, which would
+shadow the apt OpenCV that ROS uses.
 
 `--symlink-install` means edits to Python nodes take effect without rebuilding.
 You still need to rebuild after touching `package.xml`, `setup.py`, or anything in
