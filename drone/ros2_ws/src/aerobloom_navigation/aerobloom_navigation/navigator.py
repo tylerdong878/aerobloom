@@ -6,20 +6,22 @@ from pathlib import Path
 import numpy as np
 import rclpy
 import yaml
+from aerobloom_interfaces.action import GoTo
 from aerobloom_interfaces.srv import RequestInspection, WaypointCommand
 from geometry_msgs.msg import PointStamped, PoseStamped, Twist
 from nav_msgs.msg import Path as PathMsg
 from rcl_interfaces.msg import SetParametersResult
+from rclpy.action import ActionServer, CancelResponse
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
-from rclpy.time import Time
+from rclpy.task import Future
 from sensor_msgs.msg import CompressedImage, PointCloud2
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Bool, Empty
-from tf2_ros import Buffer, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
+from .drone_pose import DronePose
 from .planner import path_clear, plan, standoff
 
 # Resolves into src/ because the workspace is built with --symlink-install
@@ -55,8 +57,11 @@ DEFAULTS = {
     "replan_deviation": 0.8,
     "pose_timeout": 1.0,
     "lost_abort": 8.0,
+    "height_source": "tello",    # tello: height from the Tello's sensor (see drone_pose.py);
+    "takeoff_height": 0.0,       # vslam: from VSLAM. takeoff_height: dock above the floor
     "inspect_distance": 0.8,     # Publish Point: hover this far from the clicked point
     "inspect_height": 0.3,       # ...and this much above it, looking slightly down at it
+    "tag_spread": 60.0,          # deg: how far round from a tag's face a standoff may be
     "hover_time": 3.0,           # missions: settle this long at each waypoint before the photo
 }
 
@@ -79,6 +84,8 @@ class Navigator(Node):
         clicked_point    RViz Publish Point: hover in front of that point, facing it
         nav/waypoint     WaypointCommand service: save / go / list / route / mission
         inspection/request   RequestInspection: fly the saved route, photo at each stop
+        nav/go_to        GoTo action: fly to a pose, or hover facing a tag; succeeds once
+                         there, fails on no path, lost localization, cancel or a new goal
         nav/cancel       Empty
     Out:
         cmd_vel, nav/path, nav/markers, nav/active (Bool at 2 Hz; teleop yields while true)
@@ -91,8 +98,7 @@ class Navigator(Node):
         self.cfg_ = {name: self.get_parameter(name).value for name in DEFAULTS}
         self.add_on_set_parameters_callback(self.on_set_parameters)
 
-        self.tf_buffer_ = Buffer()
-        self.tf_listener_ = TransformListener(self.tf_buffer_, self)
+        self.pose_ = DronePose(self, self.cfg_)
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
@@ -103,8 +109,14 @@ class Navigator(Node):
         self.create_subscription(PoseStamped, "goal_pose", self.goal_callback, 10)
         self.create_subscription(PointStamped, "clicked_point", self.clicked_callback, 10)
         self.create_subscription(Empty, "nav/cancel", lambda _: self.stop("cancelled"), 10)
+        # The inspector republishes this at 2 Hz while it runs; only nav/go_to (its own
+        # goals) is accepted meanwhile
+        self.inspecting_until_ = 0.0
+        self.create_subscription(Bool, "inspection/active", self.inspection_active_callback, 10)
         self.create_service(WaypointCommand, "nav/waypoint", self.waypoint_callback)
         self.create_service(RequestInspection, "inspection/request", self.inspection_callback)
+        self.go_to_server_ = ActionServer(self, GoTo, "nav/go_to", self.go_to_execute,
+                                          cancel_callback=lambda _: CancelResponse.ACCEPT)
         self.cmd_pub_ = self.create_publisher(Twist, "cmd_vel", 10)
         self.path_pub_ = self.create_publisher(PathMsg, "nav/path", latched)
         self.marker_pub_ = self.create_publisher(MarkerArray, "nav/markers", latched)
@@ -123,6 +135,7 @@ class Navigator(Node):
         self.mission_dir_ = None
         self.hold_until_ = None
         self.target_ = None          # clicked point being inspected, for RViz
+        self.go_to_ = None           # (goal handle, Future) of the running nav/go_to
 
         self.waypoints_, self.route_ = {}, []
         self.load_waypoints()
@@ -151,7 +164,7 @@ class Navigator(Node):
             floor = float(np.percentile(self.obstacles_[:, 2], 2))
             if abs(floor - self.floor_) > 0.1:
                 self.get_logger().info(f"Floor at z={floor:.2f}")
-            self.floor_ = floor
+            self.floor_ = self.pose_.floor = floor
         if self.path_ is not None and not path_clear(
                 self.obstacles_, self.path_[self.progress_:], self.cfg_["resolution"],
                 self.cfg_["safety_radius"], *self.band()):
@@ -164,8 +177,17 @@ class Navigator(Node):
     def image_callback(self, msg):
         self.jpeg_ = bytes(msg.data)
 
+    def inspection_active_callback(self, msg):
+        self.inspecting_until_ = time.monotonic() + 1.5 if msg.data else 0.0
+
+    def inspecting(self):
+        if time.monotonic() < self.inspecting_until_:
+            self.get_logger().warn("An inspection is running, ignoring the goal")
+            return True
+        return False
+
     def goal_callback(self, msg):
-        if not self.in_map_frame(msg.header.frame_id):
+        if self.inspecting() or not self.in_map_frame(msg.header.frame_id):
             return
         pose = self.pose()
         if pose is None:
@@ -177,13 +199,12 @@ class Navigator(Node):
         self.set_goal(np.array([g.x, g.y, z]), yaw_of(msg.pose.orientation), "goal")
 
     def clicked_callback(self, msg):
-        if not self.in_map_frame(msg.header.frame_id):
+        if self.inspecting() or not self.in_map_frame(msg.header.frame_id):
             return
         pose = self.pose()
         if pose is None:
             self.get_logger().error("No pose yet (is VSLAM tracking?), ignoring point")
             return
-        c = self.cfg_
         target = np.array([msg.point.x, msg.point.y, msg.point.z])
         if target[2] - self.floor_ < 0.15:
             # A click on the floor means "go there", at the current height
@@ -192,16 +213,77 @@ class Navigator(Node):
             yaw = math.atan2(to[1], to[0]) if np.linalg.norm(to) > 0.1 else pose[1]
             self.set_goal(np.array([target[0], target[1], pose[0][2]]), yaw, "point")
             return
-        spot = standoff(self.obstacles_, target, pose[0], c["inspect_distance"],
-                        c["inspect_height"], c["safety_radius"], *self.band(),
-                        c["resolution"])
+        self.mission_ = []
+        self.look_at(target, pose[0], self.cfg_["inspect_distance"], self.cfg_["inspect_height"])
+
+    def look_at(self, target, approach_from, distance, height, spread=180, label="inspect"):
+        """Hover in front of target, facing it; returns whether a path was found."""
+        c = self.cfg_
+        spot = standoff(self.obstacles_, target, approach_from, distance, height,
+                        c["safety_radius"], *self.band(), c["resolution"], spread)
         if spot is None:
             self.get_logger().error(
                 f"No safe spot with a view of ({target[0]:.2f}, {target[1]:.2f}, {target[2]:.2f})")
-            return
-        self.mission_ = []
-        self.target_ = target
-        self.set_goal(spot[0], spot[1], "inspect")
+            return False
+        ok = self.set_goal(spot[0], spot[1], label)
+        if ok:
+            self.target_ = target
+            self.publish_markers()
+        return ok
+
+    async def go_to_execute(self, handle):
+        req, c = handle.request, self.cfg_
+        result = GoTo.Result()
+        p, q = req.target.pose.position, req.target.pose.orientation
+        target = np.array([p.x, p.y, p.z])
+        pose = await self.fresh_pose()
+        if not self.in_map_frame(req.target.header.frame_id):
+            result.message = f"target must be in {c['map_frame']}"
+        elif pose is None:
+            result.message = "no pose (is VSLAM tracking?)"
+        else:
+            self.mission_ = []
+            if not req.standoff:
+                ok = self.set_goal(target, yaw_of(q), "go_to")
+            elif q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w > 0.5:
+                # Look from the side the target's z axis points to (a tag's face)
+                face = target + np.array([2.0 * (q.x * q.z + q.w * q.y),
+                                          2.0 * (q.y * q.z - q.w * q.x), 0.0])
+                ok = self.look_at(target, face, req.standoff_distance or c["inspect_distance"],
+                                  req.standoff_height or c["inspect_height"], c["tag_spread"],
+                                  "go_to")
+            else:
+                ok = self.look_at(target, pose[0], req.standoff_distance or c["inspect_distance"],
+                                  req.standoff_height or c["inspect_height"], label="go_to")
+            if ok:
+                done = Future()
+                self.go_to_ = (handle, done)
+                result.success, result.message = await done
+            else:
+                result.message = ("no safe spot with a view of it, or no path there"
+                                  if req.standoff else "no path")
+        if result.success:
+            handle.succeed()
+        elif handle.is_cancel_requested:
+            handle.canceled()
+        else:
+            handle.abort()
+        return result
+
+    async def fresh_pose(self, timeout=2.0):
+        """pose(), waiting a moment if it is stale: TF queues behind a plan in progress."""
+        end = time.monotonic() + timeout
+        while (pose := self.pose()) is None and time.monotonic() < end:
+            done = Future()
+            timer = self.create_timer(0.1, lambda: done.done() or done.set_result(None))
+            await done
+            self.destroy_timer(timer)
+        return pose
+
+    def finish_go_to(self, success, message):
+        if self.go_to_ is not None:
+            self.go_to_[1].set_result((success, message))
+            self.go_to_ = None
 
     def in_map_frame(self, frame):
         if frame and frame != self.cfg_["map_frame"]:
@@ -287,6 +369,8 @@ class Navigator(Node):
         return res
 
     def start_mission(self, names, photos):
+        if self.inspecting():
+            return False, "An inspection is running"
         if not names:
             return False, "No waypoints given and no route saved"
         if self.pose() is None:
@@ -327,7 +411,7 @@ class Navigator(Node):
 
     def set_goal(self, pos, yaw, label):
         """Plan to (pos, yaw); returns whether a path was found."""
-        c = self.cfg_
+        self.finish_go_to(False, "replaced by another goal")
         pos = np.array(pos, float)
         z_min, z_max = self.band()
         pos[2] = min(max(pos[2], z_min), z_max)
@@ -365,7 +449,8 @@ class Navigator(Node):
         self.publish_path()
         return True
 
-    def stop(self, reason):
+    def stop(self, reason, success=False):
+        self.finish_go_to(success, reason)
         if self.goal_ is not None or self.mission_:
             self.get_logger().info(f"Stopping: {reason}")
             self.cmd_pub_.publish(Twist())
@@ -379,18 +464,11 @@ class Navigator(Node):
 
     def pose(self):
         """(position, yaw, age in s) of base_link in map, or None if missing or stale."""
-        try:
-            tf = self.tf_buffer_.lookup_transform(
-                self.cfg_["map_frame"], self.cfg_["base_frame"], Time())
-        except Exception:
-            return None
-        age = (self.get_clock().now() - Time.from_msg(tf.header.stamp)).nanoseconds * 1e-9
-        if age > self.cfg_["pose_timeout"]:
-            return None
-        t = tf.transform.translation
-        return np.array([t.x, t.y, t.z]), yaw_of(tf.transform.rotation), age
+        return self.pose_.get()
 
     def control_step(self):
+        if self.go_to_ is not None and self.go_to_[0].is_cancel_requested:
+            self.stop("cancelled")
         if self.goal_ is None or self.path_ is None:
             return
         c = self.cfg_
@@ -411,12 +489,15 @@ class Navigator(Node):
 
         goal, goal_yaw, label = self.goal_
         to_goal = goal - pos
+        if self.go_to_ is not None:
+            self.go_to_[0].publish_feedback(
+                GoTo.Feedback(distance_remaining=float(np.linalg.norm(to_goal))))
         at_goal = np.linalg.norm(to_goal) < c["goal_tolerance"]
         yaw_err_goal = wrap(goal_yaw - yaw)
 
         if at_goal and abs(yaw_err_goal) < c["yaw_tolerance"]:
             if not self.mission_:
-                self.stop(f"{label} reached")
+                self.stop(f"{label} reached", success=True)
                 return
             # Hold position for the photo, then move on
             if self.hold_until_ is None:

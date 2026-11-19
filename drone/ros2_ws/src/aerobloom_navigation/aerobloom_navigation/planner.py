@@ -237,11 +237,12 @@ def path_clear(obstacles, path, resolution, safety, z_min, z_max):
 
 
 def standoff(obstacles, target, approach_from, distance, height, safety, z_min, z_max,
-             resolution=0.1):
+             resolution=0.1, spread=180):
     """Where to hover to look at target: `distance` back from it horizontally, `height`
     above it, facing it, with a clear line of sight. Tries the side the drone approaches
     from first, then works around the target, then backs off and climbs if the area is
-    too cluttered. Returns (position, yaw) or None."""
+    too cluttered, never more than `spread` degrees off the approach side. Returns
+    (position, yaw) or None."""
     target = np.asarray(target, float)
     away = np.asarray(approach_from, float)[:2] - target[:2]
     base = math.atan2(away[1], away[0]) if np.linalg.norm(away) > 1e-3 else 0.0
@@ -249,6 +250,8 @@ def standoff(obstacles, target, approach_from, distance, height, safety, z_min, 
     for scale, extra in ((1.0, 0.0), (1.3, 0.0), (1.0, 0.3), (1.6, 0.3), (2.0, 0.3), (2.0, 0.6)):
         d, z = distance * scale, min(max(target[2] + height + extra, z_min), z_max)
         for k in range(12):
+            if 30 * ((k + 1) // 2) > spread:
+                continue
             a = base + math.radians(30 * ((k + 1) // 2) * (1 if k % 2 else -1))
             candidates.append(
                 np.array([target[0] + d * math.cos(a), target[1] + d * math.sin(a), z]))

@@ -8,7 +8,7 @@ ROS 2 workspace for the Inspector. Targets **ROS 2 Jazzy** (Ubuntu 24.04, Python
 | --- | --- | --- |
 | `aerobloom_interfaces` | `ament_cmake` | Custom `.msg`/`.srv` definitions. No implementation deps, so everything can depend on it. |
 | `aerobloom_drone` | `ament_python` | Nodes that talk to the Tello. The only package importing `djitellopy`. |
-| `aerobloom_perception` | `ament_python` | Off-board vision on the camera stream: metric depth for VSLAM. Runs on the ground station. |
+| `aerobloom_perception` | `ament_python` | Off-board vision on the camera stream: metric depth for VSLAM, AprilTag detection. Runs on the ground station. |
 | `aerobloom_navigation` | `ament_python` | 3D path planning on the VSLAM map and a tracker that flies the Tello along it. |
 | `aerobloom_bridge` | `ament_python` | The single boundary to the dashboard and the ESP32. Nothing else leaves the ROS graph. |
 | `aerobloom_bringup` | `ament_python` | Launch files and params. Look here to see what runs together. |
@@ -231,6 +231,18 @@ ros2 run aerobloom_navigation waypoint mission     # fly the route, photo at eac
 Mission photos go to `maps/<name>/inspections/<time>/`. The `inspection/request` service
 (`aerobloom_interfaces/srv/RequestInspection`) also flies the saved route.
 
+Other nodes send goals with the `nav/go_to` action (`aerobloom_interfaces/action/GoTo`),
+which reports when the drone gets there or why it couldn't (no path, lost localization,
+cancelled, or replaced by another goal). Coordinates are in `map`. With `standoff: true`
+the target is something to look at; if it has an orientation, the drone stays within
+`tag_spread` (60°) of its z axis, so it hovers in front of a tag's face:
+
+```bash
+ros2 action send_goal --feedback /nav/go_to aerobloom_interfaces/action/GoTo \
+  "{target: {header: {frame_id: map}, pose: {position: {x: 5.84, y: 0.95, z: 0.34},
+    orientation: {x: -0.139, y: 0.669, z: 0.713, w: -0.161}}}, standoff: true}"
+```
+
 Try goals without the drone on a map's exports, with a pretend drone that flies them:
 
 ```bash
@@ -249,6 +261,12 @@ compensates for VSLAM's pose latency. It replans if a map update blocks the path
 drone drifts off it. The Tello only takes velocity sticks, so there is no minimum-snap
 trajectory optimization; its own controller handles attitude and thrust.
 
+Height comes from the Tello's own sensor (`h`, measured from takeoff with its downward ToF
+and barometer), not VSLAM, whose heights from monocular depth drift by a metre or more;
+x, y and heading still come from VSLAM (`aerobloom_navigation/drone_pose.py`). That
+assumes it took off from the floor; from a dock on a table, set `takeoff_height` to the
+dock's height on both `/navigator` and `/inspector`. RViz still draws VSLAM's height.
+
 Safety:
 - Teleop shows `AUTO` while the navigator flies. Any movement key cancels the goal and
   gives you control back, as do `L`, `Backspace` and `Esc`.
@@ -259,6 +277,83 @@ Safety:
 Tune live, e.g. `ros2 param set /navigator max_speed 0.4` (`safety_radius`,
 `inspect_distance`, `min_altitude`/`max_altitude` above the floor, `resolution`, ...);
 defaults are at the top of `navigator.py`.
+
+### Plant inspection
+
+`navigation.launch.py` also runs `tag_detector` (AprilTag 36h11, 0.15 m, poses on
+`tags/detections`), `video_recorder`, `video_uploader` and the `inspector`, which
+inspects one plant: flies to its tag, checks it is the right ID, lines up on it, films a
+40 cm square in front of it with a photo head-on and at each corner, flies back to the
+dock, lands, and the photos go to the dashboard as inspections of the plant's bed. The tag
+finds the plant; `aim_cm: [right, up]` on the plant in `tag_roles.yaml` (cm from the tag's
+centre to the plant's) moves the photos and the square onto the plant itself.
+
+```bash
+ros2 run aerobloom_navigation waypoint save home    # hovering over the dock; else it returns
+                                                    # to where the inspection started
+ros2 action send_goal --feedback /inspect_plant \
+  aerobloom_interfaces/action/InspectPlant "{plant_id: plant_1}"
+```
+
+What each tag marks (dock 0, checkpoints 1-10, plants 20-29 and their dashboard beds) is in
+`aerobloom_bringup/config/tag_roles.yaml`; the plant's tag must be in the map's
+`tag_poses.yaml`. Settings (standoff distance, the square's size, speed, corner dwell and
+move order, every state's timeout, ...) are in `aerobloom_bringup/config/inspection.yaml`
+and can be changed live with `ros2 param set /inspector ...`.
+
+States: TAKEOFF (if landed) -> NAVIGATE (`nav/go_to` to a standoff facing the tag) ->
+VERIFY_TAG (5 sightings in a row of the right ID; looks 30° each way if it can't see it;
+never films another tag) -> ALIGN (centres the tag at the standoff distance, square to
+it) -> RECORD_START (checks the square keeps `pattern.clearance` from the map and enough
+height over the floor, starts the recorder) -> PATTERN (closed loop on the drone's pose,
+dwelling at each corner) -> RECORD_STOP -> RETURN_TO_DOCK -> LAND -> DELIVER.
+
+- Teleop shows `AUTO` while it runs; any movement key or cancelling the action stops it
+  and hovers for you. `Backspace` is still the emergency stop.
+- Anything else that goes wrong (a timeout, no path, wrong or missing tag, lost
+  localization) flies home and lands (`on_failure: home`; `hover` leaves it to you), as
+  does a battery under `min_battery` (20%). The result says which state failed and why.
+- The navigator ignores other goals while an inspection runs.
+
+Photos and video: `video_recorder` (`aerobloom_drone`) films only the square, to
+`media/inspections/<plant>/<time>.mp4` (H.264, real timing even when the WiFi stream
+stutters, playable in a browser), saves the inspector's snapshots next to it as
+`<time>_<n>.jpg` (5 per plant: head-on, then the 4 corners), and writes a `<time>.json`
+sidecar: plant, tag, map, the square's settings, duration, frame counts and the photos.
+`bag:=true` on it also records a rosbag of the camera, TF, Tello state and tag
+detections. After landing, `video_uploader` (`aerobloom_bridge`) posts each photo to the
+dashboard backend (`POST /api/beds/<bed_id>/inspections`, `backend:=` on the launch,
+default `http://localhost:8000`), to the bed set for that plant in `tag_roles.yaml`;
+SAM 3 outlines the plants and the photos show up under that bed. It retries until the
+backend answers, marks the sidecar `uploaded`, and keeps the local files. Photos with no
+plants found are skipped; the video stays on the laptop (the backend takes photos only).
+Plants with `bed_id: null` stay on the laptop; set `bed_id` to the bed's id in the
+dashboard. Without the recorder (the dry run), set
+`ros2 param set /inspector recorder_required false` to fly without filming.
+
+Testing in steps:
+
+```bash
+ros2 launch aerobloom_bringup dry_run.launch.py map:=labmapgood     # no drone; fake tags
+ros2 launch aerobloom_bringup navigation.launch.py map:=labmapgood dry_run:=true
+ros2 param set /inspector skip_to PATTERN    # just the square, right where it is
+```
+
+- `dry_run.launch.py`: the pretend drone reports the tags in the map's `tag_poses.yaml`
+  whenever its camera would see them, so whole inspections run without the Tello.
+- `dry_run:=true`: the real Tello streams video and state, but takeoff, land and sticks
+  are only logged (`[dry run] rc ...`). Carry it by hand to see what the inspector would
+  do; set `height_source vslam` on `/navigator` and `/inspector` too, since a held drone
+  reports no height.
+- `skip_to`: `VERIFY_TAG` or `ALIGN` start in front of the tag, `PATTERN` flies only the
+  square where the drone is (still checked against the map). Set it back with `""`.
+
+Tests (the mission tests fly whole inspections on the pretend drone, about a minute):
+
+```bash
+python3 -m pytest src/aerobloom_navigation/test src/aerobloom_drone/test/test_video.py \
+  src/aerobloom_bridge/test/test_video_uploader.py
+```
 
 ### Camera calibration
 

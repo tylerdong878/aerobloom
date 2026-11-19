@@ -1,0 +1,12 @@
+# Fly to a pose on the map (handled by the navigator). With standoff, target is a thing
+# to look at instead: hover in front of it, facing it. If target has an orientation, its
+# z axis is the side to look from (an AprilTag's z points out of its face).
+geometry_msgs/PoseStamped target
+bool standoff
+float32 standoff_distance   # m; 0 uses the navigator's inspect_distance
+float32 standoff_height     # m above the target; 0 uses inspect_height
+---
+bool success
+string message
+---
+float32 distance_remaining

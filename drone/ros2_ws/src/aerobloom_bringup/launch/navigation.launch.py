@@ -5,7 +5,12 @@
 Runs the same camera, depth and RTAB-Map pipeline as vslam.launch.py (that is how the
 drone knows where it is), with RTAB-Map in localization mode so the map stays as it was.
 Take off facing something you mapped, wait for the drone to appear on the map in RViz,
-then set goals with 2D Goal Pose.
+then set goals with 2D Goal Pose. Also runs plant inspection: tag_detector, the
+inspector, video_recorder, and video_uploader, which sends the photos to the dashboard
+backend (backend:=, default http://localhost:8000):
+
+    ros2 action send_goal --feedback /inspect_plant \
+      aerobloom_interfaces/action/InspectPlant "{plant_id: plant_1}"
 """
 
 import sqlite3
@@ -93,13 +98,37 @@ def include_vslam(context):
         }.items(),
     )] + tag_frames(maps_dir / name) + [Node(
         package='aerobloom_navigation', executable='map_publisher', output='screen',
-        parameters=[{'map': name, 'maps_dir': str(maps_dir)}])]
+        parameters=[{'map': name, 'maps_dir': str(maps_dir)}]),
+    ] + inspection(name, str(maps_dir), camera=True,
+                   backend=LaunchConfiguration('backend').perform(context))
+
+
+def inspection(name, maps_dir, camera, backend=None, **params):
+    """The inspector, set up from config/inspection.yaml, and with a camera the nodes
+    that work on its images: tag_detector, video_recorder and video_uploader."""
+    config = Path(FindPackageShare('aerobloom_bringup').find('aerobloom_bringup')) / 'config'
+    nodes = [Node(
+        package='aerobloom_navigation', executable='inspector', output='screen',
+        parameters=[str(config / 'inspection.yaml'),
+                    {'map_name': name, 'maps_dir': maps_dir,
+                     'map_topic': '/map_static/octomap_occupied_space', **params}])]
+    if camera:
+        nodes += [
+            Node(package='aerobloom_perception', executable='tag_detector', output='screen',
+                 parameters=[{'camera_info_file': str(config / 'tello_camera.yaml')}]),
+            Node(package='aerobloom_drone', executable='video_recorder', output='screen'),
+            Node(package='aerobloom_bridge', executable='video_uploader', output='screen',
+                 parameters=[{'backend': backend}]),
+        ]
+    return nodes
 
 
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('map', description='Saved map to navigate on (a folder under maps_dir).'),
         DeclareLaunchArgument('maps_dir', default_value=str(MAPS_DIR)),
+        DeclareLaunchArgument('backend', default_value='http://localhost:8000',
+                              description='Dashboard backend: the live camera and the inspection photos go to it.'),
         DeclareLaunchArgument(
             'model', default_value='depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf',
             description='Use the same depth model the map was built with.'),

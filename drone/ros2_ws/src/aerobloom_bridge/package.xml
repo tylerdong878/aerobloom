@@ -17,6 +17,9 @@
   <depend>sensor_msgs</depend>
   <depend>aerobloom_interfaces</depend>
   <exec_depend>python3-websocket</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>python3-requests</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

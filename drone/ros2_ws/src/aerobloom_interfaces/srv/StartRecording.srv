@@ -1,0 +1,8 @@
+# Start filming the camera feed (video_recorder). Stop with record/stop (std_srvs/Trigger,
+# whose message is the video's path).
+string name       # goes in the file name, e.g. plant_1
+string metadata   # JSON, saved in the video's sidecar
+---
+bool success
+string message
+string path

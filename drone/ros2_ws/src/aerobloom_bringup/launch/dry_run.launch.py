@@ -4,6 +4,11 @@
 
 Click Publish Point or 2D Goal Pose in RViz and watch the pretend drone fly it. Waypoints
 and photos from a dry run go to /tmp/aerobloom_dry_run, never into the real map folder.
+
+The inspector runs too, without video, on the pretend drone's made-up tag sightings:
+
+    ros2 action send_goal --feedback /inspect_plant \
+      aerobloom_interfaces/action/InspectPlant "{plant_id: plant_1}"
 """
 
 from pathlib import Path
@@ -17,23 +22,24 @@ from launch_ros.substitutions import FindPackageShare
 MAPS_DIR = Path(__file__).resolve().parents[3] / 'maps'
 
 
-def tags(context):
-    # Same map -> tag_<id> frames as navigation.launch.py
+def tags_and_inspector(context):
+    # Same map -> tag_<id> frames and inspector as navigation.launch.py
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         'navigation_launch', Path(__file__).resolve().parent / 'navigation.launch.py')
     nav = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(nav)
-    folder = Path(LaunchConfiguration('maps_dir').perform(context)) / \
-        LaunchConfiguration('map').perform(context)
-    return nav.tag_frames(folder)
+    name = LaunchConfiguration('map').perform(context)
+    folder = Path(LaunchConfiguration('maps_dir').perform(context)) / name
+    return nav.tag_frames(folder) + nav.inspection(
+        name, '/tmp/aerobloom_dry_run', camera=False, recorder_required=False)
 
 
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('map', default_value='lab'),
         DeclareLaunchArgument('maps_dir', default_value=str(MAPS_DIR)),
-        OpaqueFunction(function=tags),
+        OpaqueFunction(function=tags_and_inspector),
         Node(
             package='aerobloom_navigation',
             executable='dry_run',

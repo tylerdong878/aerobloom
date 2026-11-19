@@ -23,6 +23,7 @@ setup(
             'camera_feed_publisher = aerobloom_drone.camera_feed_publisher:main',
             'keyboard_teleop = aerobloom_drone.keyboard_teleop:main',
             'tello_odometry = aerobloom_drone.tello_odometry:main',
+            'video_recorder = aerobloom_drone.video_recorder:main',
         ],
     },
 )

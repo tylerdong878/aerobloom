@@ -1,14 +1,13 @@
-import queue
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
 
-import av
 import cv2
 import numpy as np
 import pygame
 import rclpy
+from aerobloom_interfaces.msg import TelloState
 from geometry_msgs.msg import Twist
 from rclpy.duration import Duration
 from rclpy.executors import SingleThreadedExecutor
@@ -16,6 +15,8 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import Bool, Empty, Int32, String
+
+from .video import VideoWriter
 
 SPEEDS = {pygame.K_1: 30, pygame.K_2: 50, pygame.K_3: 80}
 MOVE_KEYS = {pygame.K_w, pygame.K_a, pygame.K_s, pygame.K_d,
@@ -36,52 +37,6 @@ CONTROLS = [
     ("Backspace", "EMERGENCY motor stop"),
     ("RViz goal", "fly there (AUTO); a move key cancels"),
 ]
-
-
-class Recorder:
-    """H.264 (libx264) via PyAV, encoded on a background thread so callbacks don't stall."""
-
-    def __init__(self, path, w, h):
-        self.out = av.open(str(path), "w")
-        self.stream = self.out.add_stream("libx264", rate=FPS)
-        self.stream.width, self.stream.height, self.stream.pix_fmt = w, h, "yuv420p"
-        self.stream.options = {"crf": "18", "preset": "veryfast"}
-        self.frames = queue.Queue(maxsize=FPS * 3)
-        self.start, self.written = time.time(), 0
-        self.thread = threading.Thread(target=self._encode, daemon=True)
-        self.thread.start()
-
-    def _encode(self):
-        try:
-            while (bgr := self.frames.get()) is not None:
-                for packet in self.stream.encode(av.VideoFrame.from_ndarray(bgr, format="bgr24")):
-                    self.out.mux(packet)
-            for packet in self.stream.encode():
-                self.out.mux(packet)
-        except Exception as e:
-            print("video encoding failed:", e)
-        finally:
-            self.out.close()
-
-    def write(self, bgr):
-        # repeat or skip frames by wall clock so playback is real speed even if frames
-        # arrive unevenly
-        due = int((time.time() - self.start) * FPS) + 1
-        if due <= self.written or not self.thread.is_alive():
-            return
-        for _ in range(due - self.written):
-            try:
-                self.frames.put_nowait(bgr)
-            except queue.Full:
-                break
-        self.written = due
-
-    def release(self):
-        try:
-            self.frames.put(None, timeout=2)
-        except queue.Full:
-            pass
-        self.thread.join(timeout=10)
 
 
 class KeyboardTeleop(Node):
@@ -106,10 +61,16 @@ class KeyboardTeleop(Node):
         self.cmd_vel_pub_ = self.create_publisher(Twist, "cmd_vel", 10)
         self.command_pub_ = self.create_publisher(String, "tello/command", 10)
         self.create_subscription(Int32, "tello/battery", self.battery_callback, 10)
-        # The navigator drives cmd_vel while a goal is active; any movement key takes it back
+        # Something else (the inspector) may take off or land, so follow the drone itself
+        self.create_subscription(TelloState, "tello/state", self.state_callback, 10)
+        self.state_ = None
+        # The navigator (or the inspector) drives cmd_vel while it is active; any movement
+        # key takes it back
         self.nav_cancel_pub_ = self.create_publisher(Empty, "nav/cancel", 10)
-        self.create_subscription(Bool, "nav/active", self.nav_callback, 10)
-        self.nav_until_ = 0.0
+        self.auto_until_ = {}
+        for topic in ("nav/active", "inspection/active"):
+            self.create_subscription(
+                Bool, topic, lambda msg, topic=topic: self.nav_callback(topic, msg), 10)
         self.create_subscription(
             CompressedImage, "camera/image_raw/compressed", self.image_callback,
             qos_profile_sensor_data)
@@ -124,17 +85,26 @@ class KeyboardTeleop(Node):
     def battery_callback(self, msg):
         self.battery_ = msg.data
 
-    def nav_callback(self, msg):
-        # It republishes at 2 Hz, so a crashed navigator stops counting as active
-        self.nav_until_ = time.time() + 1.5 if msg.data else 0.0
+    def state_callback(self, msg):
+        self.state_ = (msg.tof, time.time())
+
+    def airborne(self):
+        """Whether the Tello says it is flying (ToF reads 10 on the ground), or None if unknown."""
+        if self.state_ is None or time.time() - self.state_[1] > 1.0:
+            return None
+        return self.state_[0] > 15
+
+    def nav_callback(self, topic, msg):
+        # They republish at 2 Hz, so a crashed node stops counting as active
+        self.auto_until_[topic] = time.time() + 1.5 if msg.data else 0.0
 
     def nav_active(self):
-        return time.time() < self.nav_until_
+        return any(time.time() < t for t in self.auto_until_.values())
 
     def cancel_nav(self):
         if self.nav_active():
             self.nav_cancel_pub_.publish(Empty())
-            self.nav_until_ = 0.0
+            self.auto_until_.clear()
 
     def image_callback(self, msg):
         with self.lock_:
@@ -147,7 +117,7 @@ class KeyboardTeleop(Node):
             if frame.shape[1::-1] != self.video_size_:
                 # keeps the recording one size across camera switches
                 frame = cv2.resize(frame, self.video_size_, interpolation=cv2.INTER_LINEAR)
-            self.video_.write(frame)
+            self.video_.write(frame, time.time())
 
     def send(self, command):
         self.command_pub_.publish(String(data=command))
@@ -185,14 +155,17 @@ class KeyboardTeleop(Node):
                 h, w = frame.shape[:2]
                 path = self.media_path("mp4")
                 try:
-                    self.video_ = Recorder(path, w, h)
+                    self.video_ = VideoWriter(path, w, h, crf=18)
                 except Exception as exc:
                     self.get_logger().error(f"could not start video: {exc}")
                     return "Could not start video"
                 self.video_size_, self.video_start_ = (w, h), time.time()
                 self.get_logger().info(f"recording: {path}")
                 return "Recording"
-        video.release()
+        error = video.close()
+        if error:
+            self.get_logger().error(f"video encoding failed: {error}")
+            return "Video failed"
         self.get_logger().info("video saved")
         return "Video saved"
 
@@ -211,6 +184,7 @@ def run(node):
 
     held = set()
     flying = False
+    sync_after = 0.0  # takeoff and landing take a few seconds to show in the state
     speed = SPEEDS[pygame.K_2]
     show_controls = True
     message, message_until = "", 0.0
@@ -232,10 +206,12 @@ def run(node):
                 elif key == pygame.K_t and not flying:
                     node.send("takeoff")
                     flying, show_controls = True, False
+                    sync_after = time.time() + 8.0
                 elif key == pygame.K_l and flying:
                     node.cancel_nav()
                     node.send("land")
                     flying = False
+                    sync_after = time.time() + 8.0
                 elif key == pygame.K_BACKSPACE:
                     node.cancel_nav()
                     node.send("emergency")
@@ -254,6 +230,11 @@ def run(node):
                     note = "Switching camera"
                 if note:
                     message, message_until = note, time.time() + 2
+
+        airborne = node.airborne()
+        if time.time() > sync_after and airborne is not None and airborne != flying:
+            flying = airborne
+            message, message_until = ("Took off" if flying else "Landed"), time.time() + 2
 
         if flying and node.nav_active() and held & MOVE_KEYS:
             node.cancel_nav()
