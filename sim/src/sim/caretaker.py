@@ -11,8 +11,9 @@ the renderers. On its own, the controls are flags:
     python3 -m sim.caretaker --weather rainy --season winter --speed 1440
     python3 -m sim.caretaker --backend http://192.168.1.20:8000
 
-One Caretaker per sim bed, device caretaker_bed_<n> (app/backend/sim_garden.py links
-them to the beds), each sending the real one's BME280 and AS7341 readings plus a soil
+One Caretaker per sim bed, device caretaker_bed_<n>, each signing in with its device token
+from sim/garden.json (made by app/backend/seed_sim_garden.py, which also makes the beds),
+and sending the real one's BME280 and AS7341 readings plus a soil
 probe, light in lux and `pump: true`; a reply with water_seconds runs its pump. That is
 all the dashboard gets: like the real garden, it only knows what the sensors read. The
 weather, season and time live here. The weather follows a Boston-like
@@ -28,6 +29,10 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
+
+# Written by app/backend/seed_sim_garden.py: each Caretaker's token, and the beds' ids
+GARDEN_FILE = Path(__file__).resolve().parents[2] / "garden.json"
 from datetime import datetime, timedelta
 
 from . import world
@@ -278,9 +283,19 @@ class Garden:
             return [(bed, bed.reading(self.weather, self.clock, started, self.rng)) for bed in self.beds]
 
 
-def post(url, body):
-    request = urllib.request.Request(url, json.dumps(body).encode(),
-                                     {"Content-Type": "application/json"})
+def tokens():
+    """Each Caretaker's device token, by its device name, or {} before the garden is seeded."""
+    try:
+        return json.loads(GARDEN_FILE.read_text()).get("caretakers", {})
+    except (OSError, ValueError):
+        return {}
+
+
+def post(url, body, token=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, json.dumps(body).encode(), headers)
     with urllib.request.urlopen(request, timeout=5) as response:
         data = response.read()
     return json.loads(data) if data else None
@@ -297,6 +312,10 @@ def run(garden, backend, stop=None, show=None, log=print):
     next_show = started
     problem = None
     log(f"Simulated Caretakers {', '.join(b.device for b in garden.beds)} -> {backend}")
+    signed = tokens()
+    if not signed:
+        log(f"No device tokens in {GARDEN_FILE}, so the backend will refuse the readings. "
+            "Make them with `uv run seed_sim_garden.py <your email>` in app/backend.")
 
     while not stop.is_set():
         now = time.monotonic()
@@ -312,8 +331,8 @@ def run(garden, backend, stop=None, show=None, log=print):
                 for i in due:
                     next_post[i] = now + POST_EVERY
                     bed, reading = readings[i]
-                    seconds = (post(f"{backend}/api/monitoring/readings", reading) or {}).get(
-                        "water_seconds", 0)
+                    seconds = (post(f"{backend}/api/monitoring/readings", reading,
+                                    signed.get(bed.device)) or {}).get("water_seconds", 0)
                     if seconds:
                         bed.pump_until = max(bed.pump_until, now) + seconds
                         log(f"{bed.device}: pump on for {seconds} s at {bed.moisture:.0f}%")

@@ -1,7 +1,7 @@
 # The sim garden's tags (sim/src/sim/world.py), same format as aerobloom_bringup's
 # tag_roles.yaml. One tag per bed, on a sign at its front edge 0.55 m up; the plants sit
-# behind and above it, so the photos aim 20 cm higher. bed_id: the beds the dashboard
-# creates for the sim garden (app/backend/sim_garden.py, with AEROBLOOM_SIM=1).
+# behind and above it, so the photos aim 20 cm higher. bed_id: placeholders; sim.launch.py
+# fills in the Simulation garden's beds from sim/garden.json (app/backend/seed_sim_garden.py).
 dock: 0
 checkpoints: []
 plants:

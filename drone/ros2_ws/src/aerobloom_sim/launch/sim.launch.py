@@ -11,8 +11,10 @@ video_uploader, and the dashboard bridge. RViz shows the map, the plan and the d
 camera; the sim window shows the drone from behind and flies it like keyboard_teleop
 (don't run both), and changes the simulated garden.
 
-With the dashboard backend in sim mode (AEROBLOOM_SIM=1) its five beds are the sim's, so
-"Inspect with drone" on a bed flies there and the photos land on that bed. Sim photos and
+The dashboard's Simulation garden (`uv run seed_sim_garden.py <email>` in app/backend)
+has the sim's five beds: it writes sim/garden.json with their ids and the sim's device
+tokens, which this launch puts in the tag roles and the drone nodes' AEROBLOOM_DEVICE_TOKEN,
+so flying to a bed from the dashboard flies there and the photos land on that bed. Sim photos and
 videos go to media/sim_inspections, never to the real drone's media/inspections. It also
 runs the simulated garden (the garden node: clock, season, weather, snow, and the five
 beds' Caretakers) unless garden:=false. Its settings are in the sim: the sim window's
@@ -21,9 +23,12 @@ the Caretakers' sensor readings. The cameras draw the garden's time of day, seas
 weather.
 """
 
+import json
 import os
 import sys
 from pathlib import Path
+
+import yaml
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
@@ -43,6 +48,29 @@ CAMERA = {'TELLO_SIM': 'fpv', 'TELLO_SIM_RES': '960x720', 'TELLO_SIM_FOV': '54.4
           'TELLO_SIM_HUD': '0'}
 
 
+def sim_garden(sim_dir):
+    """The tag roles and drone token for the dashboard's Simulation garden, from
+    sim/garden.json (seed_sim_garden.py): the sim's tag roles with that garden's bed ids,
+    written next to it, and AEROBLOOM_DEVICE_TOKEN for the drone nodes. Without the file,
+    the plain tag roles, and the nodes warn that the backend refuses them."""
+    roles = CONFIG / 'tag_roles.yaml'
+    try:
+        garden = json.loads((sim_dir / 'garden.json').read_text())
+    except (OSError, ValueError):
+        print('[sim] No sim/garden.json yet: run `uv run seed_sim_garden.py <email>` in '
+              'app/backend to connect the sim to the dashboard')
+        return str(roles), {}
+    plan = yaml.safe_load(roles.read_text())
+    for plant, bed_id in garden.get('beds', {}).items():
+        if plant in plan.get('plants', {}):
+            plan['plants'][plant]['bed_id'] = bed_id
+    generated = sim_dir / 'tag_roles.generated.yaml'
+    generated.write_text('# Made by sim.launch.py from tag_roles.yaml and sim/garden.json\n'
+                         + yaml.safe_dump(plan, sort_keys=False))
+    token = os.environ.get('AEROBLOOM_DEVICE_TOKEN') or garden.get('drone', '')
+    return str(generated), ({'AEROBLOOM_DEVICE_TOKEN': token} if token else {})
+
+
 def sim_stack(context):
     name = LaunchConfiguration('map').perform(context)
     maps_dir = Path(LaunchConfiguration('maps_dir').perform(context))
@@ -54,7 +82,7 @@ def sim_stack(context):
 
     env = {**CAMERA, 'PYTHONPATH': os.pathsep.join(
         [str(SIM_SRC)] + [p for p in os.environ.get('PYTHONPATH', '').split(os.pathsep) if p])}
-    roles = str(CONFIG / 'tag_roles.yaml')
+    roles, drone_env = sim_garden(SIM_SRC.parent)
     inspection_yaml = Path(FindPackageShare('aerobloom_bringup').find('aerobloom_bringup')) \
         / 'config' / 'inspection.yaml'
     maps = {'map_topic': '/map_static/octomap_occupied_space',
@@ -83,9 +111,11 @@ def sim_stack(context):
              parameters=[{'media_dir': str(MEDIA_DIR)}]),
         Node(package='aerobloom_bridge', executable='video_uploader', output='screen',
              parameters=[{'backend': backend, 'tag_roles_file': roles,
-                          'media_dir': str(MEDIA_DIR)}]),
+                          'media_dir': str(MEDIA_DIR)}],
+             additional_env=drone_env),
         Node(package='aerobloom_bridge', executable='dashboard_bridge', output='screen',
              parameters=[{'backend': backend, 'tag_roles_file': roles}],
+             additional_env=drone_env,
              condition=IfCondition(LaunchConfiguration('dashboard'))),
         Node(package='aerobloom_sim', executable='garden', output='screen',
              parameters=[{'backend': backend}],
