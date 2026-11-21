@@ -80,6 +80,8 @@ def include_vslam(context):
         ' --Mem/GenerateIds true --RGBD/OptimizeFromGraphEnd false --Vis/MinInliers 20'
         ' --Rtabmap/DetectionRate 2')
     vslam = Path(FindPackageShare('aerobloom_bringup').perform(context)) / 'launch' / 'vslam.launch.py'
+    # The navigator and the inspector both turn the Tello's height into map heights
+    takeoff_height = float(LaunchConfiguration('takeoff_height').perform(context))
     return [IncludeLaunchDescription(
         PythonLaunchDescriptionSource(str(vslam)),
         launch_arguments={
@@ -95,12 +97,14 @@ def include_vslam(context):
             'map_topics': '/map_static',
             'rviz_config': 'navigation.rviz',
             'model': LaunchConfiguration('model').perform(context),
+            'takeoff_height': str(takeoff_height),
         }.items(),
     )] + tag_frames(maps_dir / name) + [Node(
         package='aerobloom_navigation', executable='map_publisher', output='screen',
         parameters=[{'map': name, 'maps_dir': str(maps_dir)}]),
     ] + inspection(name, str(maps_dir), camera=True,
-                   backend=LaunchConfiguration('backend').perform(context))
+                   backend=LaunchConfiguration('backend').perform(context),
+                   takeoff_height=takeoff_height)
 
 
 def inspection(name, maps_dir, camera, backend=None, **params):
@@ -132,5 +136,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'model', default_value='depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf',
             description='Use the same depth model the map was built with.'),
+        DeclareLaunchArgument(
+            'takeoff_height', default_value='0.0',
+            description='m above the floor the drone takes off from, e.g. a dock on a table; '
+                        'sets it on both the navigator and the inspector.'),
         OpaqueFunction(function=include_vslam),
     ])

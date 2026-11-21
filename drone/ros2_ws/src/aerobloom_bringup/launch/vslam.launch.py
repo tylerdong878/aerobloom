@@ -70,6 +70,8 @@ def generate_launch_description():
         DeclareLaunchArgument('rviz_config', default_value='vslam.rviz'),
         DeclareLaunchArgument('nav', default_value='true',
                               description='Start the navigator (idle until it gets a goal).'),
+        DeclareLaunchArgument('takeoff_height', default_value='0.0',
+                              description='m above the floor the drone takes off from (a dock on a table).'),
     ]
 
     camera = IncludeLaunchDescription(
@@ -138,6 +140,9 @@ def generate_launch_description():
             'maps_dir': LaunchConfiguration('maps_dir'),
             'map_topic': [LaunchConfiguration('map_topics'), '/octomap_occupied_space'],
             'free_topic': [LaunchConfiguration('map_topics'), '/octomap_empty_space'],
+            # Always a float, so takeoff_height:=1 doesn't clash with the double parameter
+            'takeoff_height': PythonExpression(
+                ['float(', LaunchConfiguration('takeoff_height'), ')']),
         }],
         condition=IfCondition(LaunchConfiguration('nav')),
     )
