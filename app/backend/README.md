@@ -4,7 +4,8 @@ FastAPI server for the dashboard.
 
 | Router | What it does |
 | --- | --- |
-| `monitoring.py` | Readings from the Caretaker ESP32 |
+| `gardens.py` | The gardens you're in, and starting one |
+| `monitoring.py` | Readings from the Caretaker ESP32, and pairing it with a garden |
 | `garden.py` | Beds (add, edit, delete), their sensor history, watering, the dashboard summary |
 | `inspections.py` | Inspection photos: SAM 3 finds the plants, the photo is kept with their outlines |
 | `drone.py` | The drone camera: the bridge streams in over a WebSocket, the dashboard watches it as MJPEG |
@@ -14,6 +15,10 @@ FastAPI server for the dashboard.
 
 ## Running
 
+The data lives in Supabase (see `app/supabase/README.md`). Start the local stack first, from
+`app/`, with `supabase start`. Then, once, copy `.env.example` to `.env` and fill in
+`SUPABASE_SECRET_KEY` (`supabase status -o env` prints it). Then:
+
 ```
 uv run fastapi dev main.py --host 0.0.0.0
 ```
@@ -21,18 +26,60 @@ uv run fastapi dev main.py --host 0.0.0.0
 `--host 0.0.0.0` lets the ESP32 reach it over WiFi; leave it off if you only need the web
 app on this laptop. API docs are at http://localhost:8000/docs.
 
-Everything is stored in `monitoring.db` (SQLite, not committed; tables are created at
-startup in `database.py`). Set `MONITORING_DB` to use a different file. Inspection photos
-go in `media/` (also not committed), or wherever `MEDIA_DIR` points.
+| Module | What it does |
+| --- | --- |
+| `config.py` | Settings from `.env`; the defaults are the local stack |
+| `database.py` | The Postgres connection pool. `connect(user)` runs a transaction as that user, so row-level security limits it to their gardens; `connect()` runs as the backend, for the ESP32 and the drone bridge |
+| `auth.py` | `CurrentUser`: checks the Supabase access token the dashboard sends as `Authorization: Bearer` |
+| `devices.py` | Device tokens for the ESP32 and the drone's ground station: `Caretaker`, `UserOrDrone`, `issue_token` |
+| `issue_device_token.py` | Pairs a device with a garden and prints its token |
+| `storage.py` | Photos in the `media` bucket, and the signed URLs the API hands out for them |
+
+Every route needs a signed-in user, except the ones devices call, which need that device's
+token (below). Routes for the whole garden sit under `/api/gardens/{id}/`; routes for one bed or inspection
+(`/api/beds/{id}`, `/api/inspections/{id}`) answer 404 unless it's in one of your gardens.
+Only a garden's owner changes its schedule or pairs devices.
+
+The old `monitoring.db` and `media/` folder from the SQLite version aren't used any more.
+
+## Devices
+
+The Caretaker ESP32 and the drone's ground station each have a token of their own, sent as
+`Authorization: Bearer abd_...`. A token belongs to one device in one garden; the backend
+keeps only its SHA-256 hash (`devices.token_hash`). Pair a device and get its token with:
+
+```bash
+uv run issue_device_token.py 1 caretaker-1                  # garden 1's Caretaker
+uv run issue_device_token.py 1 ground-station --kind drone  # garden 1's drone laptop
+```
+
+or, as the garden's owner, `POST /api/gardens/{id}/devices`
+(`{"device_id": "caretaker-1", "kind": "caretaker"}`). The token is shown only once. Pairing a
+device again gives it a new token and the old one stops working, which is how you shut out
+a lost or leaked one. The local seed's devices use `abd_local_caretaker` and
+`abd_local_drone`.
+
+What each kind can do:
+
+| Device | Calls |
+| --- | --- |
+| Caretaker | `POST /api/monitoring/readings`: the reading goes to its garden, under its id |
+| Drone | `/api/drone/ws` (the camera bridge) and `POST /api/beds/{id}/inspections` for its garden's beds |
+
+Device requests run as the backend, past row-level security, so each of these routes keeps
+to the device's garden itself.
 
 ## Inspection photos
 
 `POST /api/beds/{id}/inspections` takes a photo, runs SAM 3 from the `processing` package
-on it, and stores the plant outlines (see `processing/README.md`). The
-dashboard sends a photo for the selected bed. From the command line:
+on it, stores the photo in Supabase Storage and the plant outlines in the database (see
+`processing/README.md`). Photos only come from the drone: its ground station uploads them
+here after a flight with the drone's device token, and `POST /api/drone/photo` (below)
+inspects the live camera's frame. People can't upload their own. To try it from the
+command line, use the local seed's drone token:
 
 ```
-curl -F image=@bed_1.jpg http://localhost:8000/api/beds/1/inspections
+curl -H "Authorization: Bearer abd_local_drone" -F image=@bed_1.jpg http://localhost:8000/api/beds/1/inspections
 ```
 
 SAM 3's weights are gated. Once per machine, accept the licence at
@@ -47,9 +94,11 @@ A drone bridge on the laptop joined to the Tello's Wi-Fi connects to `/api/drone
 sends each camera frame as a JPEG (binary message) and `{"battery_pct", "height_cm",
 "flight_time_s"}` as JSON text about once a second. The bridge is the ROS node
 `aerobloom_bridge/dashboard_bridge` (`drone/ros2_ws`), started by the camera launch. The dashboard polls
-`GET /api/drone/status`, plays `GET /api/drone/stream` (MJPEG) in an `<img>`, and
+`GET /api/drone/status?garden_id=…`, plays `GET /api/drone/stream?access_token=…&garden_id=…` (MJPEG) in an `<img>`, and
 `POST /api/drone/photo` runs the current frame through SAM 3 as an inspection of a bed.
-Nothing is stored except those photos. One bridge at a time; a second is refused.
+Nothing is stored except those photos. One bridge at a time; a second is refused. The
+bridge signs in with a drone token, so the camera only shows under that garden (the dashboard
+sends the garden it's showing), for its members, and takes photos only of its beds.
 
 The Tello's Wi-Fi has no internet or LAN, so either run the backend on the same laptop as
 the bridge (the default, `localhost`), give that laptop a second network adapter, or put

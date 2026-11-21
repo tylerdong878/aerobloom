@@ -1,17 +1,18 @@
 """Inspection photos: find the plants with SAM 3 and keep the photo with their outlines.
 
-Photos come from a phone or laptop on the dashboard, or from the drone camera (see drone.py).
+Photos come only from the drone: the photos its ground station uploads after an inspection
+flight, or the live camera's current frame (see drone.py).
+The photo goes to Supabase Storage as a media row; the inspection holds what SAM 3 found.
 """
 
-import json
-import sqlite3
 import threading
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Any
 
 import cv2
 from aerobloom_processing import (
+    CHECKPOINT,
     Frame,
     FrameResult,
     analyse_frame,
@@ -19,11 +20,14 @@ from aerobloom_processing import (
     load_model,
 )
 from fastapi import APIRouter, Form, HTTPException, Query, Response, UploadFile
-from fastapi.responses import FileResponse
 from huggingface_hub import get_token
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
-from database import connect, media_dir
+import storage
+from auth import CurrentUser, User
+from database import Db, connect
+from devices import CallingDevice, Drone
 from routers.activity import record_event
 from routers.garden import bed_or_404
 
@@ -50,9 +54,9 @@ class InspectedPlant(BaseModel):
 class Inspection(BaseModel):
     id: int
     bed_id: int
-    mission_id: int | None
+    flight_id: int | None
     ts: datetime
-    image_url: str | None
+    image_url: str | None  # signed, so it works in an <img> for about an hour
     source: str | None  # the photo's original file name
     width: int | None  # image size in pixels, the space plant outlines are in
     height: int | None
@@ -60,42 +64,40 @@ class Inspection(BaseModel):
     plants: list[InspectedPlant]
 
 
-def _inspection(row: sqlite3.Row) -> Inspection:
-    return Inspection(
-        id=row["id"],
-        bed_id=row["bed_id"],
-        mission_id=row["mission_id"],
-        ts=datetime.fromisoformat(row["ts"]),
-        image_url=f"/api/inspections/{row['id']}/image" if row["image_path"] else None,
-        source=row["source"],
-        width=row["width"],
-        height=row["height"],
-        plant_count=row["plant_count"],
-        plants=json.loads(row["plants"]) if row["plants"] else [],
-    )
+_SELECT = """SELECT i.*, m.storage_path, m.uploaded_at, m.source, m.width, m.height
+             FROM inspections i JOIN media m ON m.id = i.media_id"""
+
+
+def _inspections(rows: list[dict[str, Any]]) -> list[Inspection]:
+    urls = storage.signed_urls([r["storage_path"] for r in rows if r["uploaded_at"]])
+    return [
+        Inspection.model_validate({**row, "image_url": urls.get(row["storage_path"])})
+        for row in rows
+    ]
 
 
 @router.get("/beds/{bed_id}/inspections", response_model=list[Inspection])
 def bed_inspections(
     bed_id: int,
+    user: CurrentUser,
     days: int | None = Query(None, ge=1, le=365),
     limit: int = Query(8, ge=1, le=500),
 ):
     """With days: everything in that window, oldest first (for charts). Otherwise the latest few."""
-    with connect() as db:
+    with connect(user) as db:
         _ = bed_or_404(db, bed_id)
         if days:
-            since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+            since = datetime.now(UTC) - timedelta(days=days)
             rows = db.execute(
-                "SELECT * FROM inspections WHERE bed_id = ? AND ts >= ? ORDER BY ts",
+                f"{_SELECT} WHERE i.bed_id = %s AND i.ts >= %s ORDER BY i.ts",
                 (bed_id, since),
             ).fetchall()
         else:
             rows = db.execute(
-                "SELECT * FROM inspections WHERE bed_id = ? ORDER BY ts DESC LIMIT ?",
+                f"{_SELECT} WHERE i.bed_id = %s ORDER BY i.ts DESC LIMIT %s",
                 (bed_id, limit),
             ).fetchall()
-    return [_inspection(r) for r in rows]
+    return _inspections(rows)
 
 
 # Sync on purpose: FastAPI runs it in a worker thread, so analysis doesn't block the server.
@@ -103,6 +105,7 @@ def bed_inspections(
 def inspect_photo(
     bed_id: int,
     image: UploadFile,
+    drone: Drone,
     taken_at: Annotated[
         datetime | None,
         Form(description="When the photo was taken. Defaults to now."),
@@ -110,20 +113,26 @@ def inspect_photo(
 ):
     """Find the plants in a photo of this bed and save it with their outlines.
 
+    The drone's ground station calls this with its device token, after a flight.
     Well under a second on a GPU, tens of seconds on a CPU, and the first photo after a
     restart also waits for the model to load. A photo with no plants in it isn't saved.
     """
     return inspect_image(
-        bed_id, image.file.read(), image.filename or "photo.jpg", taken_at
+        drone, bed_id, image.file.read(), image.filename or "photo.jpg", taken_at
     )
 
 
 def inspect_image(
-    bed_id: int, data: bytes, name: str, taken_at: datetime | None = None
+    caller: User | CallingDevice,
+    bed_id: int,
+    data: bytes,
+    name: str,
+    taken_at: datetime | None = None,
 ) -> Inspection:
-    """Run SAM 3 on an encoded image and save it as an inspection of the bed."""
-    with connect() as db:
-        _ = bed_or_404(db, bed_id)
+    """Run SAM 3 on a drone photo of the bed and save it as an inspection: from the ground
+    station after a flight, or the live camera's frame when a user asks for one."""
+    with _connect(caller) as db:
+        garden_id = _bed_garden(db, caller, bed_id)
     try:
         frame = _shrink(decode_image(data, source=name))
     except ValueError as error:
@@ -143,10 +152,9 @@ def inspect_image(
     )
     if not ok:
         raise HTTPException(500, "Couldn't save the photo.")
-    relative = f"inspections/{uuid.uuid4().hex}.jpg"
-    path = media_dir() / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _ = path.write_bytes(jpeg.tobytes())
+    photo = jpeg.tobytes()
+    path = f"{garden_id}/beds/{bed_id}/{uuid.uuid4().hex}.jpg"
+    storage.upload(path, photo, "image/jpeg")
 
     plants = [
         InspectedPlant(
@@ -156,65 +164,79 @@ def inspect_image(
         for plant in result.plants
     ]
     count = len(plants)
+    ts = taken_at or datetime.now(UTC)
     try:
-        with connect() as db:
-            _ = bed_or_404(db, bed_id)  # it may have been deleted during the analysis
-            cursor = db.execute(
-                """INSERT INTO inspections
-                   (bed_id, ts, image_path, plant_count, plants, width, height, source)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        with _connect(caller) as db:
+            _ = _bed_garden(db, caller, bed_id)  # it may have been deleted during the analysis
+            media = db.execute(
+                """INSERT INTO media (garden_id, kind, bed_id, storage_path, content_type, bytes,
+                                      width, height, source, captured_at, uploaded_at)
+                   VALUES (%s, 'bed_photo', %s, %s, 'image/jpeg', %s, %s, %s, %s, %s, now())
+                   RETURNING id""",
                 (
+                    garden_id,
                     bed_id,
-                    (taken_at or datetime.now(UTC)).astimezone(UTC).isoformat(),
-                    relative,
-                    count,
-                    json.dumps(plants),
+                    path,
+                    len(photo),
                     result.width,
                     result.height,
                     name,
+                    ts,
                 ),
-            )
+            ).fetchone()
+            assert media is not None
+            inspection = db.execute(
+                """INSERT INTO inspections (garden_id, bed_id, media_id, ts, model, model_version, plant_count, plants)
+                   VALUES (%s, %s, %s, %s, 'sam3', %s, %s, %s) RETURNING id""",
+                (garden_id, bed_id, media["id"], ts, CHECKPOINT, count, Jsonb(plants)),
+            ).fetchone()
+            assert inspection is not None
             record_event(
                 db,
+                garden_id,
                 "inspect",
                 f"Photo {name}, {count} {'plant' if count == 1 else 'plants'}",
                 "Inspected",
                 bed_id,
             )
             row = db.execute(
-                "SELECT * FROM inspections WHERE id = ?", (cursor.lastrowid,)
+                f"{_SELECT} WHERE i.id = %s", (inspection["id"],)
             ).fetchone()
     except BaseException:
-        path.unlink(missing_ok=True)
+        storage.remove([path])
         raise
-    return _inspection(row)
-
-
-@router.get("/inspections/{inspection_id}/image", response_class=FileResponse)
-def inspection_image(inspection_id: int):
-    with connect() as db:
-        row = db.execute(
-            "SELECT image_path FROM inspections WHERE id = ?", (inspection_id,)
-        ).fetchone()
-    path = media_dir() / row["image_path"] if row and row["image_path"] else None
-    if path is None or not path.is_file():
-        raise HTTPException(404, "No image for this inspection")
-    return FileResponse(path)
+    assert row is not None
+    return _inspections([row])[0]
 
 
 @router.delete("/inspections/{inspection_id}", status_code=204, response_class=Response)
-def delete_inspection(inspection_id: int):
+def delete_inspection(inspection_id: int, user: CurrentUser):
     """Removes the inspection and its photo, such as a blurry shot. History events stay."""
-    with connect() as db:
+    with connect(user) as db:
         row = db.execute(
-            "SELECT image_path FROM inspections WHERE id = ?", (inspection_id,)
+            "SELECT media_id FROM inspections WHERE id = %s", (inspection_id,)
         ).fetchone()
         if row is None:
             raise HTTPException(404, f"Inspection {inspection_id} not found")
-        _ = db.execute("DELETE FROM inspections WHERE id = ?", (inspection_id,))
-    if row["image_path"]:
-        (media_dir() / row["image_path"]).unlink(missing_ok=True)
+        # The inspection goes with its photo
+        photo = db.execute(
+            "DELETE FROM media WHERE id = %s RETURNING storage_path", (row["media_id"],)
+        ).fetchone()
+    if photo is not None:
+        storage.remove([photo["storage_path"]])
     return Response(status_code=204)
+
+
+def _connect(caller: User | CallingDevice):
+    # A device runs as the backend, so _bed_garden keeps it to its own garden.
+    return connect(caller if isinstance(caller, User) else None)
+
+
+def _bed_garden(db: Db, caller: User | CallingDevice, bed_id: int) -> int:
+    garden_id = bed_or_404(db, bed_id).garden_id
+    if isinstance(caller, CallingDevice) and garden_id != caller.garden_id:
+        raise HTTPException(404, f"Bed {bed_id} not found")
+    return garden_id
 
 
 def _shrink(frame: Frame) -> Frame:
