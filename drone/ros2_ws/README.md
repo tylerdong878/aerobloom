@@ -22,11 +22,15 @@ CMake even in an otherwise all-Python workspace.
 ```bash
 source /opt/ros/jazzy/setup.bash
 cd drone/ros2_ws
-bash ../setup_box.sh                                 # first time only: djitellopy, av, pip for the nodes
-rosdep install --from-paths src --ignore-src -r -y   # first time only
+bash ../setup_box.sh                                 # djitellopy, av, pip for the nodes
+rosdep install --from-paths src --ignore-src -r -y
 colcon build --symlink-install
 source install/setup.bash
 ```
+
+Run all four the first time, and again after pulling changes to `setup_box.sh` or a
+`package.xml` (new dependencies, e.g. `python3-requests` for `video_uploader`). They skip
+what's already installed.
 
 The nodes run with the system `/usr/bin/python3`, not `.venv-ros`, so `setup_box.sh`
 installs `djitellopy` for the system Python too. It has no rosdep key, so it's installed
@@ -279,13 +283,20 @@ trajectory optimization; its own controller handles attitude and thrust.
 Height comes from the Tello's own sensor (`h`, measured from takeoff with its downward ToF
 and barometer), not VSLAM, whose heights from monocular depth drift by a metre or more;
 x, y and heading still come from VSLAM (`aerobloom_navigation/drone_pose.py`). That
-assumes it took off from the floor; from a dock on a table, set `takeoff_height` to the
-dock's height on both `/navigator` and `/inspector`. RViz still draws VSLAM's height.
+assumes it took off from the floor; from a dock on a table, launch with
+`takeoff_height:=<dock height in m>`, which sets it on both the navigator and the
+inspector. RViz still draws VSLAM's height. The floor is estimated from the map: check the
+navigator's `Floor at z=` log line against the floor in RViz, since every height is
+measured from it.
 
 Safety:
 - Teleop shows `AUTO` while the navigator flies. Any movement key cancels the goal and
   gives you control back, as do `L`, `Backspace` and `Esc`.
 - If VSLAM stops tracking the drone hovers, and gives up the goal after 8 s.
+- When tracking comes back, odometry carries on from its last good pose
+  (`Odom/ResetCountdown 1`), so the drone's place on the map is off by however far it
+  moved while lost, until RTAB-Map next matches the camera to the map. Fly slowly and keep
+  mapped things or checkpoint tags in view.
 - Unseen space costs 4x (`unseen_cost`; 0 forbids it). Maps made before ray tracing have
   no free-space layer, so there everything not occupied counts as seen.
 
@@ -316,11 +327,26 @@ What each tag marks (dock 0, checkpoints 1-10, plants 20-29 and their dashboard 
 move order, every state's timeout, ...) are in `aerobloom_bringup/config/inspection.yaml`
 and can be changed live with `ros2 param set /inspector ...`.
 
+Before taking off, the inspector checks what would otherwise only fail in the air: the
+Tello's state is coming in, the navigator and video_recorder are up, there's a map, the
+plant's tag is on it, and the square can keep `pattern.min_tof_cm` (50 cm) over the floor.
+The square comes down 20 cm below the aim, so aim at least 70 cm up; for a tag 30 cm up,
+`aim_cm: [0, 40]`. A little short, it flies the square up to `pattern.max_lift_cm` (20 cm)
+higher; far too low, it refuses and says which `aim_cm` would work. These checks fail as
+`TAKEOFF: ...` with the drone still on the ground.
+
+Once up, it waits for RTAB-Map to have matched the camera to the map in the last 30 s (a
+loop closure, a nearby node or a tag on `/rtabmap/info`; `localization_max_age`), since
+odometry alone drifts from the map. If that doesn't happen within `timeout.takeoff`
+(40 s), it lands back where it took off, or, if teleop took it off, hovers for you. On the
+dry run and the sim there's no RTAB-Map, so it doesn't wait;
+`ros2 param set /inspector localization_topic ""` turns the wait off on the real drone.
+
 States: TAKEOFF (if landed) -> NAVIGATE (`nav/go_to` to a standoff facing the tag) ->
 VERIFY_TAG (5 sightings in a row of the right ID; looks 30° each way if it can't see it;
 never films another tag) -> ALIGN (centres the tag at the standoff distance, square to
 it) -> RECORD_START (checks the square keeps `pattern.clearance` from the map and enough
-height over the floor, starts the recorder) -> PATTERN (closed loop on the drone's pose,
+height over the ground by the ToF, raising it if needed, starts the recorder) -> PATTERN (closed loop on the drone's pose,
 dwelling at each corner) -> RECORD_STOP -> RETURN_TO_DOCK -> LAND -> DELIVER.
 
 - Teleop shows `AUTO` while it runs; any movement key or cancelling the action stops it
@@ -363,6 +389,54 @@ ros2 param set /inspector skip_to PATTERN    # just the square, right where it i
   reports no height.
 - `skip_to`: `VERIFY_TAG` or `ALIGN` start in front of the tag, `PATTERN` flies only the
   square where the drone is (still checked against the map). Set it back with `""`.
+
+#### Checklist for a real inspection
+
+Once per laptop, and again when something changes:
+
+1. Build as in [Build](#build), again after pulls.
+2. The dashboard (`app/backend/README.md`): `supabase start` in `app/`, `.env` in
+   `app/backend`, `uv run fastapi dev main.py`, and `pnpm dev` in `app/frontend`. Export
+   the drone's token where you launch ROS: `export AEROBLOOM_DEVICE_TOKEN=abd_...` (the
+   local seed's is `abd_local_drone`, for its Demo garden).
+   On Fedora, outside the distrobox: the Supabase CLI from the `.rpm` on its GitHub
+   releases (or `npx supabase`), on the Podman that distrobox already uses:
+   `systemctl --user enable --now podman.socket` and
+   `export DOCKER_HOST=unix:///run/user/$UID/podman/podman.sock` before `supabase start`
+   (if its log container still trips on the socket or SELinux,
+   `supabase start -x vector,logflare`). The first start downloads the images; after
+   that it starts offline (`export SUPABASE_TELEMETRY_DISABLED=1` stops it trying to
+   phone home). Every service wants about 7 GB of RAM; `-x studio,imgproxy,edge-runtime`
+   saves some. Check the dashboard still loads after joining the Tello's WiFi.
+3. SAM 3, while online: accept the licence at https://huggingface.co/facebook/sam3 (it can
+   take a while to be approved), `uv run hf auth login` in `app/backend`, then inspect one
+   photo with the `curl` in `app/backend/README.md` so the ~3.5 GB download is done before
+   flying. The Tello's WiFi has no internet.
+4. The map: the plant's tag in `maps/<map>/tag_poses.yaml` (scan it in, then `export_map`),
+   and `waypoint save home` hovering over the dock.
+5. `tag_roles.yaml`: the plant's `bed_id` is a bed in the drone's garden, and `aim_cm` puts
+   the aim 70+ cm above the floor (see above). With `--symlink-install` edits apply on the
+   next launch.
+6. With a second network adapter for internet, stop the Tello's WiFi taking the default
+   route: `nmcli con mod <tello connection> ipv4.never-default yes ipv6.never-default yes`,
+   reconnect, and check `ip route` shows the default route on the other adapter.
+
+Each flight:
+
+1. On the Schedule page, turn off inspection flights you don't want: scheduled flights fly
+   the real drone, and the local seed has an active daily one at 07:30.
+2. Start the dashboard, then `navigation.launch.py map:=<map>` (`takeoff_height:=` for a
+   raised dock) and `keyboard_teleop` in another shell. Power the Tello on last: left
+   idle, it overheats and shuts off within a couple of minutes.
+3. Take off with teleop facing something you mapped, wait until the drone shows up in the
+   right place in RViz, then fly to the bed from the dashboard (or `send_goal`). Keep a
+   hand on teleop: any movement key takes over, and some failures leave it hovering.
+   Flying straight from the dock works too if it faces something mapped: it waits up to
+   40 s for RTAB-Map to localize, else lands again.
+4. Plan on 6-8 minutes of flying per battery: `min_battery` sends it home at 20% and the
+   Tello lands itself at about 10%.
+5. Light it brightly and evenly, like during the scan, and fly over a textured floor:
+   the Tello's own position hold drifts over plain or shiny floors.
 
 Tests (the mission tests fly whole inspections on the pretend drone, about a minute):
 
