@@ -121,7 +121,7 @@ need to upload again if you change the code or `secrets.h`.
 ## Soil moisture and the pump
 
 The backend already takes these, all optional, next to the BME280 and AS7341 values
-(`Reading` in `app/backend/routers/monitoring.py`):
+(`Measurements` in `app/backend/routers/monitoring.py`):
 
 | Field | What |
 | --- | --- |
@@ -131,8 +131,9 @@ The backend already takes these, all optional, next to the BME280 and AS7341 val
 | `measured_at` | Its own clock, ISO 8601 with the UTC offset (for quiet hours and runs a day) |
 
 With `pump: true`, the reply to each reading (still `201`) has `water_seconds`: run the
-pump that long now, 0 most of the time. In the dashboard, set the bed's Caretaker to this
-board's `device_id` so its readings and pump belong to that bed. `sim/src/sim/caretaker.py`
+pump that long now, 0 most of the time. In the dashboard, pick this board as the bed's
+Caretaker (Edit bed) so its soil readings and pump belong to that bed; the backend knows
+the board by its `DEVICE_TOKEN`, so any `device_id` in the JSON is ignored. `sim/src/sim/caretaker.py`
 is a working example of the whole exchange.
 
 ## Versions
