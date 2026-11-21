@@ -200,6 +200,20 @@ To check localization before flying, carry the drone (motors off) from where the
 started, facing a tag; it is localized once `ros2 run tf2_ros tf2_echo map base_link`
 prints a pose and `base_link` shows up in the right place in RViz.
 
+If it won't localize, `ros2 topic echo /rtabmap/info --field loop_closure_id` (also
+`proximity_detection_id`, `landmark_id`) shows each match with the map as a non-zero id.
+RTAB-Map holds back the first match after it starts or after tracking was lost, so it
+takes two. Tags count from up to 3 m (`Marker/MaxRange`); their pose comes from their
+corners and the 0.15 m size, not from the predicted depth.
+- Tags seen (`landmark_id`) but it still won't localize: RTAB-Map's author suggests
+  `navigation.launch.py map:=lab rtabmap_args:='--RGBD/LocalizationPriorError 0.01'`.
+  `rtabmap_args` adds any RTAB-Map parameter, last, so it wins.
+- The Tello's camera is very different from the phone. For that, he suggests SIFT, which
+  copes better with a different resolution and field of view: reprocess as above into a
+  new folder with `--Kp/DetectorStrategy 1 --Vis/FeatureType 1` (no `GFTT/QualityLevel`),
+  copy over `waypoints.yaml`, run `export_map`, and compare. Odometry then uses SIFT too,
+  so check it keeps up.
+
 #### Tello state and odometry
 
 `camera_feed_publisher` publishes the raw state packet on `tello/state`
@@ -336,7 +350,8 @@ higher; far too low, it refuses and says which `aim_cm` would work. These checks
 `TAKEOFF: ...` with the drone still on the ground.
 
 Once up, it waits for RTAB-Map to have matched the camera to the map in the last 30 s (a
-loop closure, a nearby node or a tag on `/rtabmap/info`; `localization_max_age`), since
+loop closure, a nearby node or a tag on `/rtabmap/info`, each only if RTAB-Map accepted
+it; `localization_max_age`), since
 odometry alone drifts from the map. If that doesn't happen within `timeout.takeoff`
 (40 s), it lands back where it took off, or, if teleop took it off, hovers for you. On the
 dry run and the sim there's no RTAB-Map, so it doesn't wait;
@@ -399,19 +414,33 @@ Once per laptop, and again when something changes:
    `app/backend`, `uv run fastapi dev main.py`, and `pnpm dev` in `app/frontend`. Export
    the drone's token where you launch ROS: `export AEROBLOOM_DEVICE_TOKEN=abd_...` (the
    local seed's is `abd_local_drone`, for its Demo garden).
-   On Fedora, outside the distrobox: the Supabase CLI from the `.rpm` on its GitHub
-   releases (or `npx supabase`), on the Podman that distrobox already uses:
-   `systemctl --user enable --now podman.socket` and
-   `export DOCKER_HOST=unix:///run/user/$UID/podman/podman.sock` before `supabase start`
-   (if its log container still trips on the socket or SELinux,
-   `supabase start -x vector,logflare`). The first start downloads the images; after
-   that it starts offline (`export SUPABASE_TELEMETRY_DISABLED=1` stops it trying to
-   phone home). Every service wants about 7 GB of RAM; `-x studio,imgproxy,edge-runtime`
-   saves some. Check the dashboard still loads after joining the Tello's WiFi.
+   On Fedora, outside the distrobox: the Supabase CLI, 2.112 or newer (older ones fail
+   under SELinux on Fedora), from the `.rpm` on its GitHub releases or `npx supabase`, on
+   the Podman that distrobox already uses:
+
+   ```bash
+   systemctl --user enable --now podman.socket          # once
+   export DOCKER_HOST=unix:///run/user/$UID/podman/podman.sock
+   export SUPABASE_TELEMETRY_DISABLED=1 SUPABASE_NO_UPDATE_NOTIFIER=1
+   supabase start -x edge-runtime,logflare,vector       # in app/
+   ```
+
+   The app has no edge functions, and the other two only feed Studio's Logs page; leaving
+   them out saves memory (every service wants about 7 GB of RAM) and the Podman socket
+   mount that SELinux can trip on. The first start downloads the images, on real
+   internet; after that it starts offline. Podman's networking takes the laptop's
+   addresses when it starts; that only breaks containers calling the laptop, which
+   this app doesn't do, so the dashboard should keep working when the WiFi changes to the
+   Tello's. Check it does; if not, `supabase stop && supabase start` (the data is kept).
 3. SAM 3, while online: accept the licence at https://huggingface.co/facebook/sam3 (it can
    take a while to be approved), `uv run hf auth login` in `app/backend`, then inspect one
    photo with the `curl` in `app/backend/README.md` so the ~3.5 GB download is done before
-   flying. The Tello's WiFi has no internet.
+   flying. The Tello's WiFi has no internet, so then `export HF_HUB_OFFLINE=1` in the
+   backend's shell and in the ROS shell: both load models with transformers, which
+   otherwise checks every file online first and, with no internet, takes minutes. (The
+   depth model downloaded the first time VSLAM ran.) SAM 3 runs in full precision and
+   needs roughly 6-9 GB of GPU memory next to the depth model; check `nvidia-smi`. Short
+   of that the photos fail to process, and the uploader keeps retrying them.
 4. The map: the plant's tag in `maps/<map>/tag_poses.yaml` (scan it in, then `export_map`),
    and `waypoint save home` hovering over the dock.
 5. `tag_roles.yaml`: the plant's `bed_id` is a bed in the drone's garden, and `aim_cm` puts
