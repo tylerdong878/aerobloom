@@ -65,6 +65,18 @@ runs in `vslam.launch.py` and `navigation.launch.py` too, since they include the
 launch. Without a backend it just retries quietly. On its own:
 `ros2 run aerobloom_bridge dashboard_bridge`.
 
+The backend only takes the stream and the inspection photos from a paired drone. Get the
+drone's token once, in `app/backend`: `uv run issue_device_token.py <garden_id>
+ground-station --kind drone` (the local seed's is `abd_local_drone`). Then export it in the
+shell you launch from, or in `~/.bashrc`:
+
+```bash
+export AEROBLOOM_DEVICE_TOKEN=abd_...
+```
+
+Without it both nodes warn at startup, and the backend refuses them (403 on the stream,
+401 on uploads).
+
 The Tello's WiFi reaches nothing else, so run the backend on the same laptop (the
 default, `localhost:8000`), or give the laptop a second network adapter and pass
 `backend:=http://<address>:8000`. `dashboard:=false` leaves the bridge out.
@@ -326,7 +338,8 @@ sidecar: plant, tag, map, the square's settings, duration, frame counts and the 
 `bag:=true` on it also records a rosbag of the camera, TF, Tello state and tag
 detections. After landing, `video_uploader` (`aerobloom_bridge`) posts each photo to the
 dashboard backend (`POST /api/beds/<bed_id>/inspections`, `backend:=` on the launch,
-default `http://localhost:8000`), to the bed set for that plant in `tag_roles.yaml`;
+default `http://localhost:8000`, signed in with `AEROBLOOM_DEVICE_TOKEN` as in Dashboard
+above), to the bed set for that plant in `tag_roles.yaml`;
 SAM 3 outlines the plants and the photos show up under that bed. It retries until the
 backend answers, marks the sidecar `uploaded`, and keeps the local files. Photos with no
 plants found are skipped; the video stays on the laptop (the backend takes photos only).
@@ -386,9 +399,10 @@ ros2 action send_goal --feedback /inspect_plant \
 It takes off from the pad, inspects and lands again in about a minute and a half; the
 photos and video go to `media/sim_inspections/`, kept apart from the real drone's.
 
-With the dashboard backend in sim mode (`AEROBLOOM_SIM=1`, see `app/backend/README.md`)
-its beds are the sim's five, `bed_id` 1-5 for `plant_1`-`plant_5` (tags 20-24) in
-`aerobloom_sim/config/tag_roles.yaml`. The dashboard shows the sim camera live, "Fly to
+With the dashboard's Simulation garden (`uv run seed_sim_garden.py <email>` in
+`app/backend`, see its README), its five beds are the sim's: the launch fills their ids into
+`aerobloom_sim/config/tag_roles.yaml` for `plant_1`-`plant_5` (tags 20-24), and gives the
+drone nodes the sim drone's token, both from `sim/garden.json`. The dashboard shows the sim camera live, "Fly to
 Bed N and inspect" sends the drone, the schedule's inspection flights fly the beds on
 their own, and the photos land on the bed with SAM 3's plant outlines. The launch also
 runs the simulated garden, the `garden` node: its clock, season and weather, and the

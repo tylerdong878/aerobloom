@@ -2,15 +2,16 @@
 
 import csv
 import io
-import sqlite3
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Query
 from fastapi.responses import Response
+from psycopg import sql
 from pydantic import BaseModel
 
-from database import connect
+from auth import CurrentUser
+from database import Db, connect, garden_or_404
 
 router = APIRouter(prefix="/api", tags=["activity"])
 
@@ -32,36 +33,42 @@ class EventPage(BaseModel):
 
 
 def record_event(
-    db: sqlite3.Connection,
+    db: Db,
+    garden_id: int,
     type: EventType,
     detail: str,
     result: str,
     bed_id: int | None = None,
 ):
-    """Add a row to the history. Other routers call this inside their own transaction."""
+    """Add a row to the history. Other routers call this inside their own transaction;
+    the user it runs as is recorded as the actor."""
     _ = db.execute(
-        "INSERT INTO events (ts, type, bed_id, detail, result) VALUES (?, ?, ?, ?, ?)",
-        (datetime.now(UTC).isoformat(), type, bed_id, detail, result),
+        "INSERT INTO events (garden_id, type, bed_id, detail, result) VALUES (%s, %s, %s, %s, %s)",
+        (garden_id, type, bed_id, detail, result),
     )
 
 
-def _query(type: EventType | None, bed: int | None):
-    clauses, params = [], []
+def _query(
+    garden_id: int, type: EventType | None, bed: int | None
+) -> tuple[sql.Composed, list[object]]:
+    clauses = [sql.SQL("garden_id = %s")]
+    params: list[object] = [garden_id]
     if type:
-        clauses.append("type = ?")
+        clauses.append(sql.SQL("type = %s"))
         params.append(type)
     if bed:
-        clauses.append("bed_id = ?")
+        clauses.append(sql.SQL("bed_id = %s"))
         params.append(bed)
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    return (
-        f"SELECT id, ts, type, bed_id, detail, result FROM events {where} ORDER BY id DESC",
-        params,
-    )
+    query = sql.SQL(
+        "SELECT id, ts, type, bed_id, detail, result FROM events WHERE {} ORDER BY id DESC"
+    ).format(sql.SQL(" AND ").join(clauses))
+    return query, params
 
 
-@router.get("/events", response_model=EventPage)
+@router.get("/gardens/{garden_id}/events", response_model=EventPage)
 def list_events(
+    garden_id: int,
+    user: CurrentUser,
     type: EventType | None = None,
     bed: int | None = None,
     cursor: str | None = None,
@@ -69,29 +76,37 @@ def list_events(
 ):
     """Newest first. Pass next_cursor back as cursor for the next page."""
     offset = int(cursor) if cursor and cursor.isdigit() else 0
-    sql, params = _query(type, bed)
-    with connect() as db:
+    query, params = _query(garden_id, type, bed)
+    with connect(user) as db:
+        _ = garden_or_404(db, garden_id)
         rows = db.execute(
-            f"{sql} LIMIT ? OFFSET ?", (*params, limit + 1, offset)
+            query + sql.SQL(" LIMIT %s OFFSET %s"), (*params, limit + 1, offset)
         ).fetchall()
-    items = [HistoryEvent.model_validate(dict(row)) for row in rows[:limit]]
+    items = [HistoryEvent.model_validate(row) for row in rows[:limit]]
     return EventPage(
         items=items, next_cursor=str(offset + limit) if len(rows) > limit else None
     )
 
 
-@router.get("/events.csv", response_class=Response)
-def export_events(type: EventType | None = None):
+@router.get("/gardens/{garden_id}/events.csv", response_class=Response)
+def export_events(garden_id: int, user: CurrentUser, type: EventType | None = None):
     """The whole history (or one type of event) as a CSV download."""
-    sql, params = _query(type, None)
-    with connect() as db:
-        rows = db.execute(sql, params).fetchall()
+    query, params = _query(garden_id, type, None)
+    with connect(user) as db:
+        _ = garden_or_404(db, garden_id)
+        rows = db.execute(query, params).fetchall()
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(["ts", "type", "bed_id", "detail", "result"])
     for row in rows:
         writer.writerow(
-            [row["ts"], row["type"], row["bed_id"] or "", row["detail"], row["result"]]
+            [
+                row["ts"].isoformat(),
+                row["type"],
+                row["bed_id"] or "",
+                row["detail"],
+                row["result"],
+            ]
         )
     return Response(
         out.getvalue(),

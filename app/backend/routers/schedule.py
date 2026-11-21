@@ -1,39 +1,54 @@
-"""Watering mode, rules and inspection flight times."""
+"""Watering mode, rules and inspection flight times, one set per garden."""
 
-from datetime import UTC, date, datetime, timedelta
-from typing import Literal
+from datetime import date, datetime, time, timedelta, tzinfo
+from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from database import connect
+from auth import CurrentUser
+from database import Db, connect, garden_or_404, require_owner
 
 router = APIRouter(prefix="/api", tags=["schedule"])
 
 Days = Literal["daily", "weekdays", "weekends"]
+# A time of day in the garden's time zone, "07:30"
+Clock = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+# Defaults only apply to what's sent; responses always have every field, and the
+# generated TypeScript types say so.
+DEFAULTS_IN_RESPONSES = ConfigDict(json_schema_serialization_defaults_required=True)
 
 
 class Rules(BaseModel):
-    quiet_start: str = "22:00"
-    quiet_end: str = "06:00"
+    model_config = DEFAULTS_IN_RESPONSES
+
+    quiet_start: Clock = "22:00"
+    quiet_end: Clock = "06:00"
     max_runs_per_day: int = Field(default=3, ge=1, le=10)
 
 
 class FixedTimes(BaseModel):
-    time: str = "07:00"
+    model_config = DEFAULTS_IN_RESPONSES
+
+    time: Clock = "07:00"
     # 0 is Sunday, like JavaScript's Date.getDay()
-    days: list[int] = Field(default_factory=lambda: [1, 3, 5])
+    days: list[Annotated[int, Field(ge=0, le=6)]] = Field(
+        default_factory=lambda: [1, 3, 5]
+    )
 
 
 class InspectionFlight(BaseModel):
-    id: int
-    time: str
+    id: int  # new flights can use any number not already taken; they get a real id on save
+    time: Clock
     days: Days
     scope: Literal["all", "flagged"]
     active: bool
 
 
 class ScheduleSettings(BaseModel):
+    model_config = DEFAULTS_IN_RESPONSES
+
     mode: Literal["smart", "fixed"] = "smart"
     rules: Rules = Field(default_factory=lambda: Rules())
     fixed: FixedTimes = Field(default_factory=lambda: FixedTimes())
@@ -59,14 +74,40 @@ class ScheduleUpdate(BaseModel):
     flights: list[InspectionFlight] | None = None
 
 
-def load_settings() -> ScheduleSettings:
-    with connect() as db:
-        row = db.execute("SELECT value FROM settings WHERE key = 'schedule'").fetchone()
-    return (
-        ScheduleSettings.model_validate_json(row["value"])
-        if row
-        else ScheduleSettings()
+def _hhmm(value: time) -> str:
+    return value.strftime("%H:%M")
+
+
+def garden_zone(db: Db, garden_id: int) -> ZoneInfo:
+    """The garden's time zone, if the user is in it."""
+    return ZoneInfo(garden_or_404(db, garden_id)["timezone"])
+
+
+def load_settings(db: Db, garden_id: int) -> ScheduleSettings:
+    row = db.execute(
+        "SELECT * FROM watering_settings WHERE garden_id = %s", (garden_id,)
+    ).fetchone()
+    flights = db.execute(
+        "SELECT id, time, days, scope, active FROM flight_schedules WHERE garden_id = %s ORDER BY time, id",
+        (garden_id,),
+    ).fetchall()
+    settings = ScheduleSettings(
+        flights=[
+            InspectionFlight.model_validate({**flight, "time": _hhmm(flight["time"])})
+            for flight in flights
+        ]
     )
+    if row is not None:
+        settings.mode = row["mode"]
+        settings.rules = Rules(
+            quiet_start=_hhmm(row["quiet_start"]),
+            quiet_end=_hhmm(row["quiet_end"]),
+            max_runs_per_day=row["max_runs_per_day"],
+        )
+        settings.fixed = FixedTimes(
+            time=_hhmm(row["fixed_time"]), days=row["fixed_days"]
+        )
+    return settings
 
 
 def _js_weekday(day: date) -> int:
@@ -82,9 +123,11 @@ def flight_runs_on(flight: InspectionFlight, day: date) -> bool:
     return True
 
 
-def next_flight(settings: ScheduleSettings) -> tuple[datetime, InspectionFlight] | None:
-    """The next active inspection flight, in local time."""
-    now = datetime.now().astimezone()
+def next_flight(
+    settings: ScheduleSettings, zone: tzinfo
+) -> tuple[datetime, InspectionFlight] | None:
+    """The next active inspection flight, in the garden's time."""
+    now = datetime.now(zone)
     best: tuple[datetime, InspectionFlight] | None = None
     for flight in settings.flights:
         if not flight.active:
@@ -92,15 +135,7 @@ def next_flight(settings: ScheduleSettings) -> tuple[datetime, InspectionFlight]
         hour, minute = (int(x) for x in flight.time.split(":"))
         for ahead in range(8):
             day = now.date() + timedelta(days=ahead)
-            at = now.replace(
-                year=day.year,
-                month=day.month,
-                day=day.day,
-                hour=hour,
-                minute=minute,
-                second=0,
-                microsecond=0,
-            )
+            at = datetime.combine(day, time(hour, minute), zone)
             if at > now and flight_runs_on(flight, day):
                 if best is None or at < best[0]:
                     best = (at, flight)
@@ -108,19 +143,25 @@ def next_flight(settings: ScheduleSettings) -> tuple[datetime, InspectionFlight]
     return best
 
 
-def _week(settings: ScheduleSettings) -> tuple[date, list[WeekCell]]:
-    today = datetime.now().astimezone().date()
+def _week(
+    db: Db, garden_id: int, settings: ScheduleSettings, zone: tzinfo
+) -> tuple[date, list[WeekCell]]:
+    today = datetime.now(zone).date()
     monday = today - timedelta(days=today.weekday())
-    start = datetime.combine(monday, datetime.min.time()).astimezone()
+    start = datetime.combine(monday, time(), zone)
     cells: list[WeekCell] = []
-    with connect() as db:
-        runs = db.execute(
-            "SELECT bed_id, ts, trigger FROM watering_runs WHERE ts >= ? ORDER BY ts",
-            (start.astimezone(UTC).isoformat(),),
-        ).fetchall()
-        bed_ids = [row["id"] for row in db.execute("SELECT id FROM beds ORDER BY id")]
+    runs = db.execute(
+        "SELECT bed_id, ts, trigger FROM watering_runs WHERE garden_id = %s AND ts >= %s ORDER BY ts",
+        (garden_id, start),
+    ).fetchall()
+    bed_ids = [
+        row["id"]
+        for row in db.execute(
+            "SELECT id FROM beds WHERE garden_id = %s ORDER BY id", (garden_id,)
+        )
+    ]
     for run in runs:
-        local = datetime.fromisoformat(run["ts"]).astimezone()
+        local = run["ts"].astimezone(zone)
         cells.append(
             WeekCell(
                 bed_id=run["bed_id"],
@@ -143,20 +184,66 @@ def _week(settings: ScheduleSettings) -> tuple[date, list[WeekCell]]:
     return monday, cells
 
 
-@router.get("/schedule", response_model=Schedule)
-def get_schedule():
-    settings = load_settings()
-    week_start, week = _week(settings)
+@router.get("/gardens/{garden_id}/schedule", response_model=Schedule)
+def get_schedule(garden_id: int, user: CurrentUser):
+    with connect(user) as db:
+        zone = garden_zone(db, garden_id)
+        settings = load_settings(db, garden_id)
+        week_start, week = _week(db, garden_id, settings, zone)
     return Schedule(**settings.model_dump(), week_start=week_start, week=week)
 
 
-@router.put("/schedule", response_model=Schedule)
-def update_schedule(update: ScheduleUpdate):
-    merged = {**load_settings().model_dump(), **update.model_dump(exclude_none=True)}
-    settings = ScheduleSettings.model_validate(merged)
-    with connect() as db:
+@router.put("/gardens/{garden_id}/schedule", response_model=Schedule)
+def update_schedule(garden_id: int, update: ScheduleUpdate, user: CurrentUser):
+    """Owners only. flights, when given, replaces the whole list."""
+    with connect(user) as db:
+        require_owner(db, garden_id, "change the schedule")
+        merged = {
+            **load_settings(db, garden_id).model_dump(),
+            **update.model_dump(exclude_none=True),
+        }
+        settings = ScheduleSettings.model_validate(merged)
         _ = db.execute(
-            "INSERT INTO settings (key, value) VALUES ('schedule', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (settings.model_dump_json(),),
+            """UPDATE watering_settings
+               SET mode = %s, quiet_start = %s, quiet_end = %s, max_runs_per_day = %s,
+                   fixed_time = %s, fixed_days = %s, updated_by = auth.uid(), updated_at = now()
+               WHERE garden_id = %s""",
+            (
+                settings.mode,
+                settings.rules.quiet_start,
+                settings.rules.quiet_end,
+                settings.rules.max_runs_per_day,
+                settings.fixed.time,
+                sorted(set(settings.fixed.days)),
+                garden_id,
+            ),
         )
-    return get_schedule()
+        if update.flights is not None:
+            _save_flights(db, garden_id, update.flights)
+    return get_schedule(garden_id, user)
+
+
+def _save_flights(db: Db, garden_id: int, flights: list[InspectionFlight]):
+    existing = {
+        row["id"]
+        for row in db.execute(
+            "SELECT id FROM flight_schedules WHERE garden_id = %s", (garden_id,)
+        )
+    }
+    kept = [flight.id for flight in flights if flight.id in existing]
+    _ = db.execute(
+        "DELETE FROM flight_schedules WHERE garden_id = %s AND NOT (id = ANY(%s))",
+        (garden_id, kept),
+    )
+    for flight in flights:
+        values = (flight.time, flight.days, flight.scope, flight.active)
+        if flight.id in existing:
+            _ = db.execute(
+                "UPDATE flight_schedules SET time = %s, days = %s, scope = %s, active = %s WHERE id = %s",
+                (*values, flight.id),
+            )
+        else:
+            _ = db.execute(
+                "INSERT INTO flight_schedules (garden_id, time, days, scope, active) VALUES (%s, %s, %s, %s, %s)",
+                (garden_id, *values),
+            )

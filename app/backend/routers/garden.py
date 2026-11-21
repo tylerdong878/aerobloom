@@ -1,24 +1,33 @@
 """Beds and everything recorded about them: sensor history, inspections and watering."""
 
-import sqlite3
-from datetime import UTC, date, datetime, timedelta
-from typing import Literal
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any, Literal, LiteralString
 
 from fastapi import APIRouter, HTTPException, Query, Response
-from pydantic import BaseModel, Field
+from psycopg import sql
+from psycopg.rows import DictRow
+from pydantic import BaseModel, ConfigDict, Field
 
+import storage
 import watering
-from database import connect, media_dir
-from routers.schedule import load_settings, next_flight
+from auth import CurrentUser
+from database import Db, connect
+from routers.schedule import garden_zone, load_settings, next_flight
 
 router = APIRouter(prefix="/api", tags=["garden"])
 
 GRID_COLUMNS = 3
-# Air readings older than this aren't shown as "now".
+# Readings older than this aren't shown as "now".
 FRESH_FOR = timedelta(hours=1)
+# Files that belong to a bed alone, deleted with it. Flight videos stay with their flight.
+BED_MEDIA = ("upload", "bed_photo", "bed_clip")
 
 
 class BedFields(BaseModel):
+    # Defaults only apply to what's sent; responses always have every field, and the
+    # generated TypeScript types say so.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     crop: str = Field(min_length=1, max_length=40)
     planted_on: date | None = None
     plant_count: int = Field(1, ge=1, le=99)
@@ -27,8 +36,10 @@ class BedFields(BaseModel):
     auto_water: bool = False
     # The drone waypoint saved next to this bed, e.g. "bed_1"
     waypoint: str | None = Field(None, max_length=40)
-    # The device_id of the Caretaker that measures and waters it
-    sensor_id: str | None = Field(None, max_length=40)
+    # The ArUco marker at the bed; unique in the garden
+    marker_id: int | None = Field(None, ge=0, le=999)
+    # The garden's Caretaker in this bed, for its soil moisture and pump
+    device_id: str | None = Field(None, max_length=64)
 
 
 class BedUpdate(BaseModel):
@@ -39,11 +50,13 @@ class BedUpdate(BaseModel):
     water_seconds: int | None = Field(None, ge=5, le=120)
     auto_water: bool | None = None
     waypoint: str | None = Field(None, max_length=40)
-    sensor_id: str | None = Field(None, max_length=40)
+    marker_id: int | None = Field(None, ge=0, le=999)
+    device_id: str | None = Field(None, max_length=64)
 
 
 class Bed(BedFields):
     id: int
+    garden_id: int
     row: int
     col: int
     x_m: float | None
@@ -59,7 +72,7 @@ class BedSnapshot(Bed):
     humidity_pct: float | None
     inspected_at: datetime | None
     photo_url: str | None  # the latest inspection photo, for the map tile
-    pump_ready: bool  # its Caretaker has a pump and is reporting
+    pump_ready: bool  # its Caretaker has a pump and reported in the last 30 s
 
 
 class BedReading(BaseModel):
@@ -98,224 +111,264 @@ class GardenSummary(BaseModel):
     next_flight: NextFlight | None
 
 
-def _bed(row: sqlite3.Row) -> Bed:
-    return Bed.model_validate({**dict(row), "auto_water": bool(row["auto_water"])})
-
-
-def bed_or_404(db: sqlite3.Connection, bed_id: int) -> Bed:
-    row = db.execute("SELECT * FROM beds WHERE id = ?", (bed_id,)).fetchone()
+def bed_or_404(db: Db, bed_id: int) -> Bed:
+    """The bed, if it's in one of the user's gardens."""
+    row = db.execute("SELECT * FROM beds WHERE id = %s", (bed_id,)).fetchone()
     if row is None:
         raise HTTPException(404, f"Bed {bed_id} not found")
-    return _bed(row)
+    return Bed.model_validate(row)
 
 
-def _latest(db: sqlite3.Connection, device_id: str | None) -> sqlite3.Row | None:
-    """The newest recent reading from the bed's Caretaker, or from any for a bed without
-    one (air is much the same across a garden)."""
-    row = db.execute(
-        f"""SELECT received_at,
-                  json_extract(reading, '$.air_temperature_c') AS temp_c,
-                  json_extract(reading, '$.air_humidity_percent') AS humidity_pct,
-                  json_extract(reading, '$.soil_moisture_pct') AS moisture_pct,
-                  json_extract(reading, '$.light_lux') AS light_lux
-           FROM readings {"WHERE device_id = ?" if device_id else ""}
-           ORDER BY id DESC LIMIT 1""",
-        (device_id,) if device_id else (),
-    ).fetchone()
-    if (
-        row is None
-        or datetime.now(UTC) - datetime.fromisoformat(row["received_at"]) > FRESH_FOR
-    ):
-        return None
-    return row
+# Each bed with its latest soil moisture, the garden's latest air reading (one Caretaker
+# for the whole garden), and its latest inspection and photo.
+_SNAPSHOTS = """
+    SELECT b.*, soil.moisture_pct, air.temp_c, air.humidity_pct, air.light_lux,
+           latest.ts AS inspected_at, photo.storage_path AS photo_path, d.pump_seen_at
+    FROM beds b
+    LEFT JOIN devices d ON d.id = b.device_id AND d.garden_id = b.garden_id
+    LEFT JOIN LATERAL (
+        SELECT moisture_pct FROM soil_readings s
+        WHERE s.bed_id = b.id AND s.ts > now() - %(fresh)s ORDER BY s.ts DESC LIMIT 1
+    ) soil ON true
+    LEFT JOIN LATERAL (
+        SELECT air_temperature_c AS temp_c, air_humidity_percent AS humidity_pct, light_lux
+        FROM readings r
+        WHERE r.garden_id = b.garden_id AND r.ts > now() - %(fresh)s ORDER BY r.ts DESC LIMIT 1
+    ) air ON true
+    LEFT JOIN LATERAL (
+        SELECT ts FROM inspections i WHERE i.bed_id = b.id ORDER BY i.ts DESC LIMIT 1
+    ) latest ON true
+    LEFT JOIN LATERAL (
+        SELECT m.storage_path FROM inspections i JOIN media m ON m.id = i.media_id
+        WHERE i.bed_id = b.id AND m.uploaded_at IS NOT NULL ORDER BY i.ts DESC LIMIT 1
+    ) photo ON true
+"""
 
 
-def _snapshot(db: sqlite3.Connection, bed: Bed) -> BedSnapshot:
-    reading = _latest(db, bed.sensor_id)
-    latest = db.execute(
-        "SELECT ts FROM inspections WHERE bed_id = ? ORDER BY ts DESC LIMIT 1",
-        (bed.id,),
-    ).fetchone()
-    photo = db.execute(
-        "SELECT id FROM inspections WHERE bed_id = ? AND image_path IS NOT NULL ORDER BY ts DESC LIMIT 1",
-        (bed.id,),
-    ).fetchone()
-    return BedSnapshot(
-        **bed.model_dump(),
-        moisture_pct=reading["moisture_pct"] if reading and bed.sensor_id else None,
-        light_lux=reading["light_lux"] if reading else None,
-        temp_c=reading["temp_c"] if reading else None,
-        humidity_pct=reading["humidity_pct"] if reading else None,
-        inspected_at=datetime.fromisoformat(latest["ts"]) if latest else None,
-        photo_url=f"/api/inspections/{photo['id']}/image" if photo else None,
-        pump_ready=watering.pump_ready(bed.sensor_id),
-    )
+def _snapshot_rows(db: Db, where: LiteralString, params: dict[str, Any]) -> list[DictRow]:
+    return db.execute(
+        f"{_SNAPSHOTS} WHERE {where} ORDER BY b.row, b.col, b.id",
+        {**params, "fresh": FRESH_FOR},
+    ).fetchall()
 
 
-@router.get("/beds", response_model=list[BedSnapshot])
-def list_beds():
-    with connect() as db:
-        beds = [
-            _bed(row) for row in db.execute("SELECT * FROM beds ORDER BY row, col, id")
-        ]
-        return [_snapshot(db, bed) for bed in beds]
+def _snapshot_row(db: Db, bed_id: int) -> DictRow:
+    found = _snapshot_rows(db, "b.id = %(bed)s", {"bed": bed_id})
+    if not found:
+        raise HTTPException(404, f"Bed {bed_id} not found")
+    return found[0]
 
 
-@router.post("/beds", status_code=201, response_model=BedSnapshot)
-def create_bed(fields: BedFields):
+def _with_photos(rows: list[DictRow]) -> list[BedSnapshot]:
+    """The snapshots, with a signed URL for each bed's photo. Call it after the database
+    transaction ends: signing is a request to Supabase Storage, and a pooled connection
+    shouldn't wait on it."""
+    urls = storage.signed_urls([row["photo_path"] for row in rows if row["photo_path"]])
+    return [
+        BedSnapshot.model_validate(
+            {
+                **row,
+                "photo_url": urls.get(row["photo_path"]),
+                "pump_ready": watering.pump_ready(row["pump_seen_at"]),
+            }
+        )
+        for row in rows
+    ]
+
+
+@router.get("/gardens/{garden_id}/beds", response_model=list[BedSnapshot])
+def list_beds(garden_id: int, user: CurrentUser):
+    with connect(user) as db:
+        _ = garden_zone(db, garden_id)  # 404 unless the user is in it
+        rows = _snapshot_rows(db, "b.garden_id = %(garden)s", {"garden": garden_id})
+    return _with_photos(rows)
+
+
+@router.post("/gardens/{garden_id}/beds", status_code=201, response_model=BedSnapshot)
+def create_bed(garden_id: int, fields: BedFields, user: CurrentUser):
     """Add a bed in the first free spot of the garden map."""
-    with connect() as db:
-        taken = {(r["row"], r["col"]) for r in db.execute("SELECT row, col FROM beds")}
+    with connect(user) as db:
+        _ = garden_zone(db, garden_id)
+        taken = {
+            (r["row"], r["col"])
+            for r in db.execute(
+                "SELECT row, col FROM beds WHERE garden_id = %s", (garden_id,)
+            )
+        }
         slot = next(
             i for i in range(len(taken) + 1) if divmod(i, GRID_COLUMNS) not in taken
         )
         row, col = divmod(slot, GRID_COLUMNS)
-        cursor = db.execute(
-            """INSERT INTO beds (crop, planted_on, plant_count, threshold_pct, water_seconds, auto_water, waypoint, sensor_id, row, col)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        _check_marker(db, garden_id, fields.marker_id, None)
+        _check_device(db, garden_id, fields.device_id)
+        created = db.execute(
+            """INSERT INTO beds (garden_id, crop, planted_on, plant_count, threshold_pct, water_seconds,
+                                 auto_water, waypoint, marker_id, device_id, row, col)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
             (
+                garden_id,
                 fields.crop.strip(),
-                fields.planted_on.isoformat() if fields.planted_on else None,
+                fields.planted_on,
                 fields.plant_count,
                 fields.threshold_pct,
                 fields.water_seconds,
-                int(fields.auto_water),
+                fields.auto_water,
                 fields.waypoint or None,
-                fields.sensor_id or None,
+                fields.marker_id,
+                fields.device_id or None,
                 row,
                 col,
             ),
-        )
-        assert cursor.lastrowid is not None
-        return _snapshot(db, bed_or_404(db, cursor.lastrowid))
+        ).fetchone()
+        assert created is not None
+        row = _snapshot_row(db, created["id"])
+    return _with_photos([row])[0]
+
+
+def _check_device(db: Db, garden_id: int, device_id: str | None):
+    """A bed's Caretaker has to be one paired with its garden."""
+    if not device_id:
+        return
+    found = db.execute(
+        "SELECT kind FROM devices WHERE id = %s AND garden_id = %s", (device_id, garden_id)
+    ).fetchone()
+    if found is None or found["kind"] != "caretaker":
+        raise HTTPException(422, f"There's no Caretaker {device_id} in this garden.")
+
+
+def _check_marker(db: Db, garden_id: int, marker_id: int | None, bed_id: int | None):
+    if marker_id is None:
+        return
+    other = db.execute(
+        "SELECT id FROM beds WHERE garden_id = %s AND marker_id = %s AND id IS DISTINCT FROM %s",
+        (garden_id, marker_id, bed_id),
+    ).fetchone()
+    if other is not None:
+        raise HTTPException(409, f"Marker {marker_id} is already on Bed {other['id']}.")
 
 
 @router.get("/beds/{bed_id}", response_model=BedSnapshot)
-def get_bed(bed_id: int):
-    with connect() as db:
-        return _snapshot(db, bed_or_404(db, bed_id))
+def get_bed(bed_id: int, user: CurrentUser):
+    with connect(user) as db:
+        row = _snapshot_row(db, bed_id)
+    return _with_photos([row])[0]
 
 
 @router.patch("/beds/{bed_id}", response_model=BedSnapshot)
-def update_bed(bed_id: int, update: BedUpdate):
+def update_bed(bed_id: int, update: BedUpdate, user: CurrentUser):
     changes = update.model_dump(exclude_unset=True)
-    with connect() as db:
-        _ = bed_or_404(db, bed_id)
+    with connect(user) as db:
+        bed = bed_or_404(db, bed_id)
         if changes:
             if changes.get("crop"):
                 changes["crop"] = changes["crop"].strip()
-            if changes.get("planted_on"):
-                changes["planted_on"] = changes["planted_on"].isoformat()
-            if "auto_water" in changes:
-                changes["auto_water"] = int(bool(changes["auto_water"]))
-            for optional in ("waypoint", "sensor_id"):
-                if optional in changes:
-                    changes[optional] = changes[optional] or None
-            columns = ", ".join(f"{name} = ?" for name in changes)
-            _ = db.execute(
-                f"UPDATE beds SET {columns} WHERE id = ?", (*changes.values(), bed_id)
+            if "waypoint" in changes:
+                changes["waypoint"] = changes["waypoint"] or None
+            if "marker_id" in changes:
+                _check_marker(db, bed.garden_id, changes["marker_id"], bed_id)
+            if "device_id" in changes:
+                changes["device_id"] = changes["device_id"] or None
+                _check_device(db, bed.garden_id, changes["device_id"])
+            columns = sql.SQL(", ").join(
+                sql.SQL("{} = %s").format(sql.Identifier(name)) for name in changes
             )
-        return _snapshot(db, bed_or_404(db, bed_id))
+            _ = db.execute(
+                sql.SQL("UPDATE beds SET {} WHERE id = %s").format(columns),
+                (*changes.values(), bed_id),
+            )
+        row = _snapshot_row(db, bed_id)
+    return _with_photos([row])[0]
 
 
 @router.delete("/beds/{bed_id}", status_code=204, response_class=Response)
-def delete_bed(bed_id: int):
-    """Removes the bed with its inspections and watering runs. History events stay."""
-    with connect() as db:
+def delete_bed(bed_id: int, user: CurrentUser):
+    """Removes the bed with its photos, inspections and watering runs. History events stay."""
+    with connect(user) as db:
         _ = bed_or_404(db, bed_id)
         photos = db.execute(
-            "SELECT image_path FROM inspections WHERE bed_id = ? AND image_path IS NOT NULL",
-            (bed_id,),
+            "DELETE FROM media WHERE bed_id = %s AND kind = ANY(%s) RETURNING storage_path",
+            (bed_id, list(BED_MEDIA)),
         ).fetchall()
-        _ = db.execute("DELETE FROM inspections WHERE bed_id = ?", (bed_id,))
-        _ = db.execute("DELETE FROM watering_runs WHERE bed_id = ?", (bed_id,))
-        _ = db.execute("DELETE FROM beds WHERE id = ?", (bed_id,))
-    for photo in photos:
-        (media_dir() / photo["image_path"]).unlink(missing_ok=True)
+        _ = db.execute("DELETE FROM beds WHERE id = %s", (bed_id,))
+    storage.remove([photo["storage_path"] for photo in photos])
     return Response(status_code=204)
 
 
 @router.get("/beds/{bed_id}/readings", response_model=list[BedReading])
-def bed_readings(bed_id: int, days: int = Query(7, ge=1, le=90)):
-    """Hourly averages from the bed's Caretaker, or every Caretaker for a bed without one."""
-    since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
-    with connect() as db:
+def bed_readings(bed_id: int, user: CurrentUser, days: int = Query(7, ge=1, le=90)):
+    """Hourly averages. Air comes from the garden's Caretaker, so every bed in it shares it."""
+    since = datetime.now(UTC) - timedelta(days=days)
+    with connect(user) as db:
         bed = bed_or_404(db, bed_id)
         rows = db.execute(
-            f"""SELECT MIN(received_at) AS ts,
-                      AVG(json_extract(reading, '$.air_temperature_c')) AS temp_c,
-                      AVG(json_extract(reading, '$.air_humidity_percent')) AS humidity_pct,
-                      AVG(json_extract(reading, '$.soil_moisture_pct')) AS moisture_pct,
-                      AVG(json_extract(reading, '$.light_lux')) AS light_lux
-               FROM readings WHERE received_at >= ? {"AND device_id = ?" if bed.sensor_id else ""}
-               GROUP BY substr(received_at, 1, 13) ORDER BY ts""",
-            (since, bed.sensor_id) if bed.sensor_id else (since,),
+            """WITH air AS (
+                   SELECT date_trunc('hour', ts) AS hour, avg(light_lux) AS light_lux,
+                          avg(air_temperature_c) AS temp_c, avg(air_humidity_percent) AS humidity_pct
+                   FROM readings WHERE garden_id = %(garden)s AND ts >= %(since)s GROUP BY 1
+               ), soil AS (
+                   SELECT date_trunc('hour', ts) AS hour, avg(moisture_pct) AS moisture_pct
+                   FROM soil_readings WHERE bed_id = %(bed)s AND ts >= %(since)s GROUP BY 1
+               )
+               SELECT hour AS ts, soil.moisture_pct, air.light_lux, air.temp_c, air.humidity_pct
+               FROM air FULL JOIN soil USING (hour) ORDER BY hour""",
+            {"garden": bed.garden_id, "bed": bed_id, "since": since},
         ).fetchall()
-    return [
-        BedReading(
-            ts=datetime.fromisoformat(r["ts"]),
-            moisture_pct=r["moisture_pct"] if bed.sensor_id else None,
-            light_lux=r["light_lux"],
-            temp_c=r["temp_c"],
-            humidity_pct=r["humidity_pct"],
-        )
-        for r in rows
-    ]
+    return [BedReading.model_validate(row) for row in rows]
 
 
 @router.get("/beds/{bed_id}/watering", response_model=list[WateringRun])
-def bed_watering(bed_id: int, days: int = Query(30, ge=1, le=365)):
-    since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
-    with connect() as db:
+def bed_watering(bed_id: int, user: CurrentUser, days: int = Query(30, ge=1, le=365)):
+    since = datetime.now(UTC) - timedelta(days=days)
+    with connect(user) as db:
         _ = bed_or_404(db, bed_id)
         rows = db.execute(
-            "SELECT * FROM watering_runs WHERE bed_id = ? AND ts >= ? ORDER BY ts DESC",
+            "SELECT * FROM watering_runs WHERE bed_id = %s AND ts >= %s ORDER BY ts DESC",
             (bed_id, since),
         ).fetchall()
-    return [WateringRun.model_validate(dict(r)) for r in rows]
+    return [WateringRun.model_validate(row) for row in rows]
 
 
 @router.post("/water", status_code=202, response_model=WateringRun)
-def water(request: WaterRequest):
-    """Run the bed's pump. Its Caretaker starts it on its next reading, within seconds."""
+def water(request: WaterRequest, user: CurrentUser):
+    """Water one bed now, by hand: its Caretaker runs the pump with its next reading, within
+    a few seconds. Refused unless the bed has a Caretaker whose pump is reporting."""
+    with connect(user) as db:
+        row = _snapshot_row(db, request.bed_id)  # 404 unless it's in one of the user's gardens
+    if not row["device_id"] or not watering.pump_ready(row["pump_seen_at"]):
+        raise HTTPException(503, "This bed's Caretaker has no pump connected, or isn't reporting.")
+    # Members only read the watering history, so the run is recorded as the backend, for them
     with connect() as db:
-        bed = bed_or_404(db, request.bed_id)
-        if bed.sensor_id is None or not watering.pump_ready(bed.sensor_id):
-            raise HTTPException(
-                503,
-                "This bed's Caretaker has no pump connected, or isn't reporting.",
-            )
-        reading = _latest(db, bed.sensor_id)
-        run_id = watering.request(
+        run = watering.request(
             db,
-            bed.id,
-            bed.sensor_id,
+            row,
             request.seconds,
             "manual",
-            reading["moisture_pct"] if reading else None,
+            row["moisture_pct"],
+            watering.garden_today(db, row["garden_id"]),
+            requested_by=user.id,
         )
-        row = db.execute(
-            "SELECT * FROM watering_runs WHERE id = ?", (run_id,)
-        ).fetchone()
-    return WateringRun.model_validate(dict(row))
+    return WateringRun.model_validate(run)
 
 
-@router.get("/summary", response_model=GardenSummary)
-def summary():
-    midnight = (
-        datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
-    )
-    with connect() as db:
+@router.get("/gardens/{garden_id}/summary", response_model=GardenSummary)
+def summary(garden_id: int, user: CurrentUser):
+    with connect(user) as db:
+        zone = garden_zone(db, garden_id)
+        midnight = datetime.combine(datetime.now(zone).date(), time(), zone)
         today = db.execute(
-            "SELECT COUNT(*) AS runs, COALESCE(SUM(liters), 0) AS liters FROM watering_runs WHERE ts >= ?",
-            (midnight.astimezone(UTC).isoformat(),),
+            """SELECT count(*) AS runs, coalesce(sum(liters), 0) AS liters
+               FROM watering_runs WHERE garden_id = %s AND ts >= %s""",
+            (garden_id, midnight),
         ).fetchone()
-        last = db.execute("SELECT MAX(ts) AS ts FROM inspections").fetchone()
-    upcoming = next_flight(load_settings())
+        last = db.execute(
+            "SELECT max(ts) AS ts FROM inspections WHERE garden_id = %s", (garden_id,)
+        ).fetchone()
+        upcoming = next_flight(load_settings(db, garden_id), zone)
+    assert today is not None and last is not None
     return GardenSummary(
         water_today_l=today["liters"],
         waterings_today=today["runs"],
-        last_inspection_at=datetime.fromisoformat(last["ts"]) if last["ts"] else None,
+        last_inspection_at=last["ts"],
         next_flight=NextFlight(at=upcoming[0], scope=upcoming[1].scope)
         if upcoming
         else None,

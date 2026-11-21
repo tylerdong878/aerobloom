@@ -97,6 +97,16 @@
   --chart-3: oklch(0.9310 0 0);
   --chart-4: oklch(0.9367 0.0523 75.5009);
   --chart-5: oklch(0.4338 0.0437 41.6746);
+  /* Sensor charts (dataviz reference palette, validated on this theme's cards): one
+     series color, and a light-to-dark blue ramp for magnitude */
+  --viz-series: #2a78d6;
+  --viz-heat-1: #cde2fb;
+  --viz-heat-2: #9ec5f4;
+  --viz-heat-3: #6da7ec;
+  --viz-heat-4: #3987e5;
+  --viz-heat-5: #256abf;
+  --viz-heat-6: #184f95;
+  --viz-heat-7: #0d366b;
   --radius: 0.5rem;
   --sidebar: oklch(0.9881 0 0);
   --sidebar-foreground: oklch(0.2645 0 0);
@@ -153,6 +163,16 @@
   --chart-3: oklch(0.2850 0 0);
   --chart-4: oklch(0.3481 0.0219 67.0001);
   --chart-5: oklch(0.9245 0.0533 67.0855);
+  /* Sensor charts (dataviz reference palette, validated on this theme's cards): one
+     series color, and a dark-to-light blue ramp (brighter is more) for magnitude */
+  --viz-series: #3987e5;
+  --viz-heat-1: #0d366b;
+  --viz-heat-2: #184f95;
+  --viz-heat-3: #256abf;
+  --viz-heat-4: #3987e5;
+  --viz-heat-5: #6da7ec;
+  --viz-heat-6: #9ec5f4;
+  --viz-heat-7: #cde2fb;
   --sidebar: oklch(0.2103 0.0059 285.8852);
   --sidebar-foreground: oklch(0.9674 0.0013 286.3752);
   --sidebar-primary: oklch(0.4882 0.2172 264.3763);

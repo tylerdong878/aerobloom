@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { messageOf } from "@/app/dashboard/use-fetch";
 import { monitoringLatestReading, type StoredReading } from "@/lib/client";
 
 // The ESP32 sends a reading every 5 seconds. Polling at 4 s stays under uvicorn's 5 s
@@ -17,8 +18,8 @@ export type LatestReading = {
   error: string | null;
 };
 
-/** Polls the backend for the Caretaker's most recent sensor reading. */
-export function useLatestReading(): LatestReading {
+/** Polls the backend for the most recent sensor reading from the garden's Caretaker. */
+export function useLatestReading(gardenId: number): LatestReading {
   const [state, setState] = useState<LatestReading>({
     latest: undefined,
     stale: false,
@@ -29,17 +30,14 @@ export function useLatestReading(): LatestReading {
     let cancelled = false;
 
     async function poll() {
-      const { data, error } = await monitoringLatestReading({
-        cache: "no-store",
-      });
-      if (cancelled) return;
-      if (error || data === undefined) {
-        setState((current) => ({
-          ...current,
-          error: "Can't reach the backend. Is it running?",
-        }));
+      let data: StoredReading | null;
+      try {
+        ({ data } = await monitoringLatestReading({ path: { garden_id: gardenId } }));
+      } catch (error) {
+        if (!cancelled) setState((current) => ({ ...current, error: messageOf(error) }));
         return;
       }
+      if (cancelled) return;
       const stale =
         data !== null &&
         Date.now() - new Date(data.received_at).getTime() > STALE_AFTER_MS;
@@ -52,7 +50,7 @@ export function useLatestReading(): LatestReading {
       cancelled = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [gardenId]);
 
   return state;
 }

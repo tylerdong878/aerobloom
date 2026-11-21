@@ -11,11 +11,15 @@ from aerobloom_processing import (
     device,
     is_loaded,
 )
-from fastapi import APIRouter, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from huggingface_hub import get_token, try_to_load_from_cache
 from pydantic import BaseModel
 
-router = APIRouter(prefix="/api/processing", tags=["processing"])
+from auth import current_user
+
+router = APIRouter(
+    prefix="/api/processing", tags=["processing"], dependencies=[Depends(current_user)]
+)
 
 
 class ModelStatus(BaseModel):

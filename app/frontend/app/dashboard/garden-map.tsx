@@ -9,7 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { BedSnapshot } from "@/lib/types";
+import type { BedSnapshot } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
 import { bedStatus, STATUS, statusLook } from "./status";

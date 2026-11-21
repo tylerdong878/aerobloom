@@ -77,7 +77,6 @@ bool collectSensorData(JsonDocument &doc) {
     return false;
   }
 
-  doc["device_id"] = "aerobloom_esp32_01";
   doc["uptime_ms"] = millis();
 
   // AS7341 spectral measurements
@@ -149,6 +148,11 @@ void sendData(JsonDocument &doc) {
   http.addHeader(
     "Content-Type",
     "application/json"
+  );
+  // Tells the backend which Caretaker this is, and so which garden the reading is for
+  http.addHeader(
+    "Authorization",
+    "Bearer " DEVICE_TOKEN
   );
 
   Serial.println("Sending data to backend...");

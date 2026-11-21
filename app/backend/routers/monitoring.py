@@ -1,20 +1,25 @@
-"""Sensor readings from the Caretaker ESP32 (monitoring/firmware)."""
+"""Sensor readings from the Caretaker ESP32 (monitoring/firmware), and pairing devices with a garden."""
 
-from datetime import UTC, datetime
+from datetime import datetime, time, timedelta
+from typing import Literal, cast
+from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException
+from psycopg import sql
+from pydantic import BaseModel, Field, field_validator
 
 import watering
-from database import connect
+from auth import CurrentUser
+from database import connect, garden_or_404, require_owner
+from devices import Caretaker, Device, DeviceKind, IssuedDevice, issue_token
 
-router = APIRouter(prefix="/api/monitoring", tags=["monitoring"])
+router = APIRouter(prefix="/api", tags=["monitoring"])
 
 
-class Reading(BaseModel):
-    """One set of measurements, as the ESP32 sends it every few seconds."""
+class Measurements(BaseModel):
+    """One set of measurements, as the ESP32 sends it every few seconds.
+    Each field is a column of the readings table, under the same name."""
 
-    device_id: str
     uptime_ms: int
     # AS7341 spectral channels, raw counts
     light_415nm: int
@@ -31,13 +36,17 @@ class Reading(BaseModel):
     air_temperature_c: float
     air_humidity_percent: float
     air_pressure_hpa: float
-    # On Caretakers that have them: the soil probe, light in lux, and a pump
-    soil_moisture_pct: float | None = None
+    # From a Caretaker with a soil probe, a calibrated light sensor or a pump
+    soil_moisture_pct: float | None = Field(None, ge=0, le=100)
     light_lux: float | None = None
-    pump: bool = False  # it runs the pump for the water_seconds in the reply
-    # The device's own clock, local time with its UTC offset. Watering rules (quiet
-    # hours, runs a day) go by it, so the simulator's fast clock works the same way.
+    pump: bool = False
+    # The device's own clock, with its UTC offset. Quiet hours and runs a day go by it,
+    # so the simulator's fast clock works the same way.
     measured_at: datetime | None = None
+
+
+class Reading(Measurements):
+    device_id: str
 
 
 class StoredReading(BaseModel):
@@ -47,47 +56,203 @@ class StoredReading(BaseModel):
 
 
 class SavedReading(StoredReading):
-    water_seconds: int = 0  # run the pump this long now; 0: don't (see watering.py)
+    """The reply to a reading: run the pump this long now (usually 0)."""
+
+    water_seconds: int = 0
 
 
-@router.post("/readings", status_code=201, response_model=SavedReading)
-def save_reading(reading: Reading):
-    """Store one reading. The ESP32 calls this; see API_URL in monitoring/firmware/include/secrets.h."""
-    received_at = datetime.now(UTC)
+class GardenDevice(Device):
+    last_seen_at: datetime | None
+
+
+class DevicePairing(BaseModel):
+    device_id: str = Field(min_length=1, max_length=64)  # a name of your choosing
+    name: str | None = Field(None, max_length=60)
+    kind: DeviceKind = "caretaker"
+
+
+@router.post("/monitoring/readings", status_code=201, response_model=SavedReading)
+def save_reading(measurements: Measurements, device: Caretaker):
+    """Store one reading for the garden the Caretaker is paired with. The ESP32 calls this,
+    with the token from pairing it; see monitoring/firmware/include/secrets.h.
+
+    A soil reading is also each of the device's beds' moisture. With pump: true the reply
+    may say to water (watering.py): run the pump for water_seconds, now."""
+    reading = Reading(**measurements.model_dump(), device_id=device.id)
+    fields = list(Reading.model_fields)
     with connect() as db:
-        cursor = db.execute(
-            "INSERT INTO readings (device_id, received_at, reading) VALUES (?, ?, ?)",
-            (reading.device_id, received_at.isoformat(), reading.model_dump_json()),
-        )
-        row_id = cursor.lastrowid
-        water_seconds = watering.on_reading(
+        row = db.execute(
+            sql.SQL(
+                "INSERT INTO readings ({}, garden_id) VALUES ({}, %s) RETURNING id, ts"
+            ).format(
+                sql.SQL(", ").join(map(sql.Identifier, fields)),
+                sql.SQL(", ").join(sql.Placeholder() * len(fields)),
+            ),
+            (*reading.model_dump().values(), device.garden_id),
+        ).fetchone()
+        assert row is not None
+        seconds = watering.on_reading(
             db,
-            reading.device_id,
+            device.id,
+            device.garden_id,
             reading.soil_moisture_pct,
             reading.pump,
             reading.measured_at,
         )
-    assert row_id is not None
-    return SavedReading(
-        id=row_id,
-        received_at=received_at,
-        reading=reading,
-        water_seconds=water_seconds,
-    )
+    return SavedReading(id=row["id"], received_at=row["ts"], reading=reading, water_seconds=seconds)
 
 
-@router.get("/readings/latest", response_model=StoredReading | None)
-def latest_reading():
-    """The most recent reading, or null before the ESP32 has sent any."""
-    with connect() as db:
-        row: tuple[int, str, str] | None = db.execute(
-            "SELECT id, received_at, reading FROM readings ORDER BY id DESC LIMIT 1"
+@router.get("/gardens/{garden_id}/readings/latest", response_model=StoredReading | None)
+def latest_reading(garden_id: int, user: CurrentUser):
+    """The garden's most recent reading, or null before its Caretaker has sent any."""
+    with connect(user) as db:
+        _ = garden_or_404(db, garden_id)
+        row = db.execute(
+            "SELECT * FROM readings WHERE garden_id = %s ORDER BY ts DESC LIMIT 1",
+            (garden_id,),
         ).fetchone()
     if row is None:
         return None
-    row_id, received_at, reading = row
     return StoredReading(
-        id=row_id,
-        received_at=datetime.fromisoformat(received_at),
-        reading=Reading.model_validate_json(reading),
+        id=row["id"], received_at=row["ts"], reading=Reading.model_validate(row)
     )
+
+
+HistoryRange = Literal["24h", "7d", "30d"]
+
+# How far back each range looks, and how long a stretch one point on its charts averages:
+# 288, 168 and 120 points, so a chart never pulls the raw 5-second readings.
+RANGES: dict[HistoryRange, tuple[timedelta, timedelta]] = {
+    "24h": (timedelta(hours=24), timedelta(minutes=5)),
+    "7d": (timedelta(days=7), timedelta(hours=1)),
+    "30d": (timedelta(days=30), timedelta(hours=6)),
+}
+# The AS7341's spectral channels, in the order ReadingBucket.spectrum lists them
+SPECTRUM_NM = [415, 445, 480, 515, 555, 590, 630, 680]
+
+
+class ReadingBucket(BaseModel):
+    """The readings from one stretch of time, averaged. The values are null for a stretch
+    with no readings; the air values also when the BME280 read none of them properly."""
+
+    ts: datetime  # when the stretch starts
+    readings: int
+    temperature_c: float | None
+    temperature_min_c: float | None
+    temperature_max_c: float | None
+    humidity_percent: float | None
+    humidity_min_percent: float | None
+    humidity_max_percent: float | None
+    pressure_hpa: float | None
+    light_clear: float | None
+    light_nir: float | None
+    spectrum: list[float] | None  # raw counts per channel, in ReadingHistory.channels_nm order
+
+    @field_validator("*")
+    @classmethod
+    def _rounded(cls, value: object) -> object:
+        # Averages come with 15 digits; two keep the response small and lose nothing visible.
+        if isinstance(value, float):
+            return round(value, 2)
+        if isinstance(value, list):
+            return [round(count, 1) for count in cast(list[float], value)]
+        return value
+
+
+class ReadingHistory(BaseModel):
+    range: HistoryRange
+    bucket_seconds: int
+    channels_nm: list[int]
+    buckets: list[ReadingBucket]  # oldest first, one per stretch, none skipped
+
+
+# Averages each stretch, keeping only the air readings the BME280 got right (the same
+# bounds as airReadingValid on the dashboard), and lists empty stretches too.
+_HISTORY = """
+WITH binned AS (
+    SELECT date_bin(%(step)s, ts, %(origin)s) AS bin, *,
+           air_temperature_c BETWEEN -40 AND 85 AND air_pressure_hpa BETWEEN 300 AND 1100 AS air_ok
+    FROM readings
+    WHERE garden_id = %(garden)s AND ts >= %(since)s
+), stats AS (
+    SELECT bin,
+           count(*) AS readings,
+           avg(air_temperature_c) FILTER (WHERE air_ok) AS temperature_c,
+           min(air_temperature_c) FILTER (WHERE air_ok) AS temperature_min_c,
+           max(air_temperature_c) FILTER (WHERE air_ok) AS temperature_max_c,
+           avg(air_humidity_percent) FILTER (WHERE air_ok) AS humidity_percent,
+           min(air_humidity_percent) FILTER (WHERE air_ok) AS humidity_min_percent,
+           max(air_humidity_percent) FILTER (WHERE air_ok) AS humidity_max_percent,
+           avg(air_pressure_hpa) FILTER (WHERE air_ok) AS pressure_hpa,
+           avg(light_clear) AS light_clear,
+           avg(light_nir) AS light_nir,
+           ARRAY[avg(light_415nm), avg(light_445nm), avg(light_480nm), avg(light_515nm),
+                 avg(light_555nm), avg(light_590nm), avg(light_630nm), avg(light_680nm)] AS spectrum
+    FROM binned
+    GROUP BY bin
+)
+SELECT bins.ts, coalesce(stats.readings, 0) AS readings,
+       stats.temperature_c, stats.temperature_min_c, stats.temperature_max_c,
+       stats.humidity_percent, stats.humidity_min_percent, stats.humidity_max_percent,
+       stats.pressure_hpa, stats.light_clear, stats.light_nir, stats.spectrum
+FROM generate_series(date_bin(%(step)s, %(since)s, %(origin)s), now(), %(step)s) AS bins (ts)
+LEFT JOIN stats ON stats.bin = bins.ts
+ORDER BY bins.ts
+"""
+
+
+@router.get("/gardens/{garden_id}/readings", response_model=ReadingHistory)
+def reading_history(garden_id: int, user: CurrentUser, range: HistoryRange = "24h"):
+    """The garden's air and light over the range, averaged into evenly spaced stretches
+    (5 minutes for 24h, an hour for 7d, 6 hours for 30d) that start on the garden's
+    local midnight. Stretches with no readings are still listed, so charts show gaps."""
+    span, step = RANGES[range]
+    with connect(user) as db:
+        garden = garden_or_404(db, garden_id)
+        zone = ZoneInfo(garden["timezone"])
+        rows = db.execute(
+            _HISTORY,
+            {
+                "garden": garden_id,
+                "step": step,
+                "since": datetime.now().astimezone() - span,
+                # Today's local midnight, so 6-hour stretches start at 0:00, 6:00, 12:00 and
+                # 18:00 there. A fixed date like 2000-01-01 would carry January's UTC offset,
+                # an hour off all summer. (Stretches before a daylight saving change this
+                # month are an hour off; the charts' date labels don't depend on them.)
+                "origin": datetime.combine(datetime.now(zone).date(), time(), zone),
+            },
+        ).fetchall()
+    return ReadingHistory(
+        range=range,
+        bucket_seconds=int(step.total_seconds()),
+        channels_nm=SPECTRUM_NM,
+        buckets=[ReadingBucket.model_validate(row) for row in rows],
+    )
+
+
+@router.get("/gardens/{garden_id}/devices", response_model=list[GardenDevice])
+def list_devices(garden_id: int, user: CurrentUser):
+    with connect(user) as db:
+        _ = garden_or_404(db, garden_id)
+        rows = db.execute(
+            "SELECT id, name, kind, last_seen_at FROM devices WHERE garden_id = %s ORDER BY id",
+            (garden_id,),
+        ).fetchall()
+    return [GardenDevice.model_validate(row) for row in rows]
+
+
+@router.post("/gardens/{garden_id}/devices", response_model=IssuedDevice, status_code=201)
+def pair_device(garden_id: int, pairing: DevicePairing, user: CurrentUser):
+    """Pair a Caretaker or the drone's ground station with this garden. Owners only.
+
+    The answer holds the device's token, shown only this once. Pairing a device again gives
+    it a new token, and the old one stops working, such as after a laptop goes missing.
+    """
+    with connect(user) as db:
+        require_owner(db, garden_id, "pair devices")
+    with connect() as db:
+        issued = issue_token(db, garden_id, pairing.device_id, pairing.name, pairing.kind)
+    if issued is None:
+        raise HTTPException(409, f"{pairing.device_id} is paired with another garden.")
+    return issued

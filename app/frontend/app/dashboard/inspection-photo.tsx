@@ -12,7 +12,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import type { Inspection } from "@/lib/types";
+import type { Inspection } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
 import { ago } from "./status";
@@ -25,6 +25,8 @@ export function InspectionPhoto({
   error,
   now,
   onDelete,
+  index: chosenIndex,
+  onIndexChange,
 }: {
   // Newest first
   inspections: Inspection[] | undefined;
@@ -32,15 +34,20 @@ export function InspectionPhoto({
   error: string | null;
   now: number;
   onDelete: (id: number) => Promise<void>;
+  /** Which photo shows, for a page that picks it elsewhere too (a timeline). Otherwise its own. */
+  index?: number;
+  onIndexChange?: (index: number) => void;
 }) {
-  const [index, setIndex] = useState(0);
+  const [ownIndex, setOwnIndex] = useState(0);
+  const index = chosenIndex ?? ownIndex;
+  const setIndex = onIndexChange ?? setOwnIndex;
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const count = inspections?.length ?? 0;
   const shown = inspections?.[Math.min(index, count - 1)];
 
   function step(by: number) {
-    setIndex((current) => Math.min(count - 1, Math.max(0, current + by)));
+    setIndex(Math.min(count - 1, Math.max(0, index + by)));
     setConfirming(false);
   }
 
@@ -104,11 +111,13 @@ export function InspectionPhoto({
                   ? "Finding plants…"
                   : inspections === undefined
                     ? "Loading photos…"
-                    : "No photos of this bed yet."}
+                    : shown
+                      ? "This photo's image is missing from storage."
+                      : "No photos of this bed yet."}
               </p>
-              {!uploading && inspections !== undefined && (
+              {!uploading && inspections !== undefined && !shown && (
                 <p className="text-xs text-neutral-500">
-                  Add one from a phone, a laptop or the drone camera. SAM 3 outlines each plant.
+                  They come from the drone&rsquo;s inspection flights. SAM 3 outlines each plant.
                 </p>
               )}
             </div>

@@ -1,6 +1,7 @@
-import type { Reading } from "@/lib/client";
+import type { BedSnapshot, HistoryEvent, Reading } from "@/lib/client";
 import type { LatestReading } from "@/lib/use-latest-reading";
-import type { BedSnapshot, BedStatus, HistoryEvent } from "@/lib/types";
+
+export type BedStatus = "healthy" | "watch" | "needs_water";
 
 const WATCH_MARGIN = 5;
 

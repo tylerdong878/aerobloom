@@ -12,7 +12,7 @@ speed, acceleration, temperature) through `get_current_state()` and the `get_*` 
 
 Everything AeroBloom does runs on the sim garden with no hardware: five raised beds, each
 with a simulated Caretaker (sensors and a pump), and the drone flying the real ROS stack
-to inspect them. The dashboard is the real one, in sim mode.
+to inspect them. The dashboard is the real one, on its Simulation garden.
 
 | Part | On the sim |
 |---|---|
@@ -37,12 +37,20 @@ colcon build --symlink-install
 pip install --user --break-system-packages moderngl
 ```
 
-Then three terminals:
+Once, make the dashboard's Simulation garden and the sim's device tokens (sign up on the
+dashboard first, or use the local seed's `owner@aerobloom.local`):
 
 ```bash
-# 1. backend, in sim mode (normal terminal)
+cd app/backend && uv run seed_sim_garden.py owner@aerobloom.local
+```
+
+It writes `sim/garden.json`, which the sim reads for its tokens and the beds' ids. Then
+three terminals:
+
+```bash
+# 1. backend (normal terminal)
 cd app/backend
-AEROBLOOM_SIM=1 uv run fastapi dev main.py
+uv run fastapi dev main.py
 
 # 2. dashboard (normal terminal), then open http://localhost:3000
 cd app/frontend
@@ -174,8 +182,9 @@ in the history.
 ### Options and data
 
 `sim.launch.py` options: `rviz:=false`, `window:=false`, `dashboard:=false`, `garden:=false`,
-`backend:=http://<address>:8000`. Sim data lives in `app/backend/sim.db` and
-`media-sim/`, apart from the real garden's; delete both to start over. The garden alone,
+`backend:=http://<address>:8000`. Sim data lives in the dashboard's Simulation garden,
+apart from the real ones; delete that garden (or `supabase db reset` locally) to start
+over, then run `seed_sim_garden.py` again. The garden alone,
 without ROS (standard library only), with its settings as flags:
 `python3 -m sim.caretaker --weather rainy --season winter --speed 1440` from `sim/src`.
 

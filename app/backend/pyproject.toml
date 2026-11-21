@@ -7,6 +7,10 @@ requires-python = ">=3.14"
 dependencies = [
     "aerobloom-processing",
     "fastapi[standard]>=0.141.1",
+    "psycopg[binary,pool]>=3.3.9",
+    "pyjwt[crypto]>=2.15.1",
+    "python-dotenv>=1.2.3",
+    "supabase>=2.34.1",
 ]
 
 [tool.uv.sources]

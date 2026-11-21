@@ -7,12 +7,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
 
 import flights
-import sim_garden
-from database import create_tables
+from database import pool
 from routers import (
     activity,
     drone,
     garden,
+    gardens,
     inspections,
     monitoring,
     processing,
@@ -28,11 +28,12 @@ def operation_id(route: APIRoute) -> str:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-    create_tables()
-    sim_garden.seed()
+    pool.open()
+    # Flies each garden's scheduled inspection flights
     scheduler = asyncio.create_task(flights.run())
     yield
     _ = scheduler.cancel()
+    pool.close()
 
 
 app = FastAPI(generate_unique_id_function=operation_id, lifespan=lifespan)
@@ -47,6 +48,7 @@ app.add_middleware(
 )
 
 app.include_router(processing.router)
+app.include_router(gardens.router)
 app.include_router(monitoring.router)
 app.include_router(garden.router)
 app.include_router(inspections.router)
