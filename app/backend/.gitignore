@@ -223,3 +223,6 @@ __marimo__/
 monitoring.db
 # Inspection photos saved by the inspections router
 media/
+# The same for the simulator's garden (AEROBLOOM_SIM=1)
+sim.db
+media-sim/

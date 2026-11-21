@@ -1,13 +1,24 @@
 """Basic renderer: flat-shaded polygons drawn with OpenCV, no GPU needed.
 
-Fallback for when render_gl can't get an OpenGL context. Only draws box parts.
+Fallback for when render_gl can't get an OpenGL context. Only draws box parts, and of the
+garden's sky and season only daylight, clouds and snow on the ground.
 """
 import math
+from datetime import datetime
 
 import cv2
 import numpy as np
 
-from . import world
+from . import seasons, world
+
+
+def _sky(env):
+    """(daylight 0..1, overcast 0..1, snow 0..1) from the garden's state, or a clear day."""
+    if not env or "sim_time" not in env:
+        return 1.0, 0.0, 0.0
+    el, _ = seasons.sun_position(datetime.fromisoformat(env["sim_time"]))
+    day = min(1.0, max(0.0, (el + 6) / 12))
+    return 0.08 + 0.92 * day, float(env.get("cloud_cover", 0)), min(1.0, env.get("snow_cm", 0) / 4)
 
 FOV = 70     # deg, horizontal
 NEAR = 0.05  # m
@@ -109,10 +120,15 @@ class CVRenderer:
             eye[2] = max(eye[2], 0.4)
             cam = _Camera(eye, drone + fwd * 1.0, self.w, self.h, s.get("fov", FOV))
 
+        light, cloud, snow = _sky(s.get("env"))
         img = np.empty((self.h, self.w, 3), np.uint8)
         t = np.linspace(0, 1, self.h)[:, None]
-        img[:] = (np.array([120, 170, 230]) * (1 - t) + np.array([200, 225, 250]) * t)[:, None, :].astype(np.uint8)
-        self._poly(img, cam, [(-60, -60, 0), (60, -60, 0), (60, 60, 0), (-60, 60, 0)], (70, 120, 70))
+        top = np.array([120, 170, 230]) * (1 - cloud) + np.array([170, 175, 182]) * cloud
+        bottom = np.array([200, 225, 250]) * (1 - cloud) + np.array([200, 202, 206]) * cloud
+        img[:] = ((top * (1 - t) + bottom * t) * light)[:, None, :].astype(np.uint8)
+        ground = np.array([70, 120, 70]) * (1 - snow) + np.array([225, 228, 235]) * snow
+        self._poly(img, cam, [(-60, -60, 0), (60, -60, 0), (60, 60, 0), (-60, 60, 0)],
+                   tuple(int(v * light) for v in ground))
 
         for i in range(-GRID, GRID + 1):
             c = (110, 150, 110) if i else (160, 200, 160)
@@ -138,7 +154,7 @@ class CVRenderer:
             clipped = cam.clip(list(cp))
             if len(clipped) >= 3:
                 pts2 = np.array(cam.project(clipped), np.int32)
-                cv2.fillPoly(img, [pts2], _shade(color, n), cv2.LINE_AA)
+                cv2.fillPoly(img, [pts2], tuple(int(v * light) for v in _shade(color, n)), cv2.LINE_AA)
                 cv2.polylines(img, [pts2], True, (20, 20, 20), 1, cv2.LINE_AA)
         return img
 

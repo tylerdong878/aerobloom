@@ -1,11 +1,13 @@
 """GPU renderer: offscreen OpenGL (moderngl), read back as an RGB numpy frame."""
 import math
 import sys
+import time
+from datetime import datetime, timedelta
 
 import moderngl
 import numpy as np
 
-from . import world
+from . import seasons, world
 
 FOV = 70
 SUN = np.array([0.45, -0.55, 0.62], "f4") / np.linalg.norm([0.45, -0.55, 0.62])
@@ -230,7 +232,8 @@ uniform int u_mat;
 in vec3 in_pos;
 in vec3 in_normal;
 out vec3 v_world, v_normal, v_local, v_color;
-flat out int v_mat;
+flat out int v_mat, v_kind, v_bed;
+out float v_seed;
 out vec4 v_light;
 void main() {
     vec4 w = u_model * vec4(in_pos, 1.0);
@@ -239,29 +242,75 @@ void main() {
     v_normal = u_normal * in_normal;
     v_color = u_color;
     v_mat = u_mat;
+    v_kind = 0;
+    v_bed = -1;
+    v_seed = 0.0;
     v_light = u_lightvp * w;
     gl_Position = u_viewproj * w;
+}
+"""
+
+# The seasons move the static garden's vertices: leaves fall, crops grow and slump, grass
+# flattens under snow. Each part scales toward its origin (a crop's is its plant's root).
+DEFORM = """
+uniform float u_trees, u_crop, u_flowers, u_fruit, u_senesce, u_dormant, u_snow;
+uniform float u_dry[5];
+float part_seed(vec3 o) { return fract(sin(dot(o, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+vec3 deform(vec3 pos, vec3 origin, int kind, int bed, float seed) {
+    float scale = 1.0, droop = 0.0;
+    if (kind == 1) scale = step(seed, u_trees) * (0.4 + 0.6 * smoothstep(0.0, 0.6, u_trees));
+    else if (kind == 2) scale = smoothstep(0.2, 0.75, u_trees);
+    else if (kind == 3) {
+        pos.z = origin.z + (pos.z - origin.z) * (1.0 - 0.35 * u_dormant) * (1.0 - 0.85 * u_snow);
+    } else if (kind >= 4) {
+        scale = u_crop;
+        if (kind == 5) scale *= step(seed, u_flowers);
+        if (kind == 6) scale *= step(seed, u_fruit);
+        droop = max(u_senesce * 0.5, bed >= 0 ? u_dry[bed] : 0.0);
+    }
+    vec3 rel = (pos - origin) * scale;
+    if (droop > 0.0) rel.z = rel.z * (1.0 - 0.6 * droop) - droop * 0.5 * length(rel.xy);
+    return origin + rel;
 }
 """
 
 VS_STATIC = """
 #version 330
 uniform mat4 u_viewproj, u_lightvp;
-in vec3 in_pos, in_normal, in_color, in_local;
-in float in_mat;
+in vec3 in_pos, in_normal, in_color, in_local, in_origin;
+in float in_mat, in_kind, in_bed;
 out vec3 v_world, v_normal, v_local, v_color;
-flat out int v_mat;
+flat out int v_mat, v_kind, v_bed;
+out float v_seed;
 out vec4 v_light;
+%(DEFORM)s
 void main() {
-    v_world = in_pos;
+    v_kind = int(in_kind + 0.5);
+    v_bed = int(floor(in_bed + 0.5));
+    v_seed = part_seed(in_origin);
+    vec3 p = deform(in_pos, in_origin, v_kind, v_bed, v_seed);
+    v_world = p;
     v_local = in_local;
     v_normal = in_normal;
     v_color = in_color;
     v_mat = int(in_mat + 0.5);
-    v_light = u_lightvp * vec4(in_pos, 1.0);
-    gl_Position = u_viewproj * vec4(in_pos, 1.0);
+    v_light = u_lightvp * vec4(p, 1.0);
+    gl_Position = u_viewproj * vec4(p, 1.0);
 }
-"""
+""" % {"DEFORM": DEFORM}
+
+STATIC_DEPTH_VS = """
+#version 330
+uniform mat4 u_mvp;
+in vec3 in_pos, in_origin;
+in float in_kind, in_bed;
+%(DEFORM)s
+void main() {
+    int kind = int(in_kind + 0.5);
+    vec3 p = deform(in_pos, in_origin, kind, int(floor(in_bed + 0.5)), part_seed(in_origin));
+    gl_Position = u_mvp * vec4(p, 1.0);
+}
+""" % {"DEFORM": DEFORM}
 
 COMMON = """
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -288,11 +337,26 @@ uniform vec4 u_ao[%(MAX_AO)d];
 uniform int u_nao;
 uniform vec4 u_paths[8];
 uniform int u_npaths;
+// The sky and the season, from conditions()
+uniform vec3 u_sun_col, u_sky_col, u_bounce;
+uniform float u_shadow_k, u_fog_density, u_fog_start;
+uniform float u_young, u_autumn, u_dormant, u_senesce, u_litter, u_snow, u_wet;
+uniform float u_dry[5];
+uniform vec3 u_trees_xyh[4];
+uniform float u_weathered;  // 1 for the garden, 0 for the drone: no snow or rain on it
 in vec3 v_world, v_normal, v_local, v_color;
-flat in int v_mat;
+flat in int v_mat, v_kind, v_bed;
+in float v_seed;
 in vec4 v_light;
 out vec4 f_color;
 %(COMMON)s
+
+float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+// Recolour keeping the brightness, so the shading and texture survive
+vec3 tint(vec3 base, vec3 srgb, float k) {
+    vec3 t = to_linear(srgb);
+    return mix(base, t * lum(base) / max(lum(t), 1e-4), clamp(k, 0.0, 1.0));
+}
 
 const vec2 POISSON[16] = vec2[](
     vec2(-0.94, -0.40), vec2(0.95, -0.77), vec2(-0.09, -0.93), vec2(0.34, 0.29),
@@ -336,6 +400,7 @@ void main() {
     float spec = 0.04, gloss = 16.0, ao = 1.0, translucency = 0.0;
 
     if (v_mat == 10) { f_color = vec4(base * 1.5, u_alpha); return; }
+    float mirror = 0.0, porous = 0.0;
 
     if (v_mat == 9) {
         vec2 g = v_world.xy;
@@ -346,8 +411,17 @@ void main() {
         for (int i = 0; i < u_npaths; i++) dpath = min(dpath, segdist(g, u_paths[i].xy, u_paths[i].zw));
         float edge = 0.32 + 0.08 * vnoise(g * 3.0);
         float path = 1.0 - smoothstep(edge, edge + 0.08, dpath);
+        base = tint(base, vec3(0.60, 0.54, 0.33), u_dormant * 0.8);
+        float tree = 1e9;
+        for (int i = 0; i < 4; i++) tree = min(tree, length(g - u_trees_xyh[i].xy) / u_trees_xyh[i].z);
+        float fallen = u_litter * (1.0 - smoothstep(0.3, 1.5, tree)) * smoothstep(0.42, 0.62, vnoise(g * 11.0));
+        float pick = hash(floor(g * 11.0));
+        vec3 leaf = pick < 0.4 ? vec3(0.80, 0.55, 0.14) : pick < 0.75 ? vec3(0.72, 0.33, 0.10) : vec3(0.45, 0.28, 0.14);
+        base = mix(base, to_linear(leaf) * (0.75 + 0.4 * vnoise(g * 60.0)), fallen);
         vec3 dirt = to_linear(vec3(0.52, 0.43, 0.32)) * (0.8 + 0.35 * vnoise(g * 25.0));
         base = mix(base, dirt, path);
+        mirror = path * smoothstep(0.35, 0.9, u_wet) * smoothstep(0.5, 0.58, vnoise(g * 1.6 + 4.0));
+        porous = 1.0;
         vec2 d = abs(fract(g - 0.5) - 0.5) / fwidth(g);
         float line = (1.0 - clamp(min(d.x, d.y), 0.0, 1.0)) * (1.0 - smoothstep(6.0, 14.0, length(g)));
         base = mix(base, base * 1.35 + 0.01, line * 0.35 * (1.0 - path));
@@ -361,10 +435,12 @@ void main() {
         base *= 0.75 + 0.4 * grain;
         base *= 0.82 + 0.18 * smoothstep(0.0, 0.08, plank) * smoothstep(1.0, 0.92, plank);
         gloss = 10.0;
+        porous = 1.0;
     } else if (v_mat == 2) {
         float k = vnoise(v_world.xy * 30.0) * 0.6 + vnoise(v_world.xy * 7.0) * 0.4;
         base *= 0.6 + 0.7 * k;
         spec = 0.0;
+        porous = 1.0;
     } else if (v_mat == 3) {
         vec3 p = v_world * 18.0;
         n = normalize(n + (vec3(vnoise(p.xy), vnoise(p.yz + 5.0), vnoise(p.zx + 9.0)) - 0.5) * 0.9);
@@ -376,6 +452,7 @@ void main() {
         base *= 0.6 + 0.6 * vnoise(vec2(atan(v_local.y, v_local.x) * 6.0, v_world.z * 3.0));
         n = normalize(n + (vnoise(v_world.xy * 40.0 + v_world.z * 3.0) - 0.5) * 0.4);
         spec = 0.0;
+        porous = 1.0;
     } else if (v_mat == 5) {
         spec = 0.35;
         gloss = 64.0;
@@ -419,14 +496,55 @@ void main() {
         base *= 0.7 + 0.3 * smoothstep(0.0, 0.15, rows) * (0.85 + 0.15 * step(0.08, tile));
         base *= 0.85 + 0.3 * hash(floor(vec2(v_world.x * 6.0, v_world.z * 14.0)));
         spec = 0.05;
+        porous = 0.8;
+    } else if (v_mat == 7 || v_mat == 0) {
+        porous = 0.3;
+    }
+
+    if (v_kind == 1 || v_kind == 2) {
+        base = tint(base, vec3(0.58, 0.78, 0.26), u_young * 0.7);
+        vec3 fall = v_seed < 0.4 ? vec3(0.86, 0.64, 0.12) : v_seed < 0.75 ? vec3(0.84, 0.38, 0.08) : vec3(0.66, 0.13, 0.07);
+        base = tint(base, fall, (u_autumn - v_seed * 0.45) / 0.55) * (1.0 + 0.35 * u_autumn);
+    } else if (v_kind == 3) {
+        base = tint(base, vec3(0.64, 0.56, 0.34), u_dormant * 0.85);
+    } else if (v_kind == 4 || v_kind == 5) {
+        float dry = v_bed >= 0 ? u_dry[v_bed] : 0.0;
+        float brown = max(u_senesce, dry * 0.75) * (v_kind == 5 ? 0.6 : 1.0);
+        base = tint(base, vec3(0.58, 0.48, 0.20), brown * 1.2);
+        base = tint(base, vec3(0.36, 0.26, 0.15), (u_senesce - 0.6) * 2.5);
+    }
+
+    vec3 ng = normalize(v_normal);
+    float cover = 0.0;
+    if (u_weathered > 0.5 && v_mat != 13) {
+        // Snow on whatever faces up, patchy while it's thin
+        float patchy = clamp(u_snow * 1.6 - fbm(v_world.xy * 1.3) * 0.8, 0.0, 1.0);
+        cover = smoothstep(0.35, 0.85, ng.z) * smoothstep(0.0, 0.2, patchy);
+        float wet = u_wet * (1.0 - cover) * mix(0.35, 1.0, porous);
+        base *= mix(1.0, 0.55, wet * porous);
+        float up = smoothstep(0.5, 0.9, ng.z);
+        spec = mix(spec, 0.22, wet * up);
+        gloss = mix(gloss, 90.0, wet * up);
+        mirror *= 1.0 - cover;
+        base *= 1.0 - 0.8 * mirror;
+        spec = mix(spec, 0.95, mirror);
+        gloss = mix(gloss, 400.0, mirror);
+        if (cover > 0.0) {
+            vec3 snow = to_linear(vec3(0.93, 0.95, 0.98)) * (0.92 + 0.08 * vnoise(v_world.xy * 50.0));
+            base = mix(base, snow, cover);
+            spec = mix(spec, 0.06, cover);
+            gloss = mix(gloss, 30.0, cover);
+            translucency *= 1.0 - cover;
+            if (v_mat == 9) n = normalize(mix(n, vec3(0.0, 0.0, 1.0), cover));
+        }
     }
 
     if (v_mat != 9) ao = mix(0.55, 1.0, smoothstep(0.0, 0.3, v_world.z));
 
-    vec3 sun_col = vec3(1.0, 0.93, 0.82) * 3.2;
-    vec3 sky_col = vec3(0.42, 0.58, 0.85) * 0.75;
-    vec3 bounce = vec3(0.30, 0.36, 0.20) * 0.35;
-    float sh = shadow(n);
+    vec3 sun_col = u_sun_col;
+    vec3 sky_col = u_sky_col;
+    vec3 bounce = u_bounce;
+    float sh = mix(1.0, shadow(n), u_shadow_k);
     float ndl = dot(n, u_sun);
     vec3 v = view;
     vec3 light = sun_col * max(ndl, 0.0) * sh;
@@ -436,10 +554,11 @@ void main() {
     vec3 h = normalize(u_sun + v);
     float fresnel = spec + (1.0 - spec) * pow(1.0 - max(dot(n, v), 0.0), 5.0) * spec * 2.0;
     col += sun_col * fresnel * pow(max(dot(n, h), 0.0), gloss) * sh * (gloss + 8.0) / 25.0;
+    col += u_fog * mirror * (0.06 + 0.45 * pow(1.0 - max(dot(n, v), 0.0), 4.0));  // the sky in the puddles
 
     float dist = length(u_eye - v_world);
-    float fog = 1.0 - exp(-max(dist - 6.0, 0.0) * 0.007);
-    f_color = vec4(mix(col, to_linear(u_fog) * 1.3, fog), u_alpha);
+    float fog = 1.0 - exp(-max(dist - u_fog_start, 0.0) * u_fog_density);
+    f_color = vec4(mix(col, u_fog, fog), u_alpha);
 }
 """ % {"MAX_AO": MAX_AO, "COMMON": COMMON}
 
@@ -460,24 +579,29 @@ void main() { v_ndc = in_pos; gl_Position = vec4(in_pos, 0.9999, 1.0); }
 SKY_FS = """
 #version 330
 uniform mat4 u_invvp;
-uniform vec3 u_eye, u_sun, u_fog;
+uniform vec3 u_eye, u_sun, u_fog, u_zenith, u_cloud_col, u_glow_col;
+uniform float u_cloud_lo, u_sun_disc, u_stars;
+uniform vec2 u_drift;
 in vec2 v_ndc;
 out vec4 f_color;
 %(COMMON)s
 void main() {
     vec4 p = u_invvp * vec4(v_ndc, 1.0, 1.0);
     vec3 d = normalize(p.xyz / p.w - u_eye);
-    vec3 horizon = to_linear(u_fog) * 1.3;
-    vec3 zenith = to_linear(vec3(0.22, 0.45, 0.82)) * 1.4;
-    vec3 col = mix(horizon, zenith, pow(smoothstep(0.0, 0.7, d.z), 0.7));
-    if (d.z > 0.0) {
-        vec2 uv = d.xy / (d.z + 0.15) * 1.2;
-        float c = smoothstep(0.48, 0.78, fbm(uv + 3.0));
-        float shade = 0.75 + 0.25 * smoothstep(0.4, 0.8, fbm(uv * 1.7 + 8.0));
-        col = mix(col, vec3(1.25, 1.22, 1.18) * shade, c * smoothstep(0.0, 0.25, d.z) * 0.85);
-    }
+    vec3 col = mix(u_fog, u_zenith, pow(smoothstep(0.0, 0.7, d.z), 0.7));
     float s = max(dot(d, u_sun), 0.0);
-    col += vec3(1.0, 0.92, 0.75) * (pow(s, 1500.0) * 40.0 + pow(s, 60.0) * 0.6 + pow(s, 6.0) * 0.15);
+    col += u_glow_col * pow(s, 6.0) * smoothstep(-0.1, 0.1, d.z);  // sunrise and sunset glow
+    float c = 0.0;
+    if (d.z > 0.0) {
+        vec2 uv = d.xy / (d.z + 0.15) * 1.2 + u_drift;
+        c = smoothstep(u_cloud_lo, u_cloud_lo + 0.3, fbm(uv + 3.0)) * smoothstep(0.0, 0.25, d.z) * 0.85;
+        float shade = 0.75 + 0.25 * smoothstep(0.4, 0.8, fbm(uv * 1.7 + 8.0));
+        vec2 sky = vec2(atan(d.y, d.x) * 160.0, d.z * 320.0);
+        col += vec3(0.8, 0.85, 1.0) * u_stars * step(0.9965, hash(floor(sky))) * (1.0 - c);
+        col = mix(col, u_cloud_col * shade, c);
+    }
+    col += vec3(1.0, 0.92, 0.75) * u_sun_disc * (1.0 - c)
+           * (pow(s, 1500.0) * 40.0 + pow(s, 60.0) * 0.6 + pow(s, 6.0) * 0.15);
     f_color = vec4(col, 1.0);
 }
 """ % {"COMMON": COMMON}
@@ -485,16 +609,19 @@ void main() {
 POST_FS = """
 #version 330
 uniform sampler2D u_hdr;
+uniform float u_exposure, u_grain, u_time;
 in vec2 v_ndc;
 out vec4 f_color;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 vec3 aces(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 void main() {
     vec2 uv = v_ndc * 0.5 + 0.5;
     vec3 hdr = texture(u_hdr, uv).rgb;
-    vec3 col = aces(hdr * 0.8);
+    vec3 col = aces(hdr * u_exposure);
     col = pow(col, vec3(1.0 / 2.2));
+    col += (hash(gl_FragCoord.xy + fract(u_time) * 517.0) - 0.5) * u_grain;
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
     col = mix(vec3(lum), col, 1.04);
     col *= 1.0 - 0.28 * pow(length(v_ndc * vec2(0.9, 1.0)), 2.6);
@@ -502,7 +629,149 @@ void main() {
 }
 """
 
+# Rain streaks and snowflakes in a box that follows the camera
+PRECIP_VS = """
+#version 330
+uniform mat4 u_viewproj;
+uniform vec3 u_eye, u_fall;
+uniform float u_time, u_snowing, u_flake_px;
+in vec4 in_p;  // xyz: where in the box, 0..1; w: 0 a drop's head, 1 its tail
+out float v_fade;
+const float BOX = 14.0;
+void main() {
+    float speed = 0.75 + 0.5 * fract(in_p.x * 7.13 + in_p.y * 3.71);
+    vec3 p = in_p.xyz * BOX + u_fall * speed * u_time;
+    if (u_snowing > 0.5)
+        p.xy += 0.3 * vec2(sin(u_time * 1.3 + in_p.z * 40.0), cos(u_time * 1.1 + in_p.x * 30.0));
+    vec3 lo = u_eye - BOX * 0.5;
+    p = lo + mod(p - lo, BOX);
+    p -= u_fall * speed * 0.035 * in_p.w;  // streak: the drop's travel in one exposure
+    gl_Position = u_viewproj * vec4(p, 1.0);
+    v_fade = 1.0 - smoothstep(BOX * 0.3, BOX * 0.5, length(p - u_eye));
+    gl_PointSize = clamp(u_flake_px / max(gl_Position.w, 0.05), 1.0, 14.0);
+}
+"""
+
+PRECIP_FS = """
+#version 330
+uniform vec3 u_color;
+uniform float u_alpha, u_snowing;
+in float v_fade;
+out vec4 f_color;
+void main() {
+    float a = u_alpha * v_fade;
+    if (u_snowing > 0.5) {
+        float r = length(gl_PointCoord - 0.5) * 2.0;
+        if (r > 1.0) discard;
+        a *= 1.0 - smoothstep(0.5, 1.0, r);
+    }
+    f_color = vec4(u_color, a);
+}
+"""
+
 FOG = (0.74, 0.82, 0.92)
+RAIN_DROPS = 9000
+SNOWFLAKES = 7000
+MAX_STALE_S = 5.0  # extrapolate the garden's clock at most this long after its last update
+
+
+def _lin(c):
+    return np.asarray(c, float) ** 2.2
+
+
+def _ramp(x, a, b):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def _toward(el, az):
+    e, a = math.radians(el), math.radians(az)
+    return np.array([math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e)], "f4")
+
+
+def _lum(c):
+    return float(np.dot(c, (0.2126, 0.7152, 0.0722)))
+
+
+SUN_DAY = np.array([1.0, 0.93, 0.82]) * 3.2
+SKY_DAY = np.array([0.42, 0.58, 0.85]) * 0.75
+BOUNCE_GRASS = np.array([0.30, 0.36, 0.20]) * 0.35
+BOUNCE_SNOW = np.array([0.75, 0.78, 0.82]) * 0.45
+REFERENCE_LIGHT = _lum(SUN_DAY) * 0.6 + _lum(SKY_DAY)
+
+
+def conditions(env=None, now=None):
+    """Everything the shaders need about the sky and the season, from the garden's state
+    (sim.caretaker.Garden.state(), plus "received": time.time() it arrived). Without one,
+    a clear summer day with the sun fixed, as the sim always looked."""
+    look = dict(seasons.SUMMER)
+    c = {"look": look, "snow": 0.0, "wet": 0.0, "dry": [0.0] * 5, "precip": 0.0, "snowing": 0.0,
+         "fall": (0.0, 0.0, -7.0), "sun": SUN, "key": SUN, "key_col": SUN_DAY, "sky": SKY_DAY,
+         "bounce": BOUNCE_GRASS, "shadow_k": 1.0, "fog": _lin(FOG) * 1.3,
+         "zenith": _lin((0.22, 0.45, 0.82)) * 1.4, "cloud_col": np.array([1.25, 1.22, 1.18]),
+         "cloud_lo": 0.48, "glow": np.zeros(3), "sun_disc": 1.0, "stars": 0.0,
+         "fog_density": 0.007, "fog_start": 6.0, "exposure": 0.8, "grain": 0.0, "drift": (0.0, 0.0)}
+    if not env or "sim_time" not in env:
+        return c
+    now = time.time() if now is None else now
+    when = datetime.fromisoformat(env["sim_time"])
+    ahead = min(MAX_STALE_S, max(0.0, now - env.get("received", now))) * env.get("speed", 0)
+    when += timedelta(seconds=ahead)
+    look.update(seasons.look(when))
+    el, az = seasons.sun_position(when)
+    cover = float(env.get("cloud_cover", 0.3))
+    precip = float(env.get("precipitation_mm_h", 0.0))
+    snowing = bool(env.get("snowing"))
+    rain_k = 0.0 if snowing else min(1.0, precip / 3.0)
+    snow_k = min(1.0, precip / 2.0) if snowing else 0.0
+    beds = env.get("bed_moisture_pct") or []
+    c["dry"] = ([1 - _ramp(m, 12, 28) for m in beds] + [0.0] * 5)[:5]
+    c["snow"] = _ramp(float(env.get("snow_cm", 0.0)), 0.0, 6.0)
+    c["wet"] = float(env.get("wetness", 0.0))
+    if precip:
+        c["precip"] = max(0.3, rain_k) if not snowing else max(0.5, snow_k)
+        c["snowing"] = float(snowing)
+        c["fall"] = (0.25, 0.12, -1.0) if snowing else (0.7, 0.35, -7.0)
+
+    day = _ramp(el, -6, 6)
+    warm = (1 - _ramp(el, 2, 25)) * day  # low sun: orange light, a glowing horizon
+    tint = (1 - warm) * np.array([1.0, 0.93, 0.82]) + warm * np.array([1.0, 0.52, 0.22])
+    c["sun"] = _toward(el, az)
+    if el > -2:
+        c["key"] = _toward(max(el, 5.0), az)
+        c["key_col"] = tint * 3.2 * _ramp(el, -1.5, 3) * (1 - 0.88 * cover) * (0.35 + 0.65 * _ramp(el, 0, 30))
+    else:  # the moon, roughly opposite the sun
+        c["key"] = _toward(35.0, (az + 180) % 360)
+        c["key_col"] = np.array([0.55, 0.62, 0.8]) * 0.12 * (1 - 0.85 * cover) * _ramp(-el, 2, 8)
+    sky = (1 - cover) * SKY_DAY + cover * np.array([0.62, 0.64, 0.68]) * 0.85
+    sky = sky * (0.01 + 0.99 * day) + np.array([0.005, 0.007, 0.016])
+    c["sky"] = sky * (1 - 0.4 * warm) + np.array([0.6, 0.45, 0.5]) * 0.3 * warm
+    light = _lum(c["key_col"]) / 3.2 * 0.8 + 0.2 * day
+    c["bounce"] = ((1 - c["snow"]) * BOUNCE_GRASS + c["snow"] * BOUNCE_SNOW) * max(light, 0.05)
+    c["shadow_k"] = 1 - 0.85 * cover
+
+    grey = _lin((0.70, 0.72, 0.75)) * 1.1
+    horizon = (1 - cover) * _lin(FOG) * 1.3 + cover * grey
+    horizon = (1 - warm * 0.7) * horizon + warm * 0.7 * _lin((1.0, 0.62, 0.38)) * 1.2
+    c["fog"] = horizon * (0.015 + 0.985 * day) + _lin((0.05, 0.06, 0.1)) * 0.3
+    zenith = (1 - cover) * _lin((0.22, 0.45, 0.82)) * 1.4 + cover * _lin((0.55, 0.57, 0.6))
+    c["zenith"] = zenith * (0.01 + 0.99 * day) + np.array([0.004, 0.006, 0.016])
+    cloud = (1 - _ramp(cover, 0.5, 1.0)) * np.array([1.25, 1.22, 1.18]) + _ramp(cover, 0.5, 1.0) * np.array([0.72, 0.74, 0.78])
+    cloud = cloud * (1 - 0.35 * max(rain_k, snow_k))
+    c["cloud_col"] = (cloud * (1 - warm * 0.5) + warm * 0.5 * np.array([1.3, 0.7, 0.45])) * (0.03 + 0.97 * day)
+    c["cloud_lo"] = max(0.05, 0.62 - 0.5 * cover)
+    c["glow"] = np.array([1.0, 0.5, 0.25]) * 0.8 * warm * (1 - cover)
+    c["sun_disc"] = _ramp(el, -1, 2) * (1 - 0.92 * cover)
+    c["stars"] = (1 - day) * (1 - cover)
+    c["drift"] = ((now * 0.004) % 100.0, (now * 0.0015) % 100.0)
+    c["fog_density"] = 0.007 + 0.03 * rain_k + 0.06 * snow_k
+    c["fog_start"] = 6.0 - 5.0 * max(rain_k, snow_k)
+
+    seen = _lum(c["key_col"]) * 0.6 + _lum(c["sky"])
+    gain = min(10.0, max(1.0, REFERENCE_LIGHT / max(seen, 1e-4)))
+    c["exposure"] = 0.8 * gain ** 0.6  # the camera's auto exposure, but not all the way
+    c["grain"] = 0.04 * _ramp(gain, 1.5, 10.0)
+    return c
 
 
 class GLRenderer:
@@ -519,6 +788,9 @@ class GLRenderer:
         self.prog = ctx.program(vertex_shader=VS, fragment_shader=FS)
         self.static_prog = ctx.program(vertex_shader=VS_STATIC, fragment_shader=FS)
         self.depth_prog = ctx.program(vertex_shader=DEPTH_VS, fragment_shader="#version 330\nvoid main() {}")
+        self.static_depth_prog = ctx.program(vertex_shader=STATIC_DEPTH_VS,
+                                             fragment_shader="#version 330\nvoid main() {}")
+        self.precip_prog = ctx.program(vertex_shader=PRECIP_VS, fragment_shader=PRECIP_FS)
         self.sky_prog = ctx.program(vertex_shader=FULLSCREEN_VS, fragment_shader=SKY_FS)
         self.post_prog = ctx.program(vertex_shader=FULLSCREEN_VS, fragment_shader=POST_FS)
 
@@ -552,21 +824,36 @@ class GLRenderer:
         self.shadow_fbo = ctx.framebuffer(depth_attachment=self.shadow_tex)
 
         chunks = []
-        for shape, pos, size, color, yaw, mat, pitch in world.PARTS:
+        for (shape, pos, size, color, yaw, mat, pitch), (kind, bed, root) in zip(world.PARTS, world.GROUPS):
             model = _T(*pos) @ _R("z", math.radians(yaw)) @ _R("x", math.radians(pitch)) @ _S(*size)
             data = self.mesh_data[shape]
             n = len(data)
             wp = data[:, :3] @ model[:3, :3].T + model[:3, 3]
             wn = data[:, 3:6] @ np.linalg.inv(model[:3, :3])
             wn /= np.maximum(np.linalg.norm(wn, axis=1, keepdims=True), 1e-9)
+            # what the seasons scale this part toward: its plant's root, a canopy's centre, else its base
+            origin = root or ((pos[0], pos[1], pos[2] + size[2] / 2) if kind == world.KINDS["canopy"] else pos)
             chunks.append(np.hstack([wp, wn, np.tile(np.array(color, "f4") / 255, (n, 1)), data[:, :3],
-                                     np.full((n, 1), MATERIALS[mat], "f4")]).astype("f4"))
+                                     np.full((n, 1), MATERIALS[mat], "f4"), np.tile(np.array(origin, "f4"), (n, 1)),
+                                     np.full((n, 1), kind, "f4"), np.full((n, 1), bed, "f4")]).astype("f4"))
         static = np.vstack(chunks)
         self.static_count = len(static)
         sbo = ctx.buffer(static.tobytes())
-        self.static_vao = ctx.vertex_array(self.static_prog, [(sbo, "3f 3f 3f 3f 1f", "in_pos", "in_normal", "in_color",
-                                                                "in_local", "in_mat")])
-        self.static_depth_vao = ctx.vertex_array(self.depth_prog, [(sbo, "3f 40x", "in_pos")])
+        self.static_vao = ctx.vertex_array(self.static_prog, [(sbo, "3f 3f 3f 3f 1f 3f 1f 1f", "in_pos", "in_normal",
+                                                                "in_color", "in_local", "in_mat", "in_origin", "in_kind",
+                                                                "in_bed")])
+        self.static_depth_vao = ctx.vertex_array(self.static_depth_prog,
+                                                 [(sbo, "3f 40x 3f 1f 1f", "in_pos", "in_origin", "in_kind", "in_bed")])
+
+        rng = np.random.default_rng(7)
+        drops = np.repeat(rng.random((RAIN_DROPS, 3), "f4"), 2, axis=0)
+        drops = np.hstack([drops, np.tile(np.array([[0], [1]], "f4"), (RAIN_DROPS, 1))])
+        flakes = np.hstack([rng.random((SNOWFLAKES, 3), "f4"), np.zeros((SNOWFLAKES, 1), "f4")])
+        self.rain_vao = ctx.vertex_array(self.precip_prog, [(ctx.buffer(drops.tobytes()), "4f", "in_p")])
+        self.snow_vao = ctx.vertex_array(self.precip_prog, [(ctx.buffer(flakes.tobytes()), "4f", "in_p")])
+        trees = (list(world.TREES) + [(1e4, 1e4, 1.0)] * 4)[:4]
+        for p in (self.prog, self.static_prog):
+            self._set(p, u_trees_xyh=np.array(trees, "f4"))
 
         ao = [(x - sx / 2, y - sy / 2, x + sx / 2, y + sy / 2)
               for shape, (x, y, z), (sx, sy, sz), *_ in world.PARTS
@@ -581,6 +868,20 @@ class GLRenderer:
                 p["u_nao"].value = min(MAX_AO, len([a for a in ao if a != (0, 0, 0, 0)]))
             if "u_npaths" in p:
                 p["u_npaths"].value = min(8, len(world.PATHS))
+
+    @staticmethod
+    def _set(prog, **values):
+        """Set uniforms the program has; GLSL drops the ones it doesn't use."""
+        for name, value in values.items():
+            if name not in prog:
+                continue
+            u = prog[name]
+            if u.array_length > 1:
+                u.write(np.asarray(value, "f4").tobytes())
+            elif np.ndim(value):
+                u.value = tuple(float(v) for v in value)
+            else:
+                u.value = float(value)
 
     @staticmethod
     def _instance(mesh, model, color, alpha=1.0, mat="default"):
@@ -654,6 +955,25 @@ class GLRenderer:
         self.trail_vbo.write(verts.tobytes())
         return len(verts)
 
+    def _precipitation(self, c, eye, viewproj, fovy, t):
+        ctx, p = self.ctx, self.precip_prog
+        snowing = c["snowing"] > 0.5
+        p["u_viewproj"].write(_gl(viewproj))
+        sky, key = np.asarray(c["sky"]), np.asarray(c["key_col"])
+        color = sky * 1.3 + key * 0.3 + 0.03 if snowing else sky * 1.6 + key * 0.15
+        self._set(p, u_eye=eye, u_fall=c["fall"], u_time=t % 600, u_snowing=float(snowing),
+                  u_flake_px=(self.h / 2) / math.tan(fovy / 2) * 0.018, u_color=color,
+                  u_alpha=0.9 if snowing else 0.5)
+        ctx.enable(moderngl.BLEND | moderngl.PROGRAM_POINT_SIZE)
+        ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+        ctx.depth_mask = False
+        if snowing:
+            self.snow_vao.render(moderngl.POINTS, vertices=int(SNOWFLAKES * c["precip"]))
+        else:
+            self.rain_vao.render(moderngl.LINES, vertices=2 * int(RAIN_DROPS * c["precip"]))
+        ctx.depth_mask = True
+        ctx.disable(moderngl.BLEND | moderngl.PROGRAM_POINT_SIZE)
+
     def _draw(self, inst, vao=None, vertices=-1):
         mesh, model, normal, color, alpha, mat = inst
         p = self.prog
@@ -693,8 +1013,14 @@ class GLRenderer:
             eye, target, up = self.chase, drone + fwd * 0.9, (0, 0, 1)
         fovy = 2 * math.atan(math.tan(math.radians(s.get("fov", FOV) / 2)) * self.h / self.w)
         viewproj = _perspective(fovy, self.w / self.h, 0.03, 300) @ _lookat(eye, target, up)
+        c = conditions(s.get("env"), s["t"])
+        look, key = c["look"], np.asarray(c["key"], "f4")
         center = np.array([s["x"], s["y"], 0], "f4")
-        lightvp = _ortho(SHADOW_RANGE, 1, 90) @ _lookat(center + SUN * 45, center, (0, 1, 0))
+        lightvp = _ortho(SHADOW_RANGE, 1, 90) @ _lookat(center + key * 45, center,
+                                                        (0, 1, 0) if abs(key[1]) < 0.9 else (1, 0, 0))
+        deform = {"u_trees": look["trees"], "u_crop": look["crop"], "u_flowers": look["flowers"],
+                  "u_fruit": look["fruit"], "u_senesce": look["senesce"], "u_dormant": look["dormant"],
+                  "u_snow": c["snow"], "u_dry": c["dry"]}
 
         opaque, clear = self._drone(s)
 
@@ -702,7 +1028,8 @@ class GLRenderer:
         ctx.enable(moderngl.DEPTH_TEST)
         ctx.disable(moderngl.BLEND)
         ctx.clear(depth=1.0)
-        self.depth_prog["u_mvp"].write(_gl(lightvp))
+        self.static_depth_prog["u_mvp"].write(_gl(lightvp))
+        self._set(self.static_depth_prog, **deform)
         self.static_depth_vao.render(vertices=self.static_count)
         for mesh, model, *_ in opaque:
             self.depth_prog["u_mvp"].write(_gl(lightvp @ model))
@@ -713,7 +1040,10 @@ class GLRenderer:
         ctx.disable(moderngl.DEPTH_TEST)
         sp = self.sky_prog
         sp["u_invvp"].write(_gl(np.linalg.inv(viewproj)))
-        sp["u_eye"].value, sp["u_sun"].value, sp["u_fog"].value = tuple(eye), tuple(SUN), FOG
+        sp["u_eye"].value = tuple(eye)
+        self._set(sp, u_sun=c["sun"], u_fog=c["fog"], u_zenith=c["zenith"], u_cloud_col=c["cloud_col"],
+                  u_glow_col=c["glow"], u_cloud_lo=c["cloud_lo"], u_sun_disc=c["sun_disc"], u_stars=c["stars"],
+                  u_drift=c["drift"])
         self.sky_vao.render()
 
         ctx.enable(moderngl.DEPTH_TEST)
@@ -721,12 +1051,19 @@ class GLRenderer:
         for p in (self.prog, self.static_prog):
             p["u_viewproj"].write(_gl(viewproj))
             p["u_lightvp"].write(_gl(lightvp))
-            p["u_sun"].value, p["u_eye"].value, p["u_fog"].value = tuple(SUN), tuple(eye), FOG
+            p["u_eye"].value = tuple(eye)
             p["u_shadow"].value = 0
             p["u_alpha"].value = 1.0
+            self._set(p, u_sun=key, u_fog=c["fog"], u_sun_col=c["key_col"], u_sky_col=c["sky"],
+                      u_bounce=c["bounce"], u_shadow_k=c["shadow_k"], u_fog_density=c["fog_density"],
+                      u_fog_start=c["fog_start"], u_young=look["young"], u_autumn=look["autumn"],
+                      u_dormant=look["dormant"], u_senesce=look["senesce"], u_litter=look["litter"],
+                      u_snow=c["snow"], u_wet=c["wet"], u_dry=c["dry"], u_weathered=1.0)
+        self._set(self.static_prog, **deform)
 
         self._draw(("ground", np.eye(4, dtype="f4"), np.eye(3, dtype="f4"), np.ones(3, "f4"), 1.0, MATERIALS["ground"]))
         self.static_vao.render(vertices=self.static_count)
+        self._set(self.prog, u_weathered=0.0)
         if not fpv:
             for inst in opaque:
                 self._draw(inst)
@@ -736,6 +1073,9 @@ class GLRenderer:
             ident = ("trail", np.eye(4, dtype="f4"), np.eye(3, dtype="f4"), np.array([1.0, 0.55, 0.0], "f4"), 1.0,
                      MATERIALS["unlit"])
             self._draw(ident, vao=self.trail_vao, vertices=n)
+
+        if c["precip"]:
+            self._precipitation(c, eye, viewproj, fovy, s["t"])
 
         if not fpv and clear:
             ctx.enable(moderngl.BLEND)
@@ -751,6 +1091,7 @@ class GLRenderer:
         ctx.disable(moderngl.DEPTH_TEST)
         self.hdr_tex.use(0)
         self.post_prog["u_hdr"].value = 0
+        self._set(self.post_prog, u_exposure=c["exposure"], u_grain=c["grain"], u_time=s["t"] % 600)
         self.post_vao.render()
 
         img = np.frombuffer(self.out.read(components=3, alignment=1), np.uint8)

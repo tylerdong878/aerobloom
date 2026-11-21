@@ -12,6 +12,7 @@ ROS 2 workspace for the Inspector. Targets **ROS 2 Jazzy** (Ubuntu 24.04, Python
 | `aerobloom_navigation` | `ament_python` | 3D path planning on the VSLAM map and a tracker that flies the Tello along it. |
 | `aerobloom_bridge` | `ament_python` | The single boundary to the dashboard and the ESP32. Nothing else leaves the ROS graph. |
 | `aerobloom_bringup` | `ament_python` | Launch files and params. Look here to see what runs together. |
+| `aerobloom_sim` | `ament_python` | The stack on the simulator in `sim/`, no Tello. Test scaffolding: nothing else imports it. |
 
 `aerobloom_interfaces` is `ament_cmake` because `rosidl` message generation requires
 CMake even in an otherwise all-Python workspace.
@@ -228,6 +229,8 @@ RViz, then give it a goal:
   ```
 
 The orange line in RViz is the planned path, the orange arrow where it will stop.
+The drone itself is drawn 3x life size, with a red arrow the way it faces (`drone_marker`,
+on `drone/marker`); `ros2 param set /drone_marker scale 5.0` makes it bigger.
 `vslam.launch.py` runs the navigator too, so goals also work while mapping.
 
 Waypoints are stored per map in `maps/<name>/waypoints.yaml`. Fly to a spot by hand, then:
@@ -367,6 +370,60 @@ Tests (the mission tests fly whole inspections on the pretend drone, about a min
 python3 -m pytest src/aerobloom_navigation/test src/aerobloom_drone/test/test_video.py \
   src/aerobloom_bridge/test/test_video_uploader.py
 ```
+
+### Simulator
+
+The whole stack can fly the simulator in `sim/` instead of the Tello: the real
+`tag_detector`, navigator, inspector, recorder, uploader and dashboard bridge, on the
+sim's rendered camera, with RViz (`aerobloom_sim/rviz/sim.rviz`: navigation's view with the
+drone's camera) and a sim window: a chase cam of the drone plus its camera, teleop with
+`keyboard_teleop`'s keys, and the garden's time and weather keys. Its garden has five raised beds with an AprilTag sign at the front
+of each (tags 20-24, `plant_1` to `plant_5` in `aerobloom_sim/config/tag_roles.yaml`).
+No VSLAM: the sim publishes the drone's true pose as `map -> base_link`, and the garden is
+exported as the map `maps/sim_garden` on every launch (`waypoints.yaml` with `home` over
+the pad is written once, so waypoints you save there stay).
+
+One-time setup, inside the box, so ROS's Python can render on the GPU (without it the sim
+falls back to a basic renderer):
+
+```bash
+pip install --user --break-system-packages moderngl
+```
+
+```bash
+ros2 launch aerobloom_sim sim.launch.py                  # rviz:=false dashboard:=false
+ros2 action send_goal --feedback /inspect_plant \
+  aerobloom_interfaces/action/InspectPlant "{plant_id: plant_1}"
+```
+
+It takes off from the pad, inspects and lands again in about a minute and a half; the
+photos and video go to `media/sim_inspections/`, kept apart from the real drone's.
+
+With the dashboard backend in sim mode (`AEROBLOOM_SIM=1`, see `app/backend/README.md`)
+its beds are the sim's five, `bed_id` 1-5 for `plant_1`-`plant_5` (tags 20-24) in
+`aerobloom_sim/config/tag_roles.yaml`. The dashboard shows the sim camera live, "Fly to
+Bed N and inspect" sends the drone, the schedule's inspection flights fly the beds on
+their own, and the photos land on the bed with SAM 3's plant outlines. The launch also
+runs the simulated garden, the `garden` node: its clock, season and weather, and the
+beds' Caretakers (sensors and pumps). Its settings are the sim window's Garden panel and
+keys, or `ros2 param set /garden ...`, and the cameras draw its time of day, season and
+weather. The whole setup, every way to send the drone and what's not done yet are in
+`sim/README.md`.
+
+The real VSLAM on the sim, instead of the true pose:
+
+```bash
+ros2 launch aerobloom_sim sim_vslam.launch.py                   # map the garden (maps/sim_vslam)
+ros2 launch aerobloom_sim sim_vslam.launch.py localize:=true    # navigate on that map
+```
+
+It runs `vslam.launch.py` (Outdoor depth model, the sim camera's calibration) on the sim
+camera, and `vslam_check` compares RTAB-Map's pose with the true one, logging the error
+every 5 s and publishing it on `sim/vslam_error/{position,height,yaw}` (`rqt_plot`).
+A first scripted flight lost odometry at takeoff and drifted 1-2 m, with up to 1.5 m
+of height error: the same trouble as on the real drone, now measurable. Publish Point, 2D Goal Pose,
+waypoints and `keyboard_teleop` work as usual. The sim camera matches the real one's focal
+length (`aerobloom_sim/config/sim_camera.yaml`), and `sim/pose` always has the true pose.
 
 ### Camera calibration
 

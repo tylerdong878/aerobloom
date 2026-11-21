@@ -1,0 +1,17 @@
+# The sim's forward camera: an ideal pinhole with the real Tello's focal length
+# (config/tello_camera.yaml in aerobloom_bringup), so tags read the same distances.
+# sim.launch.py sets TELLO_SIM_RES=960x720 and TELLO_SIM_FOV=54.449 to match.
+image_width: 960
+image_height: 720
+camera_name: sim_camera_forward
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [933.0, 0.0, 480.0,
+         0.0, 933.0, 360.0,
+         0.0, 0.0, 1.0]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [0.0, 0.0, 0.0, 0.0, 0.0]

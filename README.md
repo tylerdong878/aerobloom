@@ -62,6 +62,7 @@ Each folder has its own README covering what it does and how to run it.
 
 ## Getting started
 
-Clone, then read the README in whichever subsystem you're working on. Start with
-`sim/README.md` if you're on the drone team — you can run the full mission state machine
-end to end with no hardware.
+Clone, then read the README in whichever subsystem you're working on. To see the whole
+system working with no hardware, start with "The whole system on the sim" in
+`sim/README.md`: a simulated garden with sensors, watering and seasons, the drone flying
+the real ROS stack to inspect it, and the real dashboard.

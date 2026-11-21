@@ -57,6 +57,7 @@ def generate_launch_description():
                          'map_topic': '/map_static/octomap_occupied_space',
                          'free_topic': '/map_static/octomap_empty_space'}],
         ),
+        Node(package='aerobloom_navigation', executable='drone_marker'),
         Node(
             package='rviz2',
             executable='rviz2',

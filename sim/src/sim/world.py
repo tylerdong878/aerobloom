@@ -5,9 +5,12 @@ Shapes fill the box [-sx/2, sx/2] x [-sy/2, sy/2] x [z_base, z_base + sz]:
 box, cyl (cylinder), sphere, berry (low-poly sphere), cone, wedge (roof prism, ridge along x).
 blade is a leaf: base at pos, pointing along yaw, tilted up by pitch, sized (width, length, length).
 Materials (GPU renderer): default, wood, soil, leaf, bark, plastic, metal, paint, roof, blade, petal.
+GROUPS[i] is (kind, bed, root) for PARTS[i]: what the seasons change (see KINDS) and, for the
+bed plants, which BEDS entry they grow in (else -1) and where the plant's root is (else None).
 """
 import math
 import random
+from contextlib import contextmanager
 
 WOOD = (150, 105, 65)
 SOIL = (70, 50, 36)
@@ -15,11 +18,34 @@ LEAVES = [(62, 128, 52), (84, 150, 62), (54, 112, 44), (98, 146, 58)]
 FLOWERS = [(225, 60, 85), (245, 205, 60), (175, 95, 210), (250, 250, 250), (250, 140, 60)]
 
 PARTS = []
+GROUPS = []
+KINDS = {"none": 0, "tree_leaf": 1, "canopy": 2, "grass": 3, "crop": 4, "flower": 5, "fruit": 6}
+TREES = []  # (x, y, height)
+_kind = ("none", -1, None)
 PATHS = [((0.0, 0.5), (0.0, 7.2)), ((-2.4, 4.0), (1.2, 4.0)), ((0.0, 2.0), (4.5, -1.0))]
 
+# AprilTag 36h11 as the drone's tag_detector reads it: the black square is TAG_SIZE across,
+# 8x8 cells with a black outer ring; the 6x6 inner bits are row-major from the top, 1 = black
+# (from OpenCV's DICT_APRILTAG_36h11)
+TAG_SIZE = 0.15
+TAG_BITS = {20: 0x0ad6da47e, 21: 0xd1a633e5e, 22: 0x805a754ce, 23: 0x14bcc7b06, 24: 0xc6ec2acba}
+TAGS = {}  # id -> ((x, y, z) centre, facing deg: the face looks along (cos, sin), 0 = +x)
+BEDS = []  # (x, y, width, depth, main crop) in build order
 
-def _add(shape, pos, size, color, yaw=0.0, mat="default", pitch=0.0):
+
+def _add(shape, pos, size, color, yaw=0.0, mat="default", pitch=0.0, kind=None):
     PARTS.append((shape, pos, size, color, yaw, mat, pitch))
+    GROUPS.append((KINDS[kind or _kind[0]], _kind[1], _kind[2]))
+
+
+@contextmanager
+def _as(kind, bed=-1, root=None):
+    global _kind
+    saved, _kind = _kind, (kind, bed, root)
+    try:
+        yield
+    finally:
+        _kind = saved
 
 
 def _shade(color, k):
@@ -33,7 +59,8 @@ GRASS = [(78, 120, 52), (92, 135, 58), (70, 108, 46), (104, 140, 64)]
 
 
 def _leaf(pos, yaw, pitch, length, width, color, mat="blade"):
-    _add("blade", pos, (width, length, length), color, yaw, mat, pitch)
+    _add("blade", pos, (width, length, length), color, yaw, mat, pitch,
+         kind="flower" if mat == "petal" and _kind[0] == "crop" else None)
 
 
 def _lettuce(x, y, z, rng):
@@ -48,7 +75,7 @@ def _lettuce(x, y, z, rng):
 
 def _tomato(x, y, z, rng):
     """Staked tomato: stem, drooping compound leaves, clusters of fruit."""
-    _add("cyl", (x + 0.05, y, z), (0.018, 0.018, 0.78), (160, 130, 90), mat="wood")
+    _add("cyl", (x + 0.05, y, z), (0.018, 0.018, 0.78), (160, 130, 90), mat="wood", kind="none")
     _add("cyl", (x, y, z), (0.018, 0.018, 0.62), (80, 115, 50), mat="default")
     for k in range(6):
         hz = z + 0.08 + k * 0.09
@@ -68,7 +95,7 @@ def _tomato(x, y, z, rng):
         for _ in range(rng.randint(2, 3)):
             r = rng.uniform(0.045, 0.065)
             _add("berry", (cx + rng.uniform(-0.03, 0.03), cy + rng.uniform(-0.03, 0.03), cz + rng.uniform(-0.03, 0.03)),
-                 (r, r, r * 0.9), ripe, mat="plastic")
+                 (r, r, r * 0.9), ripe, mat="plastic", kind="fruit")
 
 
 def _flower(x, y, z, rng):
@@ -84,7 +111,8 @@ def _flower(x, y, z, rng):
         for i in range(n):
             _leaf((sx, sy, z + h), i * 360 / n + rng.uniform(-5, 5), rng.uniform(5, 25), 0.05, 0.024,
                   _shade(color, rng.uniform(0.9, 1.05)), mat="petal")
-        _add("berry", (sx, sy, z + h - 0.012), (0.03, 0.03, 0.022), rng.choice([(240, 190, 50), (110, 70, 35)]))
+        _add("berry", (sx, sy, z + h - 0.012), (0.03, 0.03, 0.022), rng.choice([(240, 190, 50), (110, 70, 35)]),
+             kind="flower")
 
 
 def _basil(x, y, z, rng):
@@ -104,9 +132,14 @@ def _basil(x, y, z, rng):
 def _grass_tuft(x, y, rng, scale=1.0):
     color = rng.choice(GRASS)
     for _ in range(rng.randint(5, 8)):
-        _leaf((x + rng.uniform(-0.02, 0.02), y + rng.uniform(-0.02, 0.02), 0.0), rng.uniform(0, 360),
+        _add_grass((x + rng.uniform(-0.02, 0.02), y + rng.uniform(-0.02, 0.02), 0.0), rng.uniform(0, 360),
               rng.uniform(55, 85), rng.uniform(0.07, 0.15) * scale, rng.uniform(0.01, 0.016),
               _shade(color, rng.uniform(0.85, 1.15)))
+
+
+def _add_grass(*args):
+    with _as("grass"):
+        _leaf(*args)
 
 
 def _near_path(x, y, margin=0.45):
@@ -124,12 +157,15 @@ def _bed(x, y, w, d, rng):
     _add("box", (x, y, 0.35), (w - 0.08, d - 0.08, 0.025), SOIL, mat="soil")
     kinds = [_lettuce, _tomato, _flower, _basil]
     kind = rng.choice(kinds)
+    BEDS.append((x, y, w, d, kind.__name__.strip("_")))
+    bed = len(BEDS) - 1
     nx, ny = max(1, int((w - 0.2) / 0.36)), max(1, int((d - 0.2) / 0.36))
     for i in range(nx):
         for j in range(ny):
             px = x - (nx - 1) * 0.18 + i * 0.36 + rng.uniform(-0.03, 0.03)
             py = y - (ny - 1) * 0.18 + j * 0.36 + rng.uniform(-0.03, 0.03)
-            (kind if rng.random() < 0.8 else rng.choice(kinds))(px, py, 0.375, rng)
+            with _as("crop", bed, (px, py, 0.375)):
+                (kind if rng.random() < 0.8 else rng.choice(kinds))(px, py, 0.375, rng)
     for _ in range(int((w + d) * 6)):
         side = rng.random()
         if side < 0.5:
@@ -140,23 +176,66 @@ def _bed(x, y, w, d, rng):
             _grass_tuft(gx, gy, rng, 1.3)
 
 
+def _tag(tid, x, y, z, facing):
+    """A tag sign on a post, centred at (x, y, z), its face looking toward `facing` deg."""
+    TAGS[tid] = ((x, y, z), facing)
+    f = math.radians(facing)
+    n, right = (math.cos(f), math.sin(f)), (-math.sin(f), math.cos(f))
+    yaw = facing - 90  # box local +y onto the face normal
+    board, cell = 0.24, TAG_SIZE / 8
+    _add("cyl", (x - n[0] * 0.02, y - n[1] * 0.02, 0.0), (0.03, 0.03, z - board / 2), WOOD, mat="wood")
+    _add("box", (x, y, z - board / 2), (board, 0.012, board), (240, 240, 240), yaw, mat="paint")
+    bits = TAG_BITS[tid]
+    for row in range(8):
+        black = [row in (0, 7) or col in (0, 7) or bool(bits >> (35 - (row - 1) * 6 - (col - 1)) & 1)
+                 for col in range(8)]
+        col = 0
+        while col < 8:
+            if not black[col]:
+                col += 1
+                continue
+            end = col
+            while end + 1 < 8 and black[end + 1]:
+                end += 1
+            along, up = ((col + end) / 2 - 3.5) * cell, (3.5 - row) * cell
+            _add("box", (x + right[0] * along + n[0] * 0.0075, y + right[1] * along + n[1] * 0.0075,
+                         z + up - cell / 2), ((end - col + 1) * cell, 0.003, cell), (18, 18, 18), yaw, mat="paint")
+            col = end + 1
+
+
 def _tree(x, y, h, rng):
+    TREES.append((x, y, h))
     _add("cone", (x, y, 0.0), (0.42, 0.42, h * 0.9), (105, 78, 55), mat="bark")
     _add("cyl", (x, y, 0.0), (0.26, 0.26, h), (105, 78, 55), mat="bark")
     for _ in range(7):
         s = rng.uniform(0.9, 1.5)
         cx, cy, cz = x + rng.uniform(-0.7, 0.7), y + rng.uniform(-0.7, 0.7), h - 0.5 + rng.uniform(-0.2, 0.7)
         color = _shade(rng.choice(LEAVES), rng.uniform(0.8, 1.05))
-        _add("sphere", (cx, cy, cz), (s * 0.92, s * 0.92, s * 0.83), _shade(color, 0.8), mat="leaf")
+        _add("sphere", (cx, cy, cz), (s * 0.92, s * 0.92, s * 0.83), _shade(color, 0.8), mat="leaf", kind="canopy")
         r = s / 2
         for _ in range(130):
             dz = rng.uniform(-0.5, 1.0)
             a = rng.uniform(0, 6.283)
             ring = math.sqrt(max(0.0, 1 - dz * dz))
             dx, dy = ring * math.cos(a), ring * math.sin(a)
-            _leaf((cx + dx * r, cy + dy * r, cz + r * 0.9 + dz * r * 0.9), math.degrees(math.atan2(-dx, dy)),
-                  rng.uniform(-20, 50) + dz * 30, rng.uniform(0.12, 0.18), rng.uniform(0.07, 0.1),
-                  _shade(color, rng.uniform(0.85, 1.2)))
+            with _as("tree_leaf"):
+                _leaf((cx + dx * r, cy + dy * r, cz + r * 0.9 + dz * r * 0.9), math.degrees(math.atan2(-dx, dy)),
+                      rng.uniform(-20, 50) + dz * 30, rng.uniform(0.12, 0.18), rng.uniform(0.07, 0.1),
+                      _shade(color, rng.uniform(0.85, 1.2)))
+
+
+def _branches(x, y, h, rng):
+    """Limbs inside the canopy, for when the leaves are off. Thinner than a collider."""
+    for i in range(6):
+        yaw, pitch = i * 60 + rng.uniform(-20, 20), rng.uniform(35, 60)
+        z, length = h * rng.uniform(0.55, 0.85), rng.uniform(0.6, 0.95)
+        _add("cyl", (x, y, z), (0.045, 0.045, length), (95, 72, 52), yaw, "bark", pitch)
+        a, p = math.radians(yaw), math.radians(pitch)
+        end = (x + math.sin(p) * math.sin(a) * length * 0.8, y - math.sin(p) * math.cos(a) * length * 0.8,
+               z + math.cos(p) * length * 0.8)
+        for k in (-1, 1):
+            _add("cyl", end, (0.022, 0.022, length * 0.5), (95, 72, 52), yaw + k * rng.uniform(25, 45), "bark",
+                 pitch + rng.uniform(-15, 10))
 
 
 def _build():
@@ -210,6 +289,18 @@ def _build():
         gx, gy = rng.uniform(-11, 11), rng.uniform(-10, 12.5)
         if not _near_path(gx, gy) and math.hypot(gx, gy) > 0.7:
             _grass_tuft(gx, gy, rng)
+
+    # one tag per bed, at the front edge facing open ground (after the rng calls, so the
+    # garden itself is unchanged)
+    _tag(20, 2.5, 2.44, 0.55, -90)
+    _tag(21, 2.5, 5.56, 0.55, 90)
+    _tag(22, -2.44, 4.0, 0.55, 0)
+    _tag(23, -1.5, 7.84, 0.55, -90)
+    _tag(24, 4.94, -1.5, 0.55, 180)
+
+    branch_rng = random.Random(77)
+    for x, y, h in TREES:
+        _branches(x, y, h, branch_rng)
 
 
 _build()

@@ -118,6 +118,23 @@ You should see `Connected`, then a reading every 5 seconds with `HTTP Response: 
 The ESP32 keeps the code after you unplug it, so it'll run from any USB charger. You only
 need to upload again if you change the code or `secrets.h`.
 
+## Soil moisture and the pump
+
+The backend already takes these, all optional, next to the BME280 and AS7341 values
+(`Reading` in `app/backend/routers/monitoring.py`):
+
+| Field | What |
+| --- | --- |
+| `soil_moisture_pct` | Soil probe, 0-100, calibrated from dry and wet raw values |
+| `light_lux` | Light as one number, if the AS7341 counts get converted |
+| `pump` | `true` if this Caretaker drives a pump |
+| `measured_at` | Its own clock, ISO 8601 with the UTC offset (for quiet hours and runs a day) |
+
+With `pump: true`, the reply to each reading (still `201`) has `water_seconds`: run the
+pump that long now, 0 most of the time. In the dashboard, set the bed's Caretaker to this
+board's `device_id` so its readings and pump belong to that bed. `sim/src/sim/caretaker.py`
+is a working example of the whole exchange.
+
 ## Versions
 
 `platformio.ini` pins the ESP32 platform and every library to an exact version, so every
