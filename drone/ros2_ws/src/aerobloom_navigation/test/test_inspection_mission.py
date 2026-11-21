@@ -257,6 +257,9 @@ def test_waits_for_rtabmap_to_localize_before_flying_off(mission):
     time.sleep(2.5)
     assert "NAVIGATE" not in mission.states, mission.states    # hovering, waiting
     info.publish(Info())                                       # odometry only: not yet
+    # A mapped tag seen again, but RTAB-Map rejected the localization it gave: not yet
+    info.publish(Info(landmark_id=20, stats_keys=["Loop/RejectedHypothesis/"],
+                      stats_values=[1.0]))
     time.sleep(0.5)
     assert "NAVIGATE" not in mission.states, mission.states
     for _ in range(5):

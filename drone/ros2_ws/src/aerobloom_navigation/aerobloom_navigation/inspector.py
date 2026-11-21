@@ -331,9 +331,13 @@ class Inspector(Node):
                     f"Seeing tag {', '.join(map(str, sorted(others)))}, not {self.tag_}")
 
     def info_callback(self, msg):
-        # Non-zero when this update matched the map: a loop closure, a nearby node or a tag.
-        # Odometry alone (and after a reset) doesn't count: it drifts from the map.
-        if msg.loop_closure_id or msg.proximity_detection_id or getattr(msg, "landmark_id", 0):
+        # Non-zero only when this update matched the map and RTAB-Map accepted it: a loop
+        # closure or a nearby node. A mapped tag seen again sets landmark_id even when the
+        # localization it gave was then rejected, so it counts only with nothing rejected
+        # (RTAB-Map's own test for resetting Loop/Distance_since_last_loc). Odometry alone
+        # (and after a reset) doesn't count: it drifts from the map.
+        tag = getattr(msg, "landmark_id", 0) and stat(msg, "Loop/RejectedHypothesis/") == 0
+        if msg.loop_closure_id or msg.proximity_detection_id or tag:
             self.localized_at_ = time.monotonic()
 
     def localized(self):
@@ -898,6 +902,15 @@ class Inspector(Node):
 
 def clip(v, limit):
     return float(np.clip(v, -limit, limit))
+
+
+def stat(info, name):
+    """A statistic from an rtabmap_msgs/Info (Rtabmap/PublishStats, on by default), or
+    None if it isn't there."""
+    for key, value in zip(getattr(info, "stats_keys", ()), getattr(info, "stats_values", ())):
+        if key == name:
+            return value
+    return None
 
 
 def main(args=None):
