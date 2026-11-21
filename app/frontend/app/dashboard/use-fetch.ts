@@ -11,16 +11,17 @@ export type Fetched<T> = {
 };
 
 /**
- * Loads once, and again whenever a key changes. Bump a key after a change to refetch.
- * Keeps the previous data while reloading, so the page doesn't flash empty.
+ * Loads with a generated client call, such as () => gardenListBeds(...), once and again
+ * whenever a key changes. Bump a key after a change to refetch. Keeps the previous data
+ * while reloading, so the page doesn't flash empty.
  */
-export function useFetch<T>(load: () => Promise<T>, keys: unknown[]): Fetched<T> {
+export function useFetch<T>(load: () => Promise<{ data: T }>, keys: unknown[]): Fetched<T> {
   const [state, setState] = useState<Fetched<T>>({ data: undefined, error: null });
 
   useEffect(() => {
     let cancelled = false;
     load().then(
-      (data) => !cancelled && setState({ data, error: null }),
+      ({ data }) => !cancelled && setState({ data, error: null }),
       (error: unknown) =>
         !cancelled &&
         setState((current) => ({ ...current, error: messageOf(error) })),

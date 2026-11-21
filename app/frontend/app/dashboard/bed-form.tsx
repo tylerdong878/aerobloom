@@ -14,8 +14,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { api } from "@/lib/api";
-import type { BedSnapshot } from "@/lib/types";
+import { useSession } from "@/components/session-provider";
+import { type BedSnapshot, gardenCreateBed, gardenDeleteBed, gardenUpdateBed } from "@/lib/client";
 
 import { messageOf } from "./use-fetch";
 
@@ -40,6 +40,8 @@ export function BedForm({
   const [plantCount, setPlantCount] = useState(String(bed?.plant_count ?? 3));
   const [plantedOn, setPlantedOn] = useState(bed?.planted_on ?? "");
   const [waypoint, setWaypoint] = useState(bed?.waypoint ?? "");
+  const [markerId, setMarkerId] = useState(bed?.marker_id?.toString() ?? "");
+  const gardenId = useSession().garden.id;
   const [busy, setBusy] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,11 +55,12 @@ export function BedForm({
       plant_count: Number(plantCount),
       planted_on: plantedOn || null,
       waypoint: waypoint.trim() || null,
+      marker_id: markerId === "" ? null : Number(markerId),
     };
     try {
-      const saved = bed
-        ? await api.updateBed(bed.id, fields)
-        : await api.createBed({ ...fields, ...NEW_BED_WATERING });
+      const { data: saved } = bed
+        ? await gardenUpdateBed({ path: { bed_id: bed.id }, body: fields })
+        : await gardenCreateBed({ path: { garden_id: gardenId }, body: { ...fields, ...NEW_BED_WATERING } });
       onSaved(saved);
       onOpenChange(false);
     } catch (saveError) {
@@ -72,7 +75,7 @@ export function BedForm({
     setBusy(true);
     setError(null);
     try {
-      await api.deleteBed(bed.id);
+      await gardenDeleteBed({ path: { bed_id: bed.id } });
       onDeleted(bed.id);
       onOpenChange(false);
     } catch (deleteError) {
@@ -130,19 +133,34 @@ export function BedForm({
                 />
               </div>
             </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="bed-waypoint">Drone waypoint</Label>
-              <Input
-                id="bed-waypoint"
-                value={waypoint}
-                onChange={(event) => setWaypoint(event.target.value)}
-                placeholder="bed_1"
-                maxLength={40}
-              />
-              <p className="text-xs text-muted-foreground">
-                The waypoint the drone saves next to this bed. Optional until the drone flies.
-              </p>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="bed-waypoint">Drone waypoint</Label>
+                <Input
+                  id="bed-waypoint"
+                  value={waypoint}
+                  onChange={(event) => setWaypoint(event.target.value)}
+                  placeholder="bed_1"
+                  maxLength={40}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="bed-marker">ArUco marker</Label>
+                <Input
+                  id="bed-marker"
+                  type="number"
+                  min={0}
+                  max={999}
+                  value={markerId}
+                  onChange={(event) => setMarkerId(event.target.value)}
+                  placeholder="1"
+                />
+              </div>
             </div>
+            <p className="-mt-2 text-xs text-muted-foreground">
+              The waypoint the drone saves next to this bed, and the id of the marker it films
+              there. Optional until the drone flies.
+            </p>
 
             {error && (
               <Alert variant="destructive">

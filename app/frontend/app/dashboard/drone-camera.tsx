@@ -2,6 +2,7 @@
 
 import { CameraIcon } from "lucide-react";
 
+import { useSession } from "@/components/session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,10 +12,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import type { DroneStatus } from "@/lib/types";
+import type { DroneStatus } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
-// MJPEG from FastAPI through the proxy: an <img> plays it with no script.
+// MJPEG from FastAPI through the proxy: an <img> plays it with no script. It can't send
+// headers, so the sign-in goes in the URL.
 const STREAM_URL = "/api/drone/stream";
 // The flight script warns at this level too.
 const LOW_BATTERY_PCT = 20;
@@ -33,6 +35,8 @@ export function DroneCamera({
   onPhoto: () => void;
 }) {
   const telemetry = drone.telemetry;
+  const { session, garden } = useSession();
+  const stream = new URLSearchParams({ access_token: session.access_token, garden_id: String(garden.id) });
 
   return (
     <Card>
@@ -57,7 +61,7 @@ export function DroneCamera({
           {/* eslint-disable-next-line @next/next/no-img-element -- a live stream, not an image to optimise */}
           <img
             key={drone.connected_at}
-            src={STREAM_URL}
+            src={`${STREAM_URL}?${stream}`}
             alt="Live view from the drone"
             className="size-full object-contain"
           />

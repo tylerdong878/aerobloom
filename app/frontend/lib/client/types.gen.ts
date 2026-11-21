@@ -36,6 +36,10 @@ export type BedFields = {
      * Waypoint
      */
     waypoint?: string | null;
+    /**
+     * Marker Id
+     */
+    marker_id?: number | null;
 };
 
 /**
@@ -77,31 +81,39 @@ export type BedSnapshot = {
     /**
      * Planted On
      */
-    planted_on?: string | null;
+    planted_on: string | null;
     /**
      * Plant Count
      */
-    plant_count?: number;
+    plant_count: number;
     /**
      * Threshold Pct
      */
-    threshold_pct?: number;
+    threshold_pct: number;
     /**
      * Water Seconds
      */
-    water_seconds?: number;
+    water_seconds: number;
     /**
      * Auto Water
      */
-    auto_water?: boolean;
+    auto_water: boolean;
     /**
      * Waypoint
      */
-    waypoint?: string | null;
+    waypoint: string | null;
+    /**
+     * Marker Id
+     */
+    marker_id: number | null;
     /**
      * Id
      */
     id: number;
+    /**
+     * Garden Id
+     */
+    garden_id: number;
     /**
      * Row
      */
@@ -176,6 +188,10 @@ export type BedUpdate = {
      * Waypoint
      */
     waypoint?: string | null;
+    /**
+     * Marker Id
+     */
+    marker_id?: number | null;
 };
 
 /**
@@ -232,6 +248,24 @@ export type BoundingBox = {
      * Height
      */
     height: number;
+};
+
+/**
+ * DevicePairing
+ */
+export type DevicePairing = {
+    /**
+     * Device Id
+     */
+    device_id: string;
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Kind
+     */
+    kind?: 'caretaker' | 'drone';
 };
 
 /**
@@ -296,7 +330,7 @@ export type EventPage = {
 /**
  * FixedTimes
  */
-export type FixedTimes = {
+export type FixedTimesInput = {
     /**
      * Time
      */
@@ -305,6 +339,20 @@ export type FixedTimes = {
      * Days
      */
     days?: Array<number>;
+};
+
+/**
+ * FixedTimes
+ */
+export type FixedTimesOutput = {
+    /**
+     * Time
+     */
+    time: string;
+    /**
+     * Days
+     */
+    days: Array<number>;
 };
 
 /**
@@ -356,6 +404,64 @@ export type FrameResult = {
      * Plants
      */
     plants: Array<Plant>;
+};
+
+/**
+ * Garden
+ */
+export type Garden = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Timezone
+     */
+    timezone: string;
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Role
+     */
+    role: 'owner' | 'member';
+};
+
+/**
+ * GardenDevice
+ */
+export type GardenDevice = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string | null;
+    /**
+     * Kind
+     */
+    kind: 'caretaker' | 'drone';
+    /**
+     * Last Seen At
+     */
+    last_seen_at: string | null;
+};
+
+/**
+ * GardenFields
+ */
+export type GardenFields = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Timezone
+     */
+    timezone?: string;
 };
 
 /**
@@ -447,9 +553,9 @@ export type Inspection = {
      */
     bed_id: number;
     /**
-     * Mission Id
+     * Flight Id
      */
-    mission_id: number | null;
+    flight_id: number | null;
     /**
      * Ts
      */
@@ -504,6 +610,93 @@ export type InspectionFlight = {
      * Active
      */
     active: boolean;
+};
+
+/**
+ * IssuedDevice
+ */
+export type IssuedDevice = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string | null;
+    /**
+     * Kind
+     */
+    kind: 'caretaker' | 'drone';
+    /**
+     * Token
+     */
+    token: string;
+};
+
+/**
+ * Measurements
+ *
+ * One set of measurements, as the ESP32 sends it every few seconds.
+ * Each field is a column of the readings table, under the same name.
+ */
+export type Measurements = {
+    /**
+     * Uptime Ms
+     */
+    uptime_ms: number;
+    /**
+     * Light 415Nm
+     */
+    light_415nm: number;
+    /**
+     * Light 445Nm
+     */
+    light_445nm: number;
+    /**
+     * Light 480Nm
+     */
+    light_480nm: number;
+    /**
+     * Light 515Nm
+     */
+    light_515nm: number;
+    /**
+     * Light 555Nm
+     */
+    light_555nm: number;
+    /**
+     * Light 590Nm
+     */
+    light_590nm: number;
+    /**
+     * Light 630Nm
+     */
+    light_630nm: number;
+    /**
+     * Light 680Nm
+     */
+    light_680nm: number;
+    /**
+     * Light Clear
+     */
+    light_clear: number;
+    /**
+     * Light Nir
+     */
+    light_nir: number;
+    /**
+     * Air Temperature C
+     */
+    air_temperature_c: number;
+    /**
+     * Air Humidity Percent
+     */
+    air_humidity_percent: number;
+    /**
+     * Air Pressure Hpa
+     */
+    air_pressure_hpa: number;
 };
 
 /**
@@ -566,14 +759,8 @@ export type Plant = {
 
 /**
  * Reading
- *
- * One set of measurements, as the ESP32 sends it every few seconds.
  */
 export type Reading = {
-    /**
-     * Device Id
-     */
-    device_id: string;
     /**
      * Uptime Ms
      */
@@ -630,12 +817,95 @@ export type Reading = {
      * Air Pressure Hpa
      */
     air_pressure_hpa: number;
+    /**
+     * Device Id
+     */
+    device_id: string;
+};
+
+/**
+ * ReadingBucket
+ *
+ * The readings from one stretch of time, averaged. The values are null for a stretch
+ * with no readings; the air values also when the BME280 read none of them properly.
+ */
+export type ReadingBucket = {
+    /**
+     * Ts
+     */
+    ts: string;
+    /**
+     * Readings
+     */
+    readings: number;
+    /**
+     * Temperature C
+     */
+    temperature_c: number | null;
+    /**
+     * Temperature Min C
+     */
+    temperature_min_c: number | null;
+    /**
+     * Temperature Max C
+     */
+    temperature_max_c: number | null;
+    /**
+     * Humidity Percent
+     */
+    humidity_percent: number | null;
+    /**
+     * Humidity Min Percent
+     */
+    humidity_min_percent: number | null;
+    /**
+     * Humidity Max Percent
+     */
+    humidity_max_percent: number | null;
+    /**
+     * Pressure Hpa
+     */
+    pressure_hpa: number | null;
+    /**
+     * Light Clear
+     */
+    light_clear: number | null;
+    /**
+     * Light Nir
+     */
+    light_nir: number | null;
+    /**
+     * Spectrum
+     */
+    spectrum: Array<number> | null;
+};
+
+/**
+ * ReadingHistory
+ */
+export type ReadingHistory = {
+    /**
+     * Range
+     */
+    range: '24h' | '7d' | '30d';
+    /**
+     * Bucket Seconds
+     */
+    bucket_seconds: number;
+    /**
+     * Channels Nm
+     */
+    channels_nm: Array<number>;
+    /**
+     * Buckets
+     */
+    buckets: Array<ReadingBucket>;
 };
 
 /**
  * Rules
  */
-export type Rules = {
+export type RulesInput = {
     /**
      * Quiet Start
      */
@@ -651,19 +921,37 @@ export type Rules = {
 };
 
 /**
+ * Rules
+ */
+export type RulesOutput = {
+    /**
+     * Quiet Start
+     */
+    quiet_start: string;
+    /**
+     * Quiet End
+     */
+    quiet_end: string;
+    /**
+     * Max Runs Per Day
+     */
+    max_runs_per_day: number;
+};
+
+/**
  * Schedule
  */
 export type Schedule = {
     /**
      * Mode
      */
-    mode?: 'smart' | 'fixed';
-    rules?: Rules;
-    fixed?: FixedTimes;
+    mode: 'smart' | 'fixed';
+    rules: RulesOutput;
+    fixed: FixedTimesOutput;
     /**
      * Flights
      */
-    flights?: Array<InspectionFlight>;
+    flights: Array<InspectionFlight>;
     /**
      * Week Start
      */
@@ -682,8 +970,8 @@ export type ScheduleUpdate = {
      * Mode
      */
     mode?: 'smart' | 'fixed' | null;
-    rules?: Rules | null;
-    fixed?: FixedTimes | null;
+    rules?: RulesInput | null;
+    fixed?: FixedTimesInput | null;
     /**
      * Flights
      */
@@ -848,8 +1136,51 @@ export type ProcessingAnalyseUploadedFrameResponses = {
 
 export type ProcessingAnalyseUploadedFrameResponse = ProcessingAnalyseUploadedFrameResponses[keyof ProcessingAnalyseUploadedFrameResponses];
 
+export type GardensListGardensData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/gardens';
+};
+
+export type GardensListGardensResponses = {
+    /**
+     * Response Gardens-List Gardens
+     *
+     * Successful Response
+     */
+    200: Array<Garden>;
+};
+
+export type GardensListGardensResponse = GardensListGardensResponses[keyof GardensListGardensResponses];
+
+export type GardensCreateGardenData = {
+    body: GardenFields;
+    path?: never;
+    query?: never;
+    url: '/api/gardens';
+};
+
+export type GardensCreateGardenErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GardensCreateGardenError = GardensCreateGardenErrors[keyof GardensCreateGardenErrors];
+
+export type GardensCreateGardenResponses = {
+    /**
+     * Successful Response
+     */
+    201: Garden;
+};
+
+export type GardensCreateGardenResponse = GardensCreateGardenResponses[keyof GardensCreateGardenResponses];
+
 export type MonitoringSaveReadingData = {
-    body: Reading;
+    body: Measurements;
     path?: never;
     query?: never;
     url: '/api/monitoring/readings';
@@ -875,10 +1206,24 @@ export type MonitoringSaveReadingResponse = MonitoringSaveReadingResponses[keyof
 
 export type MonitoringLatestReadingData = {
     body?: never;
-    path?: never;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
     query?: never;
-    url: '/api/monitoring/readings/latest';
+    url: '/api/gardens/{garden_id}/readings/latest';
 };
+
+export type MonitoringLatestReadingErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type MonitoringLatestReadingError = MonitoringLatestReadingErrors[keyof MonitoringLatestReadingErrors];
 
 export type MonitoringLatestReadingResponses = {
     /**
@@ -891,12 +1236,123 @@ export type MonitoringLatestReadingResponses = {
 
 export type MonitoringLatestReadingResponse = MonitoringLatestReadingResponses[keyof MonitoringLatestReadingResponses];
 
+export type MonitoringReadingHistoryData = {
+    body?: never;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
+    query?: {
+        /**
+         * Range
+         */
+        range?: '24h' | '7d' | '30d';
+    };
+    url: '/api/gardens/{garden_id}/readings';
+};
+
+export type MonitoringReadingHistoryErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type MonitoringReadingHistoryError = MonitoringReadingHistoryErrors[keyof MonitoringReadingHistoryErrors];
+
+export type MonitoringReadingHistoryResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReadingHistory;
+};
+
+export type MonitoringReadingHistoryResponse = MonitoringReadingHistoryResponses[keyof MonitoringReadingHistoryResponses];
+
+export type MonitoringListDevicesData = {
+    body?: never;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
+    query?: never;
+    url: '/api/gardens/{garden_id}/devices';
+};
+
+export type MonitoringListDevicesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type MonitoringListDevicesError = MonitoringListDevicesErrors[keyof MonitoringListDevicesErrors];
+
+export type MonitoringListDevicesResponses = {
+    /**
+     * Response Monitoring-List Devices
+     *
+     * Successful Response
+     */
+    200: Array<GardenDevice>;
+};
+
+export type MonitoringListDevicesResponse = MonitoringListDevicesResponses[keyof MonitoringListDevicesResponses];
+
+export type MonitoringPairDeviceData = {
+    body: DevicePairing;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
+    query?: never;
+    url: '/api/gardens/{garden_id}/devices';
+};
+
+export type MonitoringPairDeviceErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type MonitoringPairDeviceError = MonitoringPairDeviceErrors[keyof MonitoringPairDeviceErrors];
+
+export type MonitoringPairDeviceResponses = {
+    /**
+     * Successful Response
+     */
+    201: IssuedDevice;
+};
+
+export type MonitoringPairDeviceResponse = MonitoringPairDeviceResponses[keyof MonitoringPairDeviceResponses];
+
 export type GardenListBedsData = {
     body?: never;
-    path?: never;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
     query?: never;
-    url: '/api/beds';
+    url: '/api/gardens/{garden_id}/beds';
 };
+
+export type GardenListBedsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GardenListBedsError = GardenListBedsErrors[keyof GardenListBedsErrors];
 
 export type GardenListBedsResponses = {
     /**
@@ -911,9 +1367,14 @@ export type GardenListBedsResponse = GardenListBedsResponses[keyof GardenListBed
 
 export type GardenCreateBedData = {
     body: BedFields;
-    path?: never;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
     query?: never;
-    url: '/api/beds';
+    url: '/api/gardens/{garden_id}/beds';
 };
 
 export type GardenCreateBedErrors = {
@@ -1123,10 +1584,24 @@ export type GardenWaterResponses = {
 
 export type GardenSummaryData = {
     body?: never;
-    path?: never;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
     query?: never;
-    url: '/api/summary';
+    url: '/api/gardens/{garden_id}/summary';
 };
+
+export type GardenSummaryErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GardenSummaryError = GardenSummaryErrors[keyof GardenSummaryErrors];
 
 export type GardenSummaryResponses = {
     /**
@@ -1208,34 +1683,6 @@ export type InspectionsInspectPhotoResponses = {
 
 export type InspectionsInspectPhotoResponse = InspectionsInspectPhotoResponses[keyof InspectionsInspectPhotoResponses];
 
-export type InspectionsInspectionImageData = {
-    body?: never;
-    path: {
-        /**
-         * Inspection Id
-         */
-        inspection_id: number;
-    };
-    query?: never;
-    url: '/api/inspections/{inspection_id}/image';
-};
-
-export type InspectionsInspectionImageErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type InspectionsInspectionImageError = InspectionsInspectionImageErrors[keyof InspectionsInspectionImageErrors];
-
-export type InspectionsInspectionImageResponses = {
-    /**
-     * Successful Response
-     */
-    200: unknown;
-};
-
 export type InspectionsDeleteInspectionData = {
     body?: never;
     path: {
@@ -1269,9 +1716,25 @@ export type InspectionsDeleteInspectionResponse = InspectionsDeleteInspectionRes
 export type DroneStatusData = {
     body?: never;
     path?: never;
-    query?: never;
+    query: {
+        /**
+         * Garden Id
+         *
+         * The garden the dashboard is showing
+         */
+        garden_id: number;
+    };
     url: '/api/drone/status';
 };
+
+export type DroneStatusErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DroneStatusError = DroneStatusErrors[keyof DroneStatusErrors];
 
 export type DroneStatusResponses = {
     /**
@@ -1285,9 +1748,29 @@ export type DroneStatusResponse = DroneStatusResponses[keyof DroneStatusResponse
 export type DroneCameraStreamData = {
     body?: never;
     path?: never;
-    query?: never;
+    query: {
+        /**
+         * Garden Id
+         *
+         * The garden the dashboard is showing
+         */
+        garden_id: number;
+        /**
+         * Access Token
+         */
+        access_token?: string | null;
+    };
     url: '/api/drone/stream';
 };
+
+export type DroneCameraStreamErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DroneCameraStreamError = DroneCameraStreamErrors[keyof DroneCameraStreamErrors];
 
 export type DroneCameraStreamResponses = {
     /**
@@ -1323,10 +1806,24 @@ export type DroneInspectPhotoResponse = DroneInspectPhotoResponses[keyof DroneIn
 
 export type ScheduleGetScheduleData = {
     body?: never;
-    path?: never;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
     query?: never;
-    url: '/api/schedule';
+    url: '/api/gardens/{garden_id}/schedule';
 };
+
+export type ScheduleGetScheduleErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ScheduleGetScheduleError = ScheduleGetScheduleErrors[keyof ScheduleGetScheduleErrors];
 
 export type ScheduleGetScheduleResponses = {
     /**
@@ -1339,9 +1836,14 @@ export type ScheduleGetScheduleResponse = ScheduleGetScheduleResponses[keyof Sch
 
 export type ScheduleUpdateScheduleData = {
     body: ScheduleUpdate;
-    path?: never;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
     query?: never;
-    url: '/api/schedule';
+    url: '/api/gardens/{garden_id}/schedule';
 };
 
 export type ScheduleUpdateScheduleErrors = {
@@ -1364,7 +1866,12 @@ export type ScheduleUpdateScheduleResponse = ScheduleUpdateScheduleResponses[key
 
 export type ActivityListEventsData = {
     body?: never;
-    path?: never;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
     query?: {
         /**
          * Type
@@ -1383,7 +1890,7 @@ export type ActivityListEventsData = {
          */
         limit?: number;
     };
-    url: '/api/events';
+    url: '/api/gardens/{garden_id}/events';
 };
 
 export type ActivityListEventsErrors = {
@@ -1406,14 +1913,19 @@ export type ActivityListEventsResponse = ActivityListEventsResponses[keyof Activ
 
 export type ActivityExportEventsData = {
     body?: never;
-    path?: never;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
     query?: {
         /**
          * Type
          */
         type?: 'inspect' | 'water' | 'alert' | 'flight' | null;
     };
-    url: '/api/events.csv';
+    url: '/api/gardens/{garden_id}/events.csv';
 };
 
 export type ActivityExportEventsErrors = {

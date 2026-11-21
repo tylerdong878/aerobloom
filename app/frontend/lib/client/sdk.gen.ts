@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { ActivityExportEventsData, ActivityExportEventsErrors, ActivityExportEventsResponses, ActivityListEventsData, ActivityListEventsErrors, ActivityListEventsResponses, DroneCameraStreamData, DroneCameraStreamResponses, DroneInspectPhotoData, DroneInspectPhotoErrors, DroneInspectPhotoResponses, DroneStatusData, DroneStatusResponses, GardenBedReadingsData, GardenBedReadingsErrors, GardenBedReadingsResponses, GardenBedWateringData, GardenBedWateringErrors, GardenBedWateringResponses, GardenCreateBedData, GardenCreateBedErrors, GardenCreateBedResponses, GardenDeleteBedData, GardenDeleteBedErrors, GardenDeleteBedResponses, GardenGetBedData, GardenGetBedErrors, GardenGetBedResponses, GardenListBedsData, GardenListBedsResponses, GardenSummaryData, GardenSummaryResponses, GardenUpdateBedData, GardenUpdateBedErrors, GardenUpdateBedResponses, GardenWaterData, GardenWaterErrors, GardenWaterResponses, InspectionsBedInspectionsData, InspectionsBedInspectionsErrors, InspectionsBedInspectionsResponses, InspectionsDeleteInspectionData, InspectionsDeleteInspectionErrors, InspectionsDeleteInspectionResponses, InspectionsInspectionImageData, InspectionsInspectionImageErrors, InspectionsInspectionImageResponses, InspectionsInspectPhotoData, InspectionsInspectPhotoErrors, InspectionsInspectPhotoResponses, MonitoringLatestReadingData, MonitoringLatestReadingResponses, MonitoringSaveReadingData, MonitoringSaveReadingErrors, MonitoringSaveReadingResponses, ProcessingAnalyseUploadedFrameData, ProcessingAnalyseUploadedFrameErrors, ProcessingAnalyseUploadedFrameResponses, ProcessingModelStatusData, ProcessingModelStatusResponses, ScheduleGetScheduleData, ScheduleGetScheduleResponses, ScheduleUpdateScheduleData, ScheduleUpdateScheduleErrors, ScheduleUpdateScheduleResponses, SystemHelloData, SystemHelloResponses, SystemReadRootData, SystemReadRootResponses } from './types.gen';
+import type { ActivityExportEventsData, ActivityExportEventsErrors, ActivityExportEventsResponses, ActivityListEventsData, ActivityListEventsErrors, ActivityListEventsResponses, DroneCameraStreamData, DroneCameraStreamErrors, DroneCameraStreamResponses, DroneInspectPhotoData, DroneInspectPhotoErrors, DroneInspectPhotoResponses, DroneStatusData, DroneStatusErrors, DroneStatusResponses, GardenBedReadingsData, GardenBedReadingsErrors, GardenBedReadingsResponses, GardenBedWateringData, GardenBedWateringErrors, GardenBedWateringResponses, GardenCreateBedData, GardenCreateBedErrors, GardenCreateBedResponses, GardenDeleteBedData, GardenDeleteBedErrors, GardenDeleteBedResponses, GardenGetBedData, GardenGetBedErrors, GardenGetBedResponses, GardenListBedsData, GardenListBedsErrors, GardenListBedsResponses, GardensCreateGardenData, GardensCreateGardenErrors, GardensCreateGardenResponses, GardensListGardensData, GardensListGardensResponses, GardenSummaryData, GardenSummaryErrors, GardenSummaryResponses, GardenUpdateBedData, GardenUpdateBedErrors, GardenUpdateBedResponses, GardenWaterData, GardenWaterErrors, GardenWaterResponses, InspectionsBedInspectionsData, InspectionsBedInspectionsErrors, InspectionsBedInspectionsResponses, InspectionsDeleteInspectionData, InspectionsDeleteInspectionErrors, InspectionsDeleteInspectionResponses, InspectionsInspectPhotoData, InspectionsInspectPhotoErrors, InspectionsInspectPhotoResponses, MonitoringLatestReadingData, MonitoringLatestReadingErrors, MonitoringLatestReadingResponses, MonitoringListDevicesData, MonitoringListDevicesErrors, MonitoringListDevicesResponses, MonitoringPairDeviceData, MonitoringPairDeviceErrors, MonitoringPairDeviceResponses, MonitoringReadingHistoryData, MonitoringReadingHistoryErrors, MonitoringReadingHistoryResponses, MonitoringSaveReadingData, MonitoringSaveReadingErrors, MonitoringSaveReadingResponses, ProcessingAnalyseUploadedFrameData, ProcessingAnalyseUploadedFrameErrors, ProcessingAnalyseUploadedFrameResponses, ProcessingModelStatusData, ProcessingModelStatusResponses, ScheduleGetScheduleData, ScheduleGetScheduleErrors, ScheduleGetScheduleResponses, ScheduleUpdateScheduleData, ScheduleUpdateScheduleErrors, ScheduleUpdateScheduleResponses, SystemHelloData, SystemHelloResponses, SystemReadRootData, SystemReadRootResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -23,15 +23,28 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
  *
  * Whether SAM 3 is ready, so the dashboard can say what the first photo will wait for.
  */
-export const processingModelStatus = <ThrowOnError extends boolean = false>(options?: Options<ProcessingModelStatusData, ThrowOnError>): RequestResult<ProcessingModelStatusResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ProcessingModelStatusResponses, unknown, ThrowOnError>({ url: '/api/processing/status', ...options });
+export const processingModelStatus = <ThrowOnError extends boolean = true>(options?: Options<ProcessingModelStatusData, ThrowOnError>): RequestResult<ProcessingModelStatusResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ProcessingModelStatusResponses, unknown, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/processing/status',
+    ...options
+});
 
 /**
  * Analyse Uploaded Frame
  *
  * Analyse one camera frame, such as a snapshot from the /camera page.
  */
-export const processingAnalyseUploadedFrame = <ThrowOnError extends boolean = false>(options: Options<ProcessingAnalyseUploadedFrameData, ThrowOnError>): RequestResult<ProcessingAnalyseUploadedFrameResponses, ProcessingAnalyseUploadedFrameErrors, ThrowOnError> => (options.client ?? client).post<ProcessingAnalyseUploadedFrameResponses, ProcessingAnalyseUploadedFrameErrors, ThrowOnError>({
+export const processingAnalyseUploadedFrame = <ThrowOnError extends boolean = true>(options: Options<ProcessingAnalyseUploadedFrameData, ThrowOnError>): RequestResult<ProcessingAnalyseUploadedFrameResponses, ProcessingAnalyseUploadedFrameErrors, ThrowOnError> => (options.client ?? client).post<ProcessingAnalyseUploadedFrameResponses, ProcessingAnalyseUploadedFrameErrors, ThrowOnError>({
     ...formDataBodySerializer,
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
     url: '/api/processing/frames',
     ...options,
     headers: {
@@ -41,11 +54,51 @@ export const processingAnalyseUploadedFrame = <ThrowOnError extends boolean = fa
 });
 
 /**
+ * List Gardens
+ *
+ * The gardens you own or were added to, oldest first.
+ */
+export const gardensListGardens = <ThrowOnError extends boolean = true>(options?: Options<GardensListGardensData, ThrowOnError>): RequestResult<GardensListGardensResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GardensListGardensResponses, unknown, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/gardens',
+    ...options
+});
+
+/**
+ * Create Garden
+ *
+ * Start a garden. You're its owner.
+ */
+export const gardensCreateGarden = <ThrowOnError extends boolean = true>(options: Options<GardensCreateGardenData, ThrowOnError>): RequestResult<GardensCreateGardenResponses, GardensCreateGardenErrors, ThrowOnError> => (options.client ?? client).post<GardensCreateGardenResponses, GardensCreateGardenErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/gardens',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Save Reading
  *
- * Store one reading. The ESP32 calls this; see API_URL in monitoring/firmware/include/secrets.h.
+ * Store one reading for the garden the Caretaker is paired with. The ESP32 calls this,
+ * with the token from pairing it; see monitoring/firmware/include/secrets.h.
  */
-export const monitoringSaveReading = <ThrowOnError extends boolean = false>(options: Options<MonitoringSaveReadingData, ThrowOnError>): RequestResult<MonitoringSaveReadingResponses, MonitoringSaveReadingErrors, ThrowOnError> => (options.client ?? client).post<MonitoringSaveReadingResponses, MonitoringSaveReadingErrors, ThrowOnError>({
+export const monitoringSaveReading = <ThrowOnError extends boolean = true>(options: Options<MonitoringSaveReadingData, ThrowOnError>): RequestResult<MonitoringSaveReadingResponses, MonitoringSaveReadingErrors, ThrowOnError> => (options.client ?? client).post<MonitoringSaveReadingResponses, MonitoringSaveReadingErrors, ThrowOnError>({
+    security: [{
+            key: 'DeviceToken',
+            scheme: 'bearer',
+            type: 'http'
+        }],
     url: '/api/monitoring/readings',
     ...options,
     headers: {
@@ -57,22 +110,95 @@ export const monitoringSaveReading = <ThrowOnError extends boolean = false>(opti
 /**
  * Latest Reading
  *
- * The most recent reading, or null before the ESP32 has sent any.
+ * The garden's most recent reading, or null before its Caretaker has sent any.
  */
-export const monitoringLatestReading = <ThrowOnError extends boolean = false>(options?: Options<MonitoringLatestReadingData, ThrowOnError>): RequestResult<MonitoringLatestReadingResponses, unknown, ThrowOnError> => (options?.client ?? client).get<MonitoringLatestReadingResponses, unknown, ThrowOnError>({ url: '/api/monitoring/readings/latest', ...options });
+export const monitoringLatestReading = <ThrowOnError extends boolean = true>(options: Options<MonitoringLatestReadingData, ThrowOnError>): RequestResult<MonitoringLatestReadingResponses, MonitoringLatestReadingErrors, ThrowOnError> => (options.client ?? client).get<MonitoringLatestReadingResponses, MonitoringLatestReadingErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/gardens/{garden_id}/readings/latest',
+    ...options
+});
+
+/**
+ * Reading History
+ *
+ * The garden's air and light over the range, averaged into evenly spaced stretches
+ * (5 minutes for 24h, an hour for 7d, 6 hours for 30d) that start on the garden's
+ * local midnight. Stretches with no readings are still listed, so charts show gaps.
+ */
+export const monitoringReadingHistory = <ThrowOnError extends boolean = true>(options: Options<MonitoringReadingHistoryData, ThrowOnError>): RequestResult<MonitoringReadingHistoryResponses, MonitoringReadingHistoryErrors, ThrowOnError> => (options.client ?? client).get<MonitoringReadingHistoryResponses, MonitoringReadingHistoryErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/gardens/{garden_id}/readings',
+    ...options
+});
+
+/**
+ * List Devices
+ */
+export const monitoringListDevices = <ThrowOnError extends boolean = true>(options: Options<MonitoringListDevicesData, ThrowOnError>): RequestResult<MonitoringListDevicesResponses, MonitoringListDevicesErrors, ThrowOnError> => (options.client ?? client).get<MonitoringListDevicesResponses, MonitoringListDevicesErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/gardens/{garden_id}/devices',
+    ...options
+});
+
+/**
+ * Pair Device
+ *
+ * Pair a Caretaker or the drone's ground station with this garden. Owners only.
+ *
+ * The answer holds the device's token, shown only this once. Pairing a device again gives
+ * it a new token, and the old one stops working, such as after a laptop goes missing.
+ */
+export const monitoringPairDevice = <ThrowOnError extends boolean = true>(options: Options<MonitoringPairDeviceData, ThrowOnError>): RequestResult<MonitoringPairDeviceResponses, MonitoringPairDeviceErrors, ThrowOnError> => (options.client ?? client).post<MonitoringPairDeviceResponses, MonitoringPairDeviceErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/gardens/{garden_id}/devices',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * List Beds
  */
-export const gardenListBeds = <ThrowOnError extends boolean = false>(options?: Options<GardenListBedsData, ThrowOnError>): RequestResult<GardenListBedsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GardenListBedsResponses, unknown, ThrowOnError>({ url: '/api/beds', ...options });
+export const gardenListBeds = <ThrowOnError extends boolean = true>(options: Options<GardenListBedsData, ThrowOnError>): RequestResult<GardenListBedsResponses, GardenListBedsErrors, ThrowOnError> => (options.client ?? client).get<GardenListBedsResponses, GardenListBedsErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/gardens/{garden_id}/beds',
+    ...options
+});
 
 /**
  * Create Bed
  *
  * Add a bed in the first free spot of the garden map.
  */
-export const gardenCreateBed = <ThrowOnError extends boolean = false>(options: Options<GardenCreateBedData, ThrowOnError>): RequestResult<GardenCreateBedResponses, GardenCreateBedErrors, ThrowOnError> => (options.client ?? client).post<GardenCreateBedResponses, GardenCreateBedErrors, ThrowOnError>({
-    url: '/api/beds',
+export const gardenCreateBed = <ThrowOnError extends boolean = true>(options: Options<GardenCreateBedData, ThrowOnError>): RequestResult<GardenCreateBedResponses, GardenCreateBedErrors, ThrowOnError> => (options.client ?? client).post<GardenCreateBedResponses, GardenCreateBedErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/gardens/{garden_id}/beds',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -83,19 +209,40 @@ export const gardenCreateBed = <ThrowOnError extends boolean = false>(options: O
 /**
  * Delete Bed
  *
- * Removes the bed with its inspections and watering runs. History events stay.
+ * Removes the bed with its photos, inspections and watering runs. History events stay.
  */
-export const gardenDeleteBed = <ThrowOnError extends boolean = false>(options: Options<GardenDeleteBedData, ThrowOnError>): RequestResult<GardenDeleteBedResponses, GardenDeleteBedErrors, ThrowOnError> => (options.client ?? client).delete<GardenDeleteBedResponses, GardenDeleteBedErrors, ThrowOnError>({ url: '/api/beds/{bed_id}', ...options });
+export const gardenDeleteBed = <ThrowOnError extends boolean = true>(options: Options<GardenDeleteBedData, ThrowOnError>): RequestResult<GardenDeleteBedResponses, GardenDeleteBedErrors, ThrowOnError> => (options.client ?? client).delete<GardenDeleteBedResponses, GardenDeleteBedErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/beds/{bed_id}',
+    ...options
+});
 
 /**
  * Get Bed
  */
-export const gardenGetBed = <ThrowOnError extends boolean = false>(options: Options<GardenGetBedData, ThrowOnError>): RequestResult<GardenGetBedResponses, GardenGetBedErrors, ThrowOnError> => (options.client ?? client).get<GardenGetBedResponses, GardenGetBedErrors, ThrowOnError>({ url: '/api/beds/{bed_id}', ...options });
+export const gardenGetBed = <ThrowOnError extends boolean = true>(options: Options<GardenGetBedData, ThrowOnError>): RequestResult<GardenGetBedResponses, GardenGetBedErrors, ThrowOnError> => (options.client ?? client).get<GardenGetBedResponses, GardenGetBedErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/beds/{bed_id}',
+    ...options
+});
 
 /**
  * Update Bed
  */
-export const gardenUpdateBed = <ThrowOnError extends boolean = false>(options: Options<GardenUpdateBedData, ThrowOnError>): RequestResult<GardenUpdateBedResponses, GardenUpdateBedErrors, ThrowOnError> => (options.client ?? client).patch<GardenUpdateBedResponses, GardenUpdateBedErrors, ThrowOnError>({
+export const gardenUpdateBed = <ThrowOnError extends boolean = true>(options: Options<GardenUpdateBedData, ThrowOnError>): RequestResult<GardenUpdateBedResponses, GardenUpdateBedErrors, ThrowOnError> => (options.client ?? client).patch<GardenUpdateBedResponses, GardenUpdateBedErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
     url: '/api/beds/{bed_id}',
     ...options,
     headers: {
@@ -107,21 +254,42 @@ export const gardenUpdateBed = <ThrowOnError extends boolean = false>(options: O
 /**
  * Bed Readings
  *
- * Hourly averages. Air comes from the one Caretaker node, so every bed shares it.
+ * Hourly averages. Air comes from the garden's Caretaker, so every bed in it shares it.
  */
-export const gardenBedReadings = <ThrowOnError extends boolean = false>(options: Options<GardenBedReadingsData, ThrowOnError>): RequestResult<GardenBedReadingsResponses, GardenBedReadingsErrors, ThrowOnError> => (options.client ?? client).get<GardenBedReadingsResponses, GardenBedReadingsErrors, ThrowOnError>({ url: '/api/beds/{bed_id}/readings', ...options });
+export const gardenBedReadings = <ThrowOnError extends boolean = true>(options: Options<GardenBedReadingsData, ThrowOnError>): RequestResult<GardenBedReadingsResponses, GardenBedReadingsErrors, ThrowOnError> => (options.client ?? client).get<GardenBedReadingsResponses, GardenBedReadingsErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/beds/{bed_id}/readings',
+    ...options
+});
 
 /**
  * Bed Watering
  */
-export const gardenBedWatering = <ThrowOnError extends boolean = false>(options: Options<GardenBedWateringData, ThrowOnError>): RequestResult<GardenBedWateringResponses, GardenBedWateringErrors, ThrowOnError> => (options.client ?? client).get<GardenBedWateringResponses, GardenBedWateringErrors, ThrowOnError>({ url: '/api/beds/{bed_id}/watering', ...options });
+export const gardenBedWatering = <ThrowOnError extends boolean = true>(options: Options<GardenBedWateringData, ThrowOnError>): RequestResult<GardenBedWateringResponses, GardenBedWateringErrors, ThrowOnError> => (options.client ?? client).get<GardenBedWateringResponses, GardenBedWateringErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/beds/{bed_id}/watering',
+    ...options
+});
 
 /**
  * Water
  *
  * Run the pump for one bed. Refused until the Caretaker has a pump to drive.
  */
-export const gardenWater = <ThrowOnError extends boolean = false>(options: Options<GardenWaterData, ThrowOnError>): RequestResult<GardenWaterResponses, GardenWaterErrors, ThrowOnError> => (options.client ?? client).post<GardenWaterResponses, GardenWaterErrors, ThrowOnError>({
+export const gardenWater = <ThrowOnError extends boolean = true>(options: Options<GardenWaterData, ThrowOnError>): RequestResult<GardenWaterResponses, GardenWaterErrors, ThrowOnError> => (options.client ?? client).post<GardenWaterResponses, GardenWaterErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
     url: '/api/water',
     ...options,
     headers: {
@@ -133,25 +301,47 @@ export const gardenWater = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Summary
  */
-export const gardenSummary = <ThrowOnError extends boolean = false>(options?: Options<GardenSummaryData, ThrowOnError>): RequestResult<GardenSummaryResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GardenSummaryResponses, unknown, ThrowOnError>({ url: '/api/summary', ...options });
+export const gardenSummary = <ThrowOnError extends boolean = true>(options: Options<GardenSummaryData, ThrowOnError>): RequestResult<GardenSummaryResponses, GardenSummaryErrors, ThrowOnError> => (options.client ?? client).get<GardenSummaryResponses, GardenSummaryErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/gardens/{garden_id}/summary',
+    ...options
+});
 
 /**
  * Bed Inspections
  *
  * With days: everything in that window, oldest first (for charts). Otherwise the latest few.
  */
-export const inspectionsBedInspections = <ThrowOnError extends boolean = false>(options: Options<InspectionsBedInspectionsData, ThrowOnError>): RequestResult<InspectionsBedInspectionsResponses, InspectionsBedInspectionsErrors, ThrowOnError> => (options.client ?? client).get<InspectionsBedInspectionsResponses, InspectionsBedInspectionsErrors, ThrowOnError>({ url: '/api/beds/{bed_id}/inspections', ...options });
+export const inspectionsBedInspections = <ThrowOnError extends boolean = true>(options: Options<InspectionsBedInspectionsData, ThrowOnError>): RequestResult<InspectionsBedInspectionsResponses, InspectionsBedInspectionsErrors, ThrowOnError> => (options.client ?? client).get<InspectionsBedInspectionsResponses, InspectionsBedInspectionsErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/beds/{bed_id}/inspections',
+    ...options
+});
 
 /**
  * Inspect Photo
  *
  * Find the plants in a photo of this bed and save it with their outlines.
  *
+ * The drone's ground station calls this with its device token, after a flight.
  * Well under a second on a GPU, tens of seconds on a CPU, and the first photo after a
  * restart also waits for the model to load. A photo with no plants in it isn't saved.
  */
-export const inspectionsInspectPhoto = <ThrowOnError extends boolean = false>(options: Options<InspectionsInspectPhotoData, ThrowOnError>): RequestResult<InspectionsInspectPhotoResponses, InspectionsInspectPhotoErrors, ThrowOnError> => (options.client ?? client).post<InspectionsInspectPhotoResponses, InspectionsInspectPhotoErrors, ThrowOnError>({
+export const inspectionsInspectPhoto = <ThrowOnError extends boolean = true>(options: Options<InspectionsInspectPhotoData, ThrowOnError>): RequestResult<InspectionsInspectPhotoResponses, InspectionsInspectPhotoErrors, ThrowOnError> => (options.client ?? client).post<InspectionsInspectPhotoResponses, InspectionsInspectPhotoErrors, ThrowOnError>({
     ...formDataBodySerializer,
+    security: [{
+            key: 'DeviceToken',
+            scheme: 'bearer',
+            type: 'http'
+        }],
     url: '/api/beds/{bed_id}/inspections',
     ...options,
     headers: {
@@ -161,35 +351,54 @@ export const inspectionsInspectPhoto = <ThrowOnError extends boolean = false>(op
 });
 
 /**
- * Inspection Image
- */
-export const inspectionsInspectionImage = <ThrowOnError extends boolean = false>(options: Options<InspectionsInspectionImageData, ThrowOnError>): RequestResult<InspectionsInspectionImageResponses, InspectionsInspectionImageErrors, ThrowOnError> => (options.client ?? client).get<InspectionsInspectionImageResponses, InspectionsInspectionImageErrors, ThrowOnError>({ url: '/api/inspections/{inspection_id}/image', ...options });
-
-/**
  * Delete Inspection
  *
  * Removes the inspection and its photo, such as a blurry shot. History events stay.
  */
-export const inspectionsDeleteInspection = <ThrowOnError extends boolean = false>(options: Options<InspectionsDeleteInspectionData, ThrowOnError>): RequestResult<InspectionsDeleteInspectionResponses, InspectionsDeleteInspectionErrors, ThrowOnError> => (options.client ?? client).delete<InspectionsDeleteInspectionResponses, InspectionsDeleteInspectionErrors, ThrowOnError>({ url: '/api/inspections/{inspection_id}', ...options });
+export const inspectionsDeleteInspection = <ThrowOnError extends boolean = true>(options: Options<InspectionsDeleteInspectionData, ThrowOnError>): RequestResult<InspectionsDeleteInspectionResponses, InspectionsDeleteInspectionErrors, ThrowOnError> => (options.client ?? client).delete<InspectionsDeleteInspectionResponses, InspectionsDeleteInspectionErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/inspections/{inspection_id}',
+    ...options
+});
 
 /**
  * Status
+ *
+ * Whether this garden's drone is streaming. Another garden's drone counts as not connected.
  */
-export const droneStatus = <ThrowOnError extends boolean = false>(options?: Options<DroneStatusData, ThrowOnError>): RequestResult<DroneStatusResponses, unknown, ThrowOnError> => (options?.client ?? client).get<DroneStatusResponses, unknown, ThrowOnError>({ url: '/api/drone/status', ...options });
+export const droneStatus = <ThrowOnError extends boolean = true>(options: Options<DroneStatusData, ThrowOnError>): RequestResult<DroneStatusResponses, DroneStatusErrors, ThrowOnError> => (options.client ?? client).get<DroneStatusResponses, DroneStatusErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/drone/status',
+    ...options
+});
 
 /**
  * Camera Stream
  *
- * The live camera as MJPEG, for an <img>. Ends when the bridge disconnects.
+ * The garden's live drone camera as MJPEG, for an <img>. Ends when the bridge disconnects.
+ * The sign-in comes as ?access_token=, since an <img> can't send headers.
  */
-export const droneCameraStream = <ThrowOnError extends boolean = false>(options?: Options<DroneCameraStreamData, ThrowOnError>): RequestResult<DroneCameraStreamResponses, unknown, ThrowOnError> => (options?.client ?? client).get<DroneCameraStreamResponses, unknown, ThrowOnError>({ url: '/api/drone/stream', ...options });
+export const droneCameraStream = <ThrowOnError extends boolean = true>(options: Options<DroneCameraStreamData, ThrowOnError>): RequestResult<DroneCameraStreamResponses, DroneCameraStreamErrors, ThrowOnError> => (options.client ?? client).get<DroneCameraStreamResponses, DroneCameraStreamErrors, ThrowOnError>({ url: '/api/drone/stream', ...options });
 
 /**
  * Inspect Photo
  *
  * Inspect a bed from what the drone camera sees right now.
  */
-export const droneInspectPhoto = <ThrowOnError extends boolean = false>(options: Options<DroneInspectPhotoData, ThrowOnError>): RequestResult<DroneInspectPhotoResponses, DroneInspectPhotoErrors, ThrowOnError> => (options.client ?? client).post<DroneInspectPhotoResponses, DroneInspectPhotoErrors, ThrowOnError>({
+export const droneInspectPhoto = <ThrowOnError extends boolean = true>(options: Options<DroneInspectPhotoData, ThrowOnError>): RequestResult<DroneInspectPhotoResponses, DroneInspectPhotoErrors, ThrowOnError> => (options.client ?? client).post<DroneInspectPhotoResponses, DroneInspectPhotoErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
     url: '/api/drone/photo',
     ...options,
     headers: {
@@ -201,13 +410,28 @@ export const droneInspectPhoto = <ThrowOnError extends boolean = false>(options:
 /**
  * Get Schedule
  */
-export const scheduleGetSchedule = <ThrowOnError extends boolean = false>(options?: Options<ScheduleGetScheduleData, ThrowOnError>): RequestResult<ScheduleGetScheduleResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ScheduleGetScheduleResponses, unknown, ThrowOnError>({ url: '/api/schedule', ...options });
+export const scheduleGetSchedule = <ThrowOnError extends boolean = true>(options: Options<ScheduleGetScheduleData, ThrowOnError>): RequestResult<ScheduleGetScheduleResponses, ScheduleGetScheduleErrors, ThrowOnError> => (options.client ?? client).get<ScheduleGetScheduleResponses, ScheduleGetScheduleErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/gardens/{garden_id}/schedule',
+    ...options
+});
 
 /**
  * Update Schedule
+ *
+ * Owners only. flights, when given, replaces the whole list.
  */
-export const scheduleUpdateSchedule = <ThrowOnError extends boolean = false>(options: Options<ScheduleUpdateScheduleData, ThrowOnError>): RequestResult<ScheduleUpdateScheduleResponses, ScheduleUpdateScheduleErrors, ThrowOnError> => (options.client ?? client).put<ScheduleUpdateScheduleResponses, ScheduleUpdateScheduleErrors, ThrowOnError>({
-    url: '/api/schedule',
+export const scheduleUpdateSchedule = <ThrowOnError extends boolean = true>(options: Options<ScheduleUpdateScheduleData, ThrowOnError>): RequestResult<ScheduleUpdateScheduleResponses, ScheduleUpdateScheduleErrors, ThrowOnError> => (options.client ?? client).put<ScheduleUpdateScheduleResponses, ScheduleUpdateScheduleErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/gardens/{garden_id}/schedule',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -220,21 +444,37 @@ export const scheduleUpdateSchedule = <ThrowOnError extends boolean = false>(opt
  *
  * Newest first. Pass next_cursor back as cursor for the next page.
  */
-export const activityListEvents = <ThrowOnError extends boolean = false>(options?: Options<ActivityListEventsData, ThrowOnError>): RequestResult<ActivityListEventsResponses, ActivityListEventsErrors, ThrowOnError> => (options?.client ?? client).get<ActivityListEventsResponses, ActivityListEventsErrors, ThrowOnError>({ url: '/api/events', ...options });
+export const activityListEvents = <ThrowOnError extends boolean = true>(options: Options<ActivityListEventsData, ThrowOnError>): RequestResult<ActivityListEventsResponses, ActivityListEventsErrors, ThrowOnError> => (options.client ?? client).get<ActivityListEventsResponses, ActivityListEventsErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/gardens/{garden_id}/events',
+    ...options
+});
 
 /**
  * Export Events
  *
  * The whole history (or one type of event) as a CSV download.
  */
-export const activityExportEvents = <ThrowOnError extends boolean = false>(options?: Options<ActivityExportEventsData, ThrowOnError>): RequestResult<ActivityExportEventsResponses, ActivityExportEventsErrors, ThrowOnError> => (options?.client ?? client).get<ActivityExportEventsResponses, ActivityExportEventsErrors, ThrowOnError>({ url: '/api/events.csv', ...options });
+export const activityExportEvents = <ThrowOnError extends boolean = true>(options: Options<ActivityExportEventsData, ThrowOnError>): RequestResult<ActivityExportEventsResponses, ActivityExportEventsErrors, ThrowOnError> => (options.client ?? client).get<ActivityExportEventsResponses, ActivityExportEventsErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/gardens/{garden_id}/events.csv',
+    ...options
+});
 
 /**
  * Read Root
  */
-export const systemReadRoot = <ThrowOnError extends boolean = false>(options?: Options<SystemReadRootData, ThrowOnError>): RequestResult<SystemReadRootResponses, unknown, ThrowOnError> => (options?.client ?? client).get<SystemReadRootResponses, unknown, ThrowOnError>({ url: '/', ...options });
+export const systemReadRoot = <ThrowOnError extends boolean = true>(options?: Options<SystemReadRootData, ThrowOnError>): RequestResult<SystemReadRootResponses, unknown, ThrowOnError> => (options?.client ?? client).get<SystemReadRootResponses, unknown, ThrowOnError>({ url: '/', ...options });
 
 /**
  * Hello
  */
-export const systemHello = <ThrowOnError extends boolean = false>(options?: Options<SystemHelloData, ThrowOnError>): RequestResult<SystemHelloResponses, unknown, ThrowOnError> => (options?.client ?? client).get<SystemHelloResponses, unknown, ThrowOnError>({ url: '/api/hello', ...options });
+export const systemHello = <ThrowOnError extends boolean = true>(options?: Options<SystemHelloData, ThrowOnError>): RequestResult<SystemHelloResponses, unknown, ThrowOnError> => (options?.client ?? client).get<SystemHelloResponses, unknown, ThrowOnError>({ url: '/api/hello', ...options });

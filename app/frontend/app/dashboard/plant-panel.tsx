@@ -1,6 +1,7 @@
 "use client";
 
-import { PencilIcon } from "lucide-react";
+import { ArrowUpRightIcon, PencilIcon } from "lucide-react";
+import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import type { Reading } from "@/lib/client";
-import type { BedSnapshot } from "@/lib/types";
+import type { BedSnapshot } from "@/lib/client";
 import type { LatestReading } from "@/lib/use-latest-reading";
 import { cn } from "@/lib/utils";
 
@@ -65,6 +66,16 @@ export function PlantPanel({
           </Badge>
           <Button variant="ghost" size="icon-sm" onClick={onEdit} aria-label={`Edit bed ${bed.id}`}>
             <PencilIcon />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            render={<Link href={`/beds/${bed.id}`} />}
+            nativeButton={false}
+            aria-label={`Bed ${bed.id}'s history`}
+            title="History: photos, plant count and moisture"
+          >
+            <ArrowUpRightIcon />
           </Button>
         </CardAction>
       </CardHeader>

@@ -5,10 +5,13 @@ Recharts.
 
 ## Running
 
+Once, copy `.env.example` to `.env.local` and fill in the Supabase publishable key
+(`supabase status -o env` in `app/` prints it). Then:
+
 ```bash
 pnpm install
 pnpm dev            # http://localhost:3000
-pnpm dev:phone      # HTTPS on the LAN, needed for the /camera page on a phone
+pnpm dev:phone      # the dashboard on a phone on the same Wi-Fi, over HTTPS
 ```
 
 Everything on screen is real data from the FastAPI backend. Hardware that isn't wired up
@@ -16,34 +19,62 @@ yet (drone, pump, soil probe) shows "not connected" instead of made-up numbers. 
 go to `/api/...` and are proxied to FastAPI by `next.config.ts`; set `BACKEND_URL` if the
 backend isn't on `http://localhost:8000`.
 
+Every page but `/login` needs a signed-in user (Supabase Auth, `lib/supabase.ts`). The
+local seed has `owner@aerobloom.local` and `member@aerobloom.local`, password
+`password123`. `components/session-provider.tsx` redirects to `/login` without a session,
+loads your gardens and picks the one every page shows (`useSession()`); someone with no
+garden yet gets the form to start one. API calls send the access token, and `/supabase/...`
+is proxied to Supabase (`SUPABASE_URL`) the same way `/api` is, so sign-in and the signed
+photo URLs also work from a phone.
+
 ## Screens
 
 | Route | What it shows |
 | --- | --- |
-| `/` | Garden map (add, edit, delete beds), the selected bed's last inspection and the Caretaker's air and light readings, inspection photos with SAM 3 plant outlines (add one from a phone or laptop), the watering schedule, recent activity |
-| `/monitoring`, `/camera` | Raw Caretaker readings; live SAM 3 plant detection from a phone camera |
+| `/login` | Sign in or create an account (the shadcn login-03 block) |
+| `/` Overview | Garden map (add, edit, delete beds), the selected bed's last inspection and the Caretaker's air and light readings, inspection photos with SAM 3 plant outlines (from the drone), the schedule in a line (opens Schedule), recent activity |
+| `/sensors` | The Caretaker's air and light over 24 h, 7 days or 30 days: temperature and humidity (average with the low-to-high band), pressure, light, a spectrum heatmap, and a table view. `/monitoring` redirects here |
+| `/beds/[id]?range=7d\|30d\|90d` | One bed over the range: its inspection photos with plant outlines and a photo timeline, plants found per inspection (click a point to open its photo), soil moisture against its threshold with each watering marked. The bed's name is a menu for switching beds or adding one. `/beds` opens the bed looked at last |
+| `/schedule` | When to water (when soil is dry, or at set times on chosen days), quiet hours and runs a day, each bed's threshold and pump time, inspection flights, and this week's waterings, done and planned. Saved together from a bar that shows while there are changes. Members change only their beds' watering |
+| `/drone`, `/activity`, `/settings` | Placeholders for now, each saying what it will show |
+
+Every page but `/login` sits in `app/(app)/`, whose layout adds the sidebar (from the
+shadcn dashboard-01 block): the garden switcher, the pages, and the signed-in user. It
+collapses to icons with Cmd/Ctrl+B and becomes a sheet on a phone. The pages are listed in
+`components/app-nav.ts`.
 
 ## Layout
 
 ```text
-app/page.tsx         the dashboard
-app/dashboard/       its parts: garden map, plant panel, inspection photo, bed form, watering schedule
-lib/api.ts           every REST call the dashboard makes
-lib/use-latest-reading.ts  polls the Caretaker's latest reading (shared with /monitoring)
-lib/types.ts         shapes the API returns
-lib/client/          generated FastAPI client (pnpm api:generate)
+app/(app)/           every page behind sign-in, under the sidebar layout
+app/dashboard/       the Overview's parts: garden map, plant panel, inspection photo, bed form, schedule summary
+components/app-sidebar.tsx  the sidebar: garden-switcher, nav-main, nav-user (pages in app-nav.ts)
+lib/client/          generated FastAPI client: every call and type (pnpm api:generate)
+lib/client-config.ts how it calls: access token, no caching, ApiError messages
+lib/supabase.ts      the Supabase client, for sign-in and the access token
+components/session-provider.tsx  sign-in gate and the chosen garden (useSession)
+lib/use-latest-reading.ts  polls the Caretaker's latest reading (shared with /sensors)
 ```
 
-Styling is plain shadcn/ui with its neutral theme (`app/globals.css`).
+Calls and types come only from `lib/client`, generated from the backend's OpenAPI schema.
+After changing a backend route or model, run `pnpm api:generate` with the backend running,
+and `tsc` points at anything that needs updating. Calls return `{ data }` or throw an
+`ApiError`.
+
+Styling is plain shadcn/ui with its neutral theme (`app/globals.css`). The sensor charts use
+`--viz-series` and the `--viz-heat-1..7` ramp from the same file, checked for contrast and
+colour-blind safety on both themes' cards.
 
 ## Backend contract
 
 | Endpoint | Status |
 | --- | --- |
-| `GET/POST /api/beds`, `PATCH/DELETE /api/beds/{id}` | Done |
-| `GET/POST /api/beds/{id}/inspections`, `DELETE /api/inspections/{id}` | Done. Photos go through SAM 3 on the backend; needs the Hugging Face setup in `app/backend/README.md` |
-| `GET/PUT /api/schedule`, `GET /api/events` | Done. The schedule is saved, but nothing runs it until the pump and drone are connected |
-| `GET /api/monitoring/readings/latest` | Done. BME280 and AS7341 readings from the Caretaker |
+| `GET/POST /api/gardens` | Done |
+| `GET/POST /api/gardens/{id}/beds`, `PATCH/DELETE /api/beds/{id}` | Done |
+| `GET /api/beds/{id}/inspections`, `DELETE /api/inspections/{id}` | Done. Photos come from the drone (its ground station posts them) and go through SAM 3 on the backend; needs the Hugging Face setup in `app/backend/README.md` |
+| `GET/PUT /api/gardens/{id}/schedule`, `GET /api/gardens/{id}/events` | Done. The schedule is saved, but nothing runs it until the pump and drone are connected |
+| `GET /api/gardens/{id}/readings/latest` | Done. BME280 and AS7341 readings from the Caretaker |
+| `GET /api/gardens/{id}/readings?range=24h\|7d\|30d` | Done. Readings averaged into 5 min, 1 h or 6 h stretches for the Sensors charts |
 | `POST /api/water` | Answers "no pump connected" until the ESP32 drives a pump. The dashboard shows the pump as not connected |
 
 ## Checks

@@ -2,17 +2,16 @@
 
 import { useEffect, useState } from "react";
 
-import { api } from "./api";
-import type { DroneStatus } from "./types";
+import { type DroneStatus, droneStatus } from "./client";
 
 // Same as the Caretaker poll, for the same keep-alive reason (see use-latest-reading.ts).
 const POLL_INTERVAL_MS = 4000;
 
 /**
- * Polls whether the drone bridge is streaming, and its telemetry.
- * undefined until the first answer, null while the backend can't be reached.
+ * Polls whether the garden's drone is streaming, and its telemetry. Another garden's drone
+ * counts as not connected. undefined until the first answer, null while the backend can't be reached.
  */
-export function useDrone(): DroneStatus | null | undefined {
+export function useDrone(gardenId: number): DroneStatus | null | undefined {
   const [status, setStatus] = useState<DroneStatus | null | undefined>(undefined);
 
   useEffect(() => {
@@ -20,8 +19,8 @@ export function useDrone(): DroneStatus | null | undefined {
 
     async function poll() {
       try {
-        const latest = await api.getDrone();
-        if (!cancelled) setStatus(latest);
+        const { data } = await droneStatus({ query: { garden_id: gardenId } });
+        if (!cancelled) setStatus(data);
       } catch {
         if (!cancelled) setStatus(null);
       }
@@ -33,7 +32,7 @@ export function useDrone(): DroneStatus | null | undefined {
       cancelled = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [gardenId]);
 
   return status;
 }
