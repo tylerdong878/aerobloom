@@ -8,6 +8,8 @@ OpenGL isn't available.
     TELLO_SIM=fpv python scripts/fly_fullcontrol_drone.py   # first person
     TELLO_SIM_RENDER=basic                                  # force the OpenCV renderer
     TELLO_SIM_RES=1920x1440                                 # GPU render size (default 1440x1080)
+    TELLO_SIM_FOV=54.5                                      # horizontal field of view, deg (default 70)
+    TELLO_SIM_HUD=0                                         # camera frames without text or minimap
 """
 import atexit
 import logging
@@ -63,11 +65,12 @@ class SimTello:
 
     def __init__(self, *args, **kwargs):
         self.lock = threading.Lock()
-        self.fov = 70.0  # horizontal; the Tello's 82.6 deg is diagonal
+        self.fov = float(os.environ.get("TELLO_SIM_FOV", 70.0))  # horizontal; the Tello's 82.6 deg is diagonal
         self.fpv = os.environ.get("TELLO_SIM") == "fpv"
         self.rc = (0, 0, 0, 0)
         self.camera = self.CAMERA_FORWARD
         self.temp = 55.0
+        self.env = None  # the garden's sky and season to draw (sim.caretaker.Garden.state()), or a summer day
         self._reset_state()
         threading.Thread(target=self._physics, daemon=True).start()
 
@@ -161,7 +164,7 @@ class SimTello:
                     "pitch": self.pitch, "roll": self.roll, "flying": self.flying,
                     "rc": self.rc, "trail": list(self.trail), "t": time.time(), "fov": self.fov,
                     "fpv": self.fpv, "down": self.camera == self.CAMERA_DOWNWARD, "battery": self.battery, "bump": time.time() < self.bump_until,
-                    "speed": math.hypot(self.vx, self.vy)}
+                    "speed": math.hypot(self.vx, self.vy), "env": self.env}
 
     def _animate(self, rc, seconds):
         self.rc, self.last_cmd = rc, time.time()
@@ -225,7 +228,7 @@ class SimTello:
     def get_flight_time(self): return self.get_state_field("time")
 
     def get_frame_read(self):
-        return _FrameRead(self)
+        return FrameRead(self)
 
     def set_video_direction(self, direction):
         with self.lock:
@@ -285,9 +288,16 @@ class SimTello:
             self._reset_state()
             self.rc = (0, 0, 0, 0)
 
+    def true_pose(self):
+        """(x, y, z, heading): where the drone really is. heading deg, 0 = +y, clockwise."""
+        with self.lock:
+            return self.x, self.y, self.z, self.heading
 
-class _FrameRead:
-    """Like djitellopy's BackgroundFrameRead: .frame is always the latest frame."""
+
+class FrameRead:
+    """Like djitellopy's BackgroundFrameRead: .frame is always the latest frame. Renders
+    whatever `sim._snapshot()` returns, so anything with one can be drawn (aerobloom_sim's
+    sim window draws the ROS drone with it)."""
 
     def __init__(self, sim):
         self.sim = sim

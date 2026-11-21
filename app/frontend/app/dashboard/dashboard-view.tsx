@@ -1,9 +1,10 @@
 "use client";
 
 import { CalendarClockIcon, CameraIcon, DropletsIcon, SproutIcon, ThermometerIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -25,14 +26,26 @@ import { WateringSchedule } from "./watering-schedule";
 
 const RECENT_EVENTS = 4;
 const PHOTOS_PER_BED = 20;
+// After an inspection flight lands, the drone uploads its photos one by one (SAM 3 runs on
+// each), so keep reloading for a while to show them as they arrive.
+const PHOTO_UPLOAD_WINDOW_MS = 90_000;
+const PHOTO_UPLOAD_POLL_MS = 5_000;
+// Beds carry their Caretaker's latest soil reading, which changes every few seconds.
+const BEDS_POLL_MS = 5_000;
 
 export function DashboardView() {
   // Bumped after any change, so everything that could have changed reloads.
   const [version, setVersion] = useState(0);
   const refresh = () => setVersion((current) => current + 1);
 
-  const beds = useFetch(api.listBeds, [version]);
-  const events = useFetch(() => api.getEvents({ limit: RECENT_EVENTS }), [version]);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((current) => current + 1), BEDS_POLL_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  const beds = useFetch(api.listBeds, [version, tick]);
+  const events = useFetch(() => api.getEvents({ limit: RECENT_EVENTS }), [version, tick]);
   const sensors = useLatestReading();
   const drone = useDrone();
   const now = useNow();
@@ -69,6 +82,60 @@ export function DashboardView() {
     }
   }
 
+  const [watering, setWatering] = useState<{ bedId: number; error: string | null } | null>(null);
+
+  async function water() {
+    if (!selected) return;
+    const bedId = selected.id;
+    setWatering({ bedId, error: null });
+    try {
+      await api.water(bedId, selected.water_seconds);
+      setWatering(null);
+      refresh();
+    } catch (error) {
+      setWatering({ bedId, error: messageOf(error) });
+    }
+  }
+
+  const [flightError, setFlightError] = useState<string | null>(null);
+
+  async function fly() {
+    if (selectedId === null) return;
+    setFlightError(null);
+    try {
+      await api.startInspectionFlight(selectedId);
+    } catch (error) {
+      setFlightError(messageOf(error));
+    }
+  }
+
+  async function stopFlight() {
+    try {
+      await api.cancelInspectionFlight();
+    } catch (error) {
+      setFlightError(messageOf(error));
+    }
+  }
+
+  const flying = drone?.mission?.active ?? false;
+  const wasFlying = useRef(false);
+  const [photosDueUntil, setPhotosDueUntil] = useState(0);
+  useEffect(() => {
+    if (wasFlying.current && !flying) {
+      setPhotosDueUntil(Date.now() + PHOTO_UPLOAD_WINDOW_MS);
+      refresh();
+    }
+    wasFlying.current = flying;
+  }, [flying]);
+  useEffect(() => {
+    if (photosDueUntil === 0) return;
+    const timer = setInterval(() => {
+      if (Date.now() > photosDueUntil) clearInterval(timer);
+      else refresh();
+    }, PHOTO_UPLOAD_POLL_MS);
+    return () => clearInterval(timer);
+  }, [photosDueUntil]);
+
   async function deletePhoto(id: number) {
     await api.deleteInspection(id);
     refresh();
@@ -99,6 +166,11 @@ export function DashboardView() {
         </div>
         <Separator orientation="vertical" className="hidden h-5 sm:block" />
         <span className="hidden text-muted-foreground sm:inline">Garden dashboard</span>
+        {drone?.sim && (
+          <Badge variant="secondary" title="The backend runs on the drone simulator's garden (AEROBLOOM_SIM=1)">
+            Simulation
+          </Badge>
+        )}
 
         <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           <span
@@ -143,6 +215,15 @@ export function DashboardView() {
             selectedId={selectedId}
             onSelect={setChosenId}
             onAdd={() => openBedForm(null)}
+            drone={
+              !drone?.connected
+                ? null
+                : flying
+                  ? `Out inspecting Bed ${drone.mission?.bed_id}`
+                  : drone.telemetry && drone.telemetry.height_cm > 0
+                    ? "Drone flying"
+                    : "Drone on the pad"
+            }
           />
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
             <Button
@@ -168,9 +249,22 @@ export function DashboardView() {
                 }
               }}
             />
-            <Button size="lg" variant="outline" className="h-11" disabled title="No pump is connected to the Caretaker yet">
+            <Button
+              size="lg"
+              variant="outline"
+              className="h-11"
+              disabled={!selected?.pump_ready || watering?.error === null}
+              title={
+                watering?.bedId === selected?.id && watering?.error
+                  ? watering.error
+                  : selected?.pump_ready
+                    ? `Run Bed ${selected.id}'s pump for ${selected.water_seconds} s`
+                    : "This bed's Caretaker has no pump connected"
+              }
+              onClick={() => void water()}
+            >
               <DropletsIcon />
-              Pump not connected
+              {selected?.pump_ready ? `Water Bed ${selected.id} · ${selected.water_seconds} s` : "Pump not connected"}
             </Button>
             <Button
               size="lg"
@@ -191,6 +285,9 @@ export function DashboardView() {
               bedId={selectedId}
               busy={uploading}
               onPhoto={() => void inspect(api.droneInspection)}
+              onFly={() => void fly()}
+              onStop={() => void stopFlight()}
+              flightError={flightError}
             />
           )}
           {selected && (
@@ -265,6 +362,7 @@ export function DashboardView() {
 function describe(event: HistoryEvent) {
   const bed = event.bed_id !== null ? `Bed ${event.bed_id}` : "Garden";
   if (event.type === "inspect") return `${bed} inspected`;
+  if (event.type === "flight") return `${bed}: drone flight ${event.result === "Done" ? "done" : "failed"}`;
   return `${bed}: ${event.detail}`;
 }
 

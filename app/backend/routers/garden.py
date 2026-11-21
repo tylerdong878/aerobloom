@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
+import watering
 from database import connect, media_dir
 from routers.schedule import load_settings, next_flight
 
@@ -26,6 +27,8 @@ class BedFields(BaseModel):
     auto_water: bool = False
     # The drone waypoint saved next to this bed, e.g. "bed_1"
     waypoint: str | None = Field(None, max_length=40)
+    # The device_id of the Caretaker that measures and waters it
+    sensor_id: str | None = Field(None, max_length=40)
 
 
 class BedUpdate(BaseModel):
@@ -36,6 +39,7 @@ class BedUpdate(BaseModel):
     water_seconds: int | None = Field(None, ge=5, le=120)
     auto_water: bool | None = None
     waypoint: str | None = Field(None, max_length=40)
+    sensor_id: str | None = Field(None, max_length=40)
 
 
 class Bed(BedFields):
@@ -55,6 +59,7 @@ class BedSnapshot(Bed):
     humidity_pct: float | None
     inspected_at: datetime | None
     photo_url: str | None  # the latest inspection photo, for the map tile
+    pump_ready: bool  # its Caretaker has a pump and is reporting
 
 
 class BedReading(BaseModel):
@@ -104,24 +109,29 @@ def bed_or_404(db: sqlite3.Connection, bed_id: int) -> Bed:
     return _bed(row)
 
 
-def _latest_air(db: sqlite3.Connection) -> tuple[float | None, float | None]:
-    """Air temperature and humidity from the Caretaker, if it reported recently. Shared by every bed."""
+def _latest(db: sqlite3.Connection, device_id: str | None) -> sqlite3.Row | None:
+    """The newest recent reading from the bed's Caretaker, or from any for a bed without
+    one (air is much the same across a garden)."""
     row = db.execute(
-        """SELECT received_at,
+        f"""SELECT received_at,
                   json_extract(reading, '$.air_temperature_c') AS temp_c,
-                  json_extract(reading, '$.air_humidity_percent') AS humidity_pct
-           FROM readings ORDER BY id DESC LIMIT 1"""
+                  json_extract(reading, '$.air_humidity_percent') AS humidity_pct,
+                  json_extract(reading, '$.soil_moisture_pct') AS moisture_pct,
+                  json_extract(reading, '$.light_lux') AS light_lux
+           FROM readings {"WHERE device_id = ?" if device_id else ""}
+           ORDER BY id DESC LIMIT 1""",
+        (device_id,) if device_id else (),
     ).fetchone()
     if (
         row is None
         or datetime.now(UTC) - datetime.fromisoformat(row["received_at"]) > FRESH_FOR
     ):
-        return None, None
-    return row["temp_c"], row["humidity_pct"]
+        return None
+    return row
 
 
 def _snapshot(db: sqlite3.Connection, bed: Bed) -> BedSnapshot:
-    temp_c, humidity_pct = _latest_air(db)
+    reading = _latest(db, bed.sensor_id)
     latest = db.execute(
         "SELECT ts FROM inspections WHERE bed_id = ? ORDER BY ts DESC LIMIT 1",
         (bed.id,),
@@ -132,13 +142,13 @@ def _snapshot(db: sqlite3.Connection, bed: Bed) -> BedSnapshot:
     ).fetchone()
     return BedSnapshot(
         **bed.model_dump(),
-        # Soil moisture and calibrated light need sensors the Caretaker doesn't have yet.
-        moisture_pct=None,
-        light_lux=None,
-        temp_c=temp_c,
-        humidity_pct=humidity_pct,
+        moisture_pct=reading["moisture_pct"] if reading and bed.sensor_id else None,
+        light_lux=reading["light_lux"] if reading else None,
+        temp_c=reading["temp_c"] if reading else None,
+        humidity_pct=reading["humidity_pct"] if reading else None,
         inspected_at=datetime.fromisoformat(latest["ts"]) if latest else None,
         photo_url=f"/api/inspections/{photo['id']}/image" if photo else None,
+        pump_ready=watering.pump_ready(bed.sensor_id),
     )
 
 
@@ -161,8 +171,8 @@ def create_bed(fields: BedFields):
         )
         row, col = divmod(slot, GRID_COLUMNS)
         cursor = db.execute(
-            """INSERT INTO beds (crop, planted_on, plant_count, threshold_pct, water_seconds, auto_water, waypoint, row, col)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            """INSERT INTO beds (crop, planted_on, plant_count, threshold_pct, water_seconds, auto_water, waypoint, sensor_id, row, col)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 fields.crop.strip(),
                 fields.planted_on.isoformat() if fields.planted_on else None,
@@ -171,6 +181,7 @@ def create_bed(fields: BedFields):
                 fields.water_seconds,
                 int(fields.auto_water),
                 fields.waypoint or None,
+                fields.sensor_id or None,
                 row,
                 col,
             ),
@@ -197,8 +208,9 @@ def update_bed(bed_id: int, update: BedUpdate):
                 changes["planted_on"] = changes["planted_on"].isoformat()
             if "auto_water" in changes:
                 changes["auto_water"] = int(bool(changes["auto_water"]))
-            if "waypoint" in changes:
-                changes["waypoint"] = changes["waypoint"] or None
+            for optional in ("waypoint", "sensor_id"):
+                if optional in changes:
+                    changes[optional] = changes[optional] or None
             columns = ", ".join(f"{name} = ?" for name in changes)
             _ = db.execute(
                 f"UPDATE beds SET {columns} WHERE id = ?", (*changes.values(), bed_id)
@@ -225,23 +237,25 @@ def delete_bed(bed_id: int):
 
 @router.get("/beds/{bed_id}/readings", response_model=list[BedReading])
 def bed_readings(bed_id: int, days: int = Query(7, ge=1, le=90)):
-    """Hourly averages. Air comes from the one Caretaker node, so every bed shares it."""
+    """Hourly averages from the bed's Caretaker, or every Caretaker for a bed without one."""
     since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
     with connect() as db:
-        _ = bed_or_404(db, bed_id)
+        bed = bed_or_404(db, bed_id)
         rows = db.execute(
-            """SELECT MIN(received_at) AS ts,
+            f"""SELECT MIN(received_at) AS ts,
                       AVG(json_extract(reading, '$.air_temperature_c')) AS temp_c,
-                      AVG(json_extract(reading, '$.air_humidity_percent')) AS humidity_pct
-               FROM readings WHERE received_at >= ?
+                      AVG(json_extract(reading, '$.air_humidity_percent')) AS humidity_pct,
+                      AVG(json_extract(reading, '$.soil_moisture_pct')) AS moisture_pct,
+                      AVG(json_extract(reading, '$.light_lux')) AS light_lux
+               FROM readings WHERE received_at >= ? {"AND device_id = ?" if bed.sensor_id else ""}
                GROUP BY substr(received_at, 1, 13) ORDER BY ts""",
-            (since,),
+            (since, bed.sensor_id) if bed.sensor_id else (since,),
         ).fetchall()
     return [
         BedReading(
             ts=datetime.fromisoformat(r["ts"]),
-            moisture_pct=None,
-            light_lux=None,
+            moisture_pct=r["moisture_pct"] if bed.sensor_id else None,
+            light_lux=r["light_lux"],
             temp_c=r["temp_c"],
             humidity_pct=r["humidity_pct"],
         )
@@ -261,15 +275,29 @@ def bed_watering(bed_id: int, days: int = Query(30, ge=1, le=365)):
     return [WateringRun.model_validate(dict(r)) for r in rows]
 
 
-@router.post("/water", status_code=202)
+@router.post("/water", status_code=202, response_model=WateringRun)
 def water(request: WaterRequest):
-    """Run the pump for one bed. Refused until the Caretaker has a pump to drive."""
+    """Run the bed's pump. Its Caretaker starts it on its next reading, within seconds."""
     with connect() as db:
-        _ = bed_or_404(db, request.bed_id)
-    raise HTTPException(
-        503,
-        "No pump is connected to the Caretaker yet, so watering can't start from here.",
-    )
+        bed = bed_or_404(db, request.bed_id)
+        if bed.sensor_id is None or not watering.pump_ready(bed.sensor_id):
+            raise HTTPException(
+                503,
+                "This bed's Caretaker has no pump connected, or isn't reporting.",
+            )
+        reading = _latest(db, bed.sensor_id)
+        run_id = watering.request(
+            db,
+            bed.id,
+            bed.sensor_id,
+            request.seconds,
+            "manual",
+            reading["moisture_pct"] if reading else None,
+        )
+        row = db.execute(
+            "SELECT * FROM watering_runs WHERE id = ?", (run_id,)
+        ).fetchone()
+    return WateringRun.model_validate(dict(row))
 
 
 @router.get("/summary", response_model=GardenSummary)

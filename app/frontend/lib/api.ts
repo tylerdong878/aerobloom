@@ -5,6 +5,7 @@ import { ApiError } from "./errors";
 import type {
   BedInput,
   BedSnapshot,
+  DroneMission,
   DroneStatus,
   EventPage,
   EventType,
@@ -73,7 +74,18 @@ export const api = {
   droneInspection: (bedId: number): Promise<Inspection> =>
     request("/api/drone/photo", json("POST", { bed_id: bedId })),
 
+  /** Sends the drone to the bed's plants. Returns at once; follow `mission` in getDrone. */
+  startInspectionFlight: (bedId: number): Promise<DroneMission> =>
+    request("/api/drone/inspect", json("POST", { bed_id: bedId })),
+
+  /** Stops the inspection flight; the drone hovers where it is. */
+  cancelInspectionFlight: (): Promise<DroneMission> => request("/api/drone/cancel", { method: "POST" }),
+
   deleteInspection: (id: number): Promise<void> => request(`/api/inspections/${id}`, { method: "DELETE" }),
+
+  /** Runs the bed's pump; its Caretaker starts within a few seconds. */
+  water: (bedId: number, seconds: number): Promise<unknown> =>
+    request("/api/water", json("POST", { bed_id: bedId, seconds })),
 
   getSchedule: (): Promise<Schedule> => request("/api/schedule"),
 

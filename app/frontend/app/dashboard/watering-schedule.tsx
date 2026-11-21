@@ -115,8 +115,8 @@ export function WateringSchedule({
         <SheetHeader>
           <SheetTitle>Watering schedule</SheetTitle>
           <SheetDescription>
-            Settings are saved now. The pump and drone aren&apos;t connected yet, so nothing
-            runs on this schedule until they are.
+            Beds with auto water and a Caretaker with a pump are watered on this schedule.
+            Inspection flight times are saved; the drone doesn&apos;t fly them on its own yet.
           </SheetDescription>
         </SheetHeader>
 

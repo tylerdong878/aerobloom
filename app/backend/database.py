@@ -6,13 +6,22 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
+# AEROBLOOM_SIM=1: the dashboard runs on the drone simulator's garden (sim_garden.py), with
+# its own database and photos so nothing simulated mixes with real data.
+SIM = os.environ.get("AEROBLOOM_SIM") == "1"
 # Override with the MONITORING_DB environment variable.
-DEFAULT_DB_PATH = Path(__file__).parent / "monitoring.db"
+DEFAULT_DB_PATH = Path(__file__).parent / ("sim.db" if SIM else "monitoring.db")
 # Inspection photos; override with MEDIA_DIR. The database stores paths relative to it.
-DEFAULT_MEDIA_DIR = Path(__file__).parent / "media"
+DEFAULT_MEDIA_DIR = Path(__file__).parent / ("media-sim" if SIM else "media")
 
 # Columns added after a table was first released, so older databases get them too.
 ADDED_COLUMNS = {
+    "beds": {
+        "sensor_id": "TEXT",  # device_id of the Caretaker that measures and waters it
+    },
+    "watering_runs": {
+        "local_day": "TEXT",  # the Caretaker's own date, for runs-per-day limits
+    },
     "inspections": {
         "plant_count": "INTEGER",
         "plants": "TEXT",  # JSON: each plant's outline and confidence

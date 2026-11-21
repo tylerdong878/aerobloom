@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -5,6 +6,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
 
+import flights
+import sim_garden
 from database import create_tables
 from routers import (
     activity,
@@ -24,9 +27,12 @@ def operation_id(route: APIRoute) -> str:
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     create_tables()
+    sim_garden.seed()
+    scheduler = asyncio.create_task(flights.run())
     yield
+    _ = scheduler.cancel()
 
 
 app = FastAPI(generate_unique_id_function=operation_id, lifespan=lifespan)

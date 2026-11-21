@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+import watering
 from database import connect
 
 router = APIRouter(prefix="/api/monitoring", tags=["monitoring"])
@@ -30,6 +31,13 @@ class Reading(BaseModel):
     air_temperature_c: float
     air_humidity_percent: float
     air_pressure_hpa: float
+    # On Caretakers that have them: the soil probe, light in lux, and a pump
+    soil_moisture_pct: float | None = None
+    light_lux: float | None = None
+    pump: bool = False  # it runs the pump for the water_seconds in the reply
+    # The device's own clock, local time with its UTC offset. Watering rules (quiet
+    # hours, runs a day) go by it, so the simulator's fast clock works the same way.
+    measured_at: datetime | None = None
 
 
 class StoredReading(BaseModel):
@@ -38,7 +46,11 @@ class StoredReading(BaseModel):
     reading: Reading
 
 
-@router.post("/readings", status_code=201, response_model=StoredReading)
+class SavedReading(StoredReading):
+    water_seconds: int = 0  # run the pump this long now; 0: don't (see watering.py)
+
+
+@router.post("/readings", status_code=201, response_model=SavedReading)
 def save_reading(reading: Reading):
     """Store one reading. The ESP32 calls this; see API_URL in monitoring/firmware/include/secrets.h."""
     received_at = datetime.now(UTC)
@@ -48,8 +60,20 @@ def save_reading(reading: Reading):
             (reading.device_id, received_at.isoformat(), reading.model_dump_json()),
         )
         row_id = cursor.lastrowid
+        water_seconds = watering.on_reading(
+            db,
+            reading.device_id,
+            reading.soil_moisture_pct,
+            reading.pump,
+            reading.measured_at,
+        )
     assert row_id is not None
-    return StoredReading(id=row_id, received_at=received_at, reading=reading)
+    return SavedReading(
+        id=row_id,
+        received_at=received_at,
+        reading=reading,
+        water_seconds=water_seconds,
+    )
 
 
 @router.get("/readings/latest", response_model=StoredReading | None)

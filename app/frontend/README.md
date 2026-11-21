@@ -12,7 +12,9 @@ pnpm dev:phone      # HTTPS on the LAN, needed for the /camera page on a phone
 ```
 
 Everything on screen is real data from the FastAPI backend. Hardware that isn't wired up
-yet (drone, pump, soil probe) shows "not connected" instead of made-up numbers. REST calls
+yet (drone, pump, soil probe) shows "not connected" instead of made-up numbers. With the
+backend in sim mode (`AEROBLOOM_SIM=1`, see `sim/README.md`) it all runs on the simulated
+garden (a Simulation badge shows it; the sim's weather and time are set in the sim). REST calls
 go to `/api/...` and are proxied to FastAPI by `next.config.ts`; set `BACKEND_URL` if the
 backend isn't on `http://localhost:8000`.
 
@@ -42,9 +44,10 @@ Styling is plain shadcn/ui with its neutral theme (`app/globals.css`).
 | --- | --- |
 | `GET/POST /api/beds`, `PATCH/DELETE /api/beds/{id}` | Done |
 | `GET/POST /api/beds/{id}/inspections`, `DELETE /api/inspections/{id}` | Done. Photos go through SAM 3 on the backend; needs the Hugging Face setup in `app/backend/README.md` |
-| `GET/PUT /api/schedule`, `GET /api/events` | Done. The schedule is saved, but nothing runs it until the pump and drone are connected |
+| `GET/PUT /api/schedule`, `GET /api/events` | Done. Smart and fixed watering run for beds with auto water and a pump Caretaker; scheduled inspection flights fly at their times (`flights.py`) |
 | `GET /api/monitoring/readings/latest` | Done. BME280 and AS7341 readings from the Caretaker |
-| `POST /api/water` | Answers "no pump connected" until the ESP32 drives a pump. The dashboard shows the pump as not connected |
+| `GET /api/drone/status`, `POST /api/drone/inspect`, `POST /api/drone/cancel` | Done. The live drone camera, and "Fly to Bed N and inspect" with its progress; needs the drone bridge |
+| `POST /api/water` | Done. Runs the bed's pump through its Caretaker (`sensor_id`); "Pump not connected" without one |
 
 ## Checks
 

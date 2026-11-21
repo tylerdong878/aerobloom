@@ -13,6 +13,8 @@ export interface Bed {
   auto_water: boolean;
   /** The drone waypoint next to this bed, e.g. "bed_1". */
   waypoint: string | null;
+  /** device_id of the Caretaker that measures and waters it. */
+  sensor_id: string | null;
   /** Cell in the garden map grid. */
   row: number;
   col: number;
@@ -30,12 +32,14 @@ export interface BedSnapshot extends Bed {
   inspected_at: string | null;
   /** The latest inspection photo, for the map tile. */
   photo_url: string | null;
+  /** Its Caretaker has a pump and is reporting, so it can be watered now. */
+  pump_ready: boolean;
 }
 
 /** What a person enters when adding or editing a bed. */
 export type BedInput = Pick<
   Bed,
-  "crop" | "planted_on" | "plant_count" | "threshold_pct" | "water_seconds" | "auto_water" | "waypoint"
+  "crop" | "planted_on" | "plant_count" | "threshold_pct" | "water_seconds" | "auto_water" | "waypoint" | "sensor_id"
 >;
 
 export interface InspectedPlant {
@@ -67,12 +71,31 @@ export interface DroneTelemetry {
   flight_time_s: number;
 }
 
+/** An inspection flight to a bed, as the drone bridge reports it. */
+export interface DroneMission {
+  bed_id: number;
+  /** The plant being inspected now. */
+  plant_id: string | null;
+  /** The drone inspector's state (NAVIGATE, PATTERN, LAND, ...); REQUESTED until it starts. */
+  state: string;
+  /** 0..1 over the current plant. */
+  progress: number;
+  /** False once it has finished, failed or been stopped. */
+  active: boolean;
+  success: boolean | null;
+  error: string | null;
+}
+
 /** Whether the drone bridge is streaming (GET /api/drone/status). */
 export interface DroneStatus {
   connected: boolean;
   /** Changes when the bridge reconnects. */
   connected_at: string | null;
   telemetry: DroneTelemetry | null;
+  /** The current or last inspection flight. */
+  mission: DroneMission | null;
+  /** The backend runs on the drone simulator's garden (AEROBLOOM_SIM=1). */
+  sim: boolean;
 }
 
 export type EventType = "inspect" | "water" | "alert" | "flight";

@@ -105,6 +105,17 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /nav/markers
       Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Drone
+      Namespaces: {}
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /drone/marker
+      Value: true
     - Class: rviz_default_plugins/Image
       Enabled: true
       Name: RGB

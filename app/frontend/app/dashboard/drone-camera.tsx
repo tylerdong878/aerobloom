@@ -1,6 +1,6 @@
 "use client";
 
-import { CameraIcon } from "lucide-react";
+import { CameraIcon, PlaneTakeoffIcon, SquareIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import type { DroneStatus } from "@/lib/types";
+import { Progress } from "@/components/ui/progress";
+import type { DroneMission, DroneStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // MJPEG from FastAPI through the proxy: an <img> plays it with no script.
@@ -19,20 +20,45 @@ const STREAM_URL = "/api/drone/stream";
 // The flight script warns at this level too.
 const LOW_BATTERY_PCT = 20;
 
+// The drone inspector's states (drone/ros2_ws aerobloom_navigation/inspector.py)
+const STEPS: Record<string, string> = {
+  REQUESTED: "Sending the drone",
+  STARTING: "Starting",
+  TAKEOFF: "Taking off",
+  NAVIGATE: "Flying to the bed",
+  VERIFY_TAG: "Looking for the bed's tag",
+  ALIGN: "Lining up",
+  RECORD_START: "Starting the video",
+  PATTERN: "Taking photos",
+  RECORD_STOP: "Saving the video",
+  RETURN_TO_DOCK: "Flying home",
+  LAND: "Landing",
+  DELIVER: "Landed",
+};
+
 // Shown only while the drone bridge is streaming (see app/backend/routers/drone.py).
 export function DroneCamera({
   drone,
   bedId,
   busy,
   onPhoto,
+  onFly,
+  onStop,
+  flightError,
 }: {
   drone: DroneStatus;
-  // The selected bed, which a photo from here inspects
+  // The selected bed, which a photo or a flight from here inspects
   bedId: number | null;
   busy: boolean;
   onPhoto: () => void;
+  onFly: () => void;
+  onStop: () => void;
+  // Why the last flight couldn't start, if it couldn't
+  flightError: string | null;
 }) {
   const telemetry = drone.telemetry;
+  const mission = drone.mission;
+  const flying = mission?.active ?? false;
 
   return (
     <Card>
@@ -67,11 +93,52 @@ export function DroneCamera({
             </span>
           )}
         </div>
-        <Button variant="outline" disabled={bedId === null || busy} onClick={onPhoto}>
-          <CameraIcon />
-          {busy ? "Finding plants…" : bedId !== null ? `Inspect Bed ${bedId} from this view` : "Add a bed first"}
-        </Button>
+
+        {mission && <Mission mission={mission} />}
+        {flightError && !flying && <p className="text-sm text-destructive">{flightError}</p>}
+
+        {flying ? (
+          <Button variant="outline" onClick={onStop}>
+            <SquareIcon />
+            Stop the flight
+          </Button>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button disabled={bedId === null || busy} onClick={onFly}>
+              <PlaneTakeoffIcon />
+              {bedId !== null ? `Fly to Bed ${bedId} and inspect` : "Add a bed first"}
+            </Button>
+            <Button variant="outline" disabled={bedId === null || busy} onClick={onPhoto}>
+              <CameraIcon />
+              {busy ? "Finding plants…" : bedId !== null ? `Photo of Bed ${bedId} from here` : "Add a bed first"}
+            </Button>
+          </div>
+        )}
       </CardContent>
     </Card>
+  );
+}
+
+function Mission({ mission }: { mission: DroneMission }) {
+  if (mission.active) {
+    return (
+      <Progress value={Math.round(mission.progress * 100)} className="gap-1.5">
+        <span className="text-sm">
+          Bed {mission.bed_id}: {STEPS[mission.state] ?? mission.state}
+        </span>
+        <span className="ml-auto text-sm text-muted-foreground tabular-nums">
+          {Math.round(mission.progress * 100)}%
+        </span>
+      </Progress>
+    );
+  }
+  return mission.success ? (
+    <p className="text-sm text-muted-foreground">
+      Bed {mission.bed_id} inspected. The photos show up below once the drone has sent them.
+    </p>
+  ) : (
+    <p className="text-sm text-destructive">
+      Bed {mission.bed_id}: the flight stopped. {mission.error}
+    </p>
   );
 }

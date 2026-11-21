@@ -259,8 +259,12 @@ def standoff(obstacles, target, approach_from, distance, height, safety, z_min, 
     for p in candidates:
         if not dmap.free(p, safety):
             continue
-        # Line of sight: nothing solid between camera and target, short of the target itself
-        reach = 1.0 - min(0.3, distance * 0.5) / max(np.linalg.norm(target - p), 1e-6)
+        # Line of sight: nothing solid between camera and target, short of the target itself.
+        # The target sits on a surface, so stop a voxel further short: on the grid, a point
+        # 0.3 m off a surface may measure only one voxel of clearance, and fail or pass
+        # depending on how the surface lines up with the voxels
+        short = min(0.3, distance * 0.5) + resolution
+        reach = 1.0 - short / max(np.linalg.norm(target - p), 1e-6)
         if all(dmap.clearance(q) > resolution for q in dmap.samples(p, p + (target - p) * reach)):
             return p, math.atan2(target[1] - p[1], target[0] - p[0])
     return None
