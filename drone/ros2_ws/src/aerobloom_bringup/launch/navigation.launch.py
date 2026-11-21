@@ -104,7 +104,9 @@ def include_vslam(context):
         parameters=[{'map': name, 'maps_dir': str(maps_dir)}]),
     ] + inspection(name, str(maps_dir), camera=True,
                    backend=LaunchConfiguration('backend').perform(context),
-                   takeoff_height=takeoff_height)
+                   takeoff_height=takeoff_height,
+                   # Don't fly off until RTAB-Map has matched the camera to the map
+                   localization_topic='/rtabmap/info')
 
 
 def inspection(name, maps_dir, camera, backend=None, **params):

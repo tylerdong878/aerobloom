@@ -244,3 +244,32 @@ def test_tag_missing_from_the_map_is_refused_before_flying(mission):
     error = result.result.error
     assert error.startswith("TAKEOFF") and "tag 22 isn't on map" in error, error
     assert "NAVIGATE" not in mission.states
+
+
+LOCALIZING = {"localization_topic": "/rtabmap/info", "timeout.takeoff": 6.0}
+
+
+@pytest.mark.parametrize("mission", [LOCALIZING], indirect=True)
+def test_waits_for_rtabmap_to_localize_before_flying_off(mission):
+    from rtabmap_msgs.msg import Info
+    info = mission.client_node.create_publisher(Info, "/rtabmap/info", 10)
+    handle = mission.send()
+    time.sleep(2.5)
+    assert "NAVIGATE" not in mission.states, mission.states    # hovering, waiting
+    info.publish(Info())                                       # odometry only: not yet
+    time.sleep(0.5)
+    assert "NAVIGATE" not in mission.states, mission.states
+    for _ in range(5):
+        info.publish(Info(loop_closure_id=7))                  # matched the map
+        time.sleep(0.1)
+    result = wait(handle.get_result_async(), 180)
+    assert result.result.success, result.result.error
+
+
+@pytest.mark.parametrize("mission", [LOCALIZING], indirect=True)
+def test_never_localized_never_flies_off(mission):
+    result = wait(mission.send().get_result_async(), 20)
+    assert not result.result.success
+    # The pretend drone starts in the air, as if teleop took off: it hovers for teleop
+    assert "hasn't localized" in result.result.error, result.result.error
+    assert "NAVIGATE" not in mission.states and mission.recorder.started == []

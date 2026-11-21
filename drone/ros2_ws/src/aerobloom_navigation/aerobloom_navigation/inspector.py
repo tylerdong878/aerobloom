@@ -40,6 +40,9 @@ DEFAULTS = {
     "base_frame": "base_link",
     "dock_waypoint": "home",         # without it, returns to where the inspection started
     "takeoff_if_landed": True,
+    "localization_topic": "",        # rtabmap_msgs/Info (/rtabmap/info): before flying off,
+                                     # wait for RTAB-Map to localize on the map; "" skips it
+    "localization_max_age": 30.0,    # s since its last localization
     "recorder_required": True,       # false: fly the inspection without video (testing)
     "on_failure": "home",            # home: fly back and land; hover: stay for teleop
     "skip_to": "",                   # testing: VERIFY_TAG or ALIGN (start in front of the
@@ -77,7 +80,7 @@ DEFAULTS = {
     "pattern.min_tof_cm": 50.0,      # lowest allowed height over whatever is below
     "pattern.max_lift_cm": 20.0,     # raise the square up to this much to keep min_tof_cm
     "pattern.clearance": 0.25,       # m from obstacles along the whole square
-    "timeout.takeoff": 25.0,         # s per state
+    "timeout.takeoff": 40.0,         # s per state
     "timeout.navigate": 180.0,
     "timeout.verify_tag": 20.0,
     "timeout.align": 20.0,
@@ -107,7 +110,9 @@ class Inspector(Node):
         TAKEOFF          first check what would otherwise only fail in the air (the Tello,
                          navigator and recorder are up, the tag is on the map, the square
                          can keep its height over the floor), then take off if landed and
-                         wait for VSLAM to localize
+                         wait for VSLAM, and for RTAB-Map to have localized on the map
+                         recently (localization_topic); if it doesn't, land back on the
+                         dock (or hover for teleop if teleop took off)
         NAVIGATE         navigator's nav/go_to to a standoff in front of the tag's face
         VERIFY_TAG       N fresh sightings in a row of the right ID; yaw +-30 deg to look
                          for it if it doesn't show up; never films the wrong tag
@@ -151,7 +156,13 @@ class Inspector(Node):
         self.create_subscription(TelloState, "tello/state", self.state_callback, 10)
         self.create_subscription(TagDetections, "tags/detections", self.tags_callback, 10)
         self.create_subscription(Empty, "nav/cancel", self.cancel_callback, 10)
-        self.cmd_pub_ = self.create_publisher(Twist, "cmd_vel", 10)
+        self.localized_at_ = None        # monotonic time RTAB-Map last localized on the map
+        if self.cfg_["localization_topic"]:
+            # Imported here: the sim and the dry run have no RTAB-Map
+            from rtabmap_msgs.msg import Info
+            self.create_subscription(Info, self.cfg_["localization_topic"],
+                                     self.info_callback, 10)
+        self.cmd_pub_ =self.create_publisher(Twist, "cmd_vel", 10)
         self.command_pub_ = self.create_publisher(String, "tello/command", 10)
         self.active_pub_ = self.create_publisher(Bool, "inspection/active", 10)
         self.go_to_ = ActionClient(self, GoTo, "nav/go_to")
@@ -319,6 +330,19 @@ class Inspector(Node):
                 self.get_logger().warn(
                     f"Seeing tag {', '.join(map(str, sorted(others)))}, not {self.tag_}")
 
+    def info_callback(self, msg):
+        # Non-zero when this update matched the map: a loop closure, a nearby node or a tag.
+        # Odometry alone (and after a reset) doesn't count: it drifts from the map.
+        if msg.loop_closure_id or msg.proximity_detection_id or getattr(msg, "landmark_id", 0):
+            self.localized_at_ = time.monotonic()
+
+    def localized(self):
+        """RTAB-Map localized on the map within localization_max_age, or isn't asked."""
+        if not self.cfg("localization_topic"):
+            return True
+        return (self.localized_at_ is not None
+                and time.monotonic() - self.localized_at_ < self.cfg("localization_max_age"))
+
     def age(self, stamp):
         return (self.get_clock().now() - Time.from_msg(stamp)).nanoseconds * 1e-9
 
@@ -363,6 +387,20 @@ class Inspector(Node):
             self.get_logger().warn("Couldn't line up exactly, filming from here")
             self.enter("RECORD_START")
             return
+        if self.state_ == "TAKEOFF" and self.flying():
+            # Up but not localized: flying anywhere, even home, would trust a pose that may
+            # be wrong
+            why = "no VSLAM pose" if self.pose() is None else (
+                f"RTAB-Map hasn't localized on the map in {self.cfg('localization_max_age'):.0f} s")
+            if self.takeoff_sent_:
+                # It took off from the dock and only hovered since, so land back on it
+                self.get_logger().error(f"Inspection stopped in TAKEOFF: {why}, landing")
+                self.error_ = f"TAKEOFF: {why}; landed where it took off"
+                self.enter("LAND")
+            else:
+                self.abort(f"{why}: fly it where it sees the map, check RViz, try again",
+                           home=False)
+            return
         self.abort("timed out")
 
     # States
@@ -370,6 +408,7 @@ class Inspector(Node):
     def enter_takeoff(self):
         self.takeoff_sent_ = False
         self.checked_ = False
+        self.waiting_ = False
 
     def step_takeoff(self):
         if not self.checked_:
@@ -396,6 +435,12 @@ class Inspector(Node):
         self.hover()
         pose = self.pose()
         if pose is None:
+            return
+        if not self.localized():
+            if not self.waiting_:
+                self.waiting_ = True
+                self.get_logger().info("Waiting for RTAB-Map to localize on the map: it needs "
+                                       "to see something mapped, or a checkpoint tag")
             return
         self.dock_ = self.dock_pose(pose)
         skip = self.cfg("skip_to").upper()

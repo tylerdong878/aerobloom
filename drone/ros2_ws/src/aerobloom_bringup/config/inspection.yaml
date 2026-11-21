@@ -28,8 +28,9 @@ inspector:
       min_tof_cm: 50.0
       max_lift_cm: 20.0
       clearance: 0.25
+    localization_max_age: 30.0   # s since RTAB-Map last localized (navigation.launch.py)
     timeout:
-      takeoff: 25.0
+      takeoff: 40.0              # including waiting for that localization
       navigate: 180.0
       verify_tag: 20.0
       align: 20.0
