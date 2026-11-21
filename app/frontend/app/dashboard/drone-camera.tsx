@@ -1,6 +1,6 @@
 "use client";
 
-import { CameraIcon } from "lucide-react";
+import { CameraIcon, PlaneTakeoffIcon, SquareIcon } from "lucide-react";
 
 import { useSession } from "@/components/session-provider";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +12,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import type { DroneStatus } from "@/lib/client";
+import { Progress } from "@/components/ui/progress";
+import type { DroneMission, DroneStatus } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
 // MJPEG from FastAPI through the proxy: an <img> plays it with no script. It can't send
@@ -21,20 +22,45 @@ const STREAM_URL = "/api/drone/stream";
 // The flight script warns at this level too.
 const LOW_BATTERY_PCT = 20;
 
-// Shown only while the drone bridge is streaming (see app/backend/routers/drone.py).
+// The drone inspector's states (drone/ros2_ws aerobloom_navigation/inspector.py)
+export const STEPS: Record<string, string> = {
+  REQUESTED: "Sending the drone",
+  STARTING: "Starting",
+  TAKEOFF: "Taking off",
+  NAVIGATE: "Flying to the bed",
+  VERIFY_TAG: "Looking for the bed's tag",
+  ALIGN: "Lining up",
+  RECORD_START: "Starting the video",
+  PATTERN: "Taking photos",
+  RECORD_STOP: "Saving the video",
+  RETURN_TO_DOCK: "Flying home",
+  LAND: "Landing",
+  DELIVER: "Landed",
+};
+
+// Shown only while the garden's drone bridge is streaming (see app/backend/routers/drone.py).
 export function DroneCamera({
   drone,
   bedId,
   busy,
   onPhoto,
+  onFly,
+  onStop,
+  flightError,
 }: {
   drone: DroneStatus;
-  // The selected bed, which a photo from here inspects
+  // The bed a photo or a flight from here inspects
   bedId: number | null;
   busy: boolean;
   onPhoto: () => void;
+  onFly: () => void;
+  onStop: () => void;
+  // Why the last flight couldn't start or stop, if it couldn't
+  flightError: string | null;
 }) {
   const telemetry = drone.telemetry;
+  const mission = drone.mission;
+  const flying = (mission?.active ?? false) || drone.tour !== null;
   const { session, garden } = useSession();
   const stream = new URLSearchParams({ access_token: session.access_token, garden_id: String(garden.id) });
 
@@ -71,11 +97,56 @@ export function DroneCamera({
             </span>
           )}
         </div>
-        <Button variant="outline" disabled={bedId === null || busy} onClick={onPhoto}>
-          <CameraIcon />
-          {busy ? "Finding plants…" : bedId !== null ? `Inspect Bed ${bedId} from this view` : "Add a bed first"}
-        </Button>
+
+        {mission && <Mission mission={mission} tour={drone.tour} />}
+        {flightError && <p className="text-sm text-destructive">{flightError}</p>}
+
+        {flying ? (
+          <Button variant="outline" onClick={onStop}>
+            <SquareIcon />
+            {drone.tour ? "Stop the flight and the rest of the tour" : "Stop the flight"}
+          </Button>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button disabled={bedId === null || busy} onClick={onFly}>
+              <PlaneTakeoffIcon />
+              {bedId !== null ? `Fly to Bed ${bedId} and inspect` : "Add a bed first"}
+            </Button>
+            <Button variant="outline" disabled={bedId === null || busy} onClick={onPhoto}>
+              <CameraIcon />
+              {busy ? "Finding plants…" : bedId !== null ? `Photo of Bed ${bedId} from here` : "Add a bed first"}
+            </Button>
+          </div>
+        )}
       </CardContent>
     </Card>
+  );
+}
+
+/** The flight as it goes: the inspector's step and progress, then how it ended. */
+export function Mission({ mission, tour }: { mission: DroneMission; tour: string | null }) {
+  if (mission.active) {
+    const percent = Math.round(mission.progress * 100);
+    return (
+      <div className="flex flex-col gap-1.5">
+        {tour && <span className="text-xs text-muted-foreground">{tour}</span>}
+        <Progress value={percent} aria-label={`Bed ${mission.bed_id} inspection`}>
+          <span className="text-sm">
+            Bed {mission.bed_id}: {STEPS[mission.state] ?? mission.state}
+          </span>
+          <span className="ml-auto text-sm text-muted-foreground tabular-nums">{percent}%</span>
+        </Progress>
+      </div>
+    );
+  }
+  return mission.success ? (
+    <p className="text-sm text-muted-foreground">
+      Bed {mission.bed_id} inspected. The photos show up once the drone has sent them.
+      {tour && ` Next in ${tour.toLowerCase()} shortly.`}
+    </p>
+  ) : (
+    <p className="text-sm text-destructive">
+      Bed {mission.bed_id}: the flight stopped. {mission.error}
+    </p>
   );
 }

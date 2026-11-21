@@ -145,7 +145,9 @@ export function ScheduleView() {
       <Alert>
         <InfoIcon />
         <AlertDescription>
-          Settings are saved now, but nothing runs on them until the pump and the drone are connected.
+          Beds water on this schedule through their Caretaker once it reports a pump, and the
+          drone flies these flights whenever its bridge is connected; a flight it can&rsquo;t make
+          is skipped and shows in the history.
           {!owner && " Only the garden’s owner changes when to water, the rules and the flights; you can change each bed’s watering."}
         </AlertDescription>
       </Alert>

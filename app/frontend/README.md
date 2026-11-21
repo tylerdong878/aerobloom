@@ -32,11 +32,12 @@ photo URLs also work from a phone.
 | Route | What it shows |
 | --- | --- |
 | `/login` | Sign in or create an account (the shadcn login-03 block) |
-| `/` Overview | Garden map (add, edit, delete beds), the selected bed's last inspection and the Caretaker's air and light readings, inspection photos with SAM 3 plant outlines (from the drone), the schedule in a line (opens Schedule), recent activity |
+| `/` Overview | Garden map (add, edit, delete beds; the home pad says where the drone is), the selected bed's soil moisture, last inspection and the Caretaker's air and light readings, watering it by hand once its Caretaker reports a pump, the drone camera with flying to it, inspection photos with SAM 3 plant outlines, the schedule in a line (opens Schedule), recent activity |
 | `/sensors` | The Caretaker's air and light over 24 h, 7 days or 30 days: temperature and humidity (average with the low-to-high band), pressure, light, a spectrum heatmap, and a table view. `/monitoring` redirects here |
 | `/beds/[id]?range=7d\|30d\|90d` | One bed over the range: its inspection photos with plant outlines and a photo timeline, plants found per inspection (click a point to open its photo), soil moisture against its threshold with each watering marked. The bed's name is a menu for switching beds or adding one. `/beds` opens the bed looked at last |
 | `/schedule` | When to water (when soil is dry, or at set times on chosen days), quiet hours and runs a day, each bed's threshold and pump time, inspection flights, and this week's waterings, done and planned. Saved together from a bar that shows while there are changes. Members change only their beds' watering |
-| `/drone`, `/activity`, `/settings` | Placeholders for now, each saying what it will show |
+| `/drone` | The garden's drone: live camera, flying to a bed to inspect it (with each step's progress), a photo from where it is, and every flight it has flown. Overview has the same camera card for the selected bed |
+| `/activity`, `/settings` | Placeholders for now, each saying what it will show |
 
 Every page but `/login` sits in `app/(app)/`, whose layout adds the sidebar (from the
 shadcn dashboard-01 block): the garden switcher, the pages, and the signed-in user. It
@@ -75,7 +76,8 @@ colour-blind safety on both themes' cards.
 | `GET/PUT /api/gardens/{id}/schedule`, `GET /api/gardens/{id}/events` | Done. The schedule is saved, but nothing runs it until the pump and drone are connected |
 | `GET /api/gardens/{id}/readings/latest` | Done. BME280 and AS7341 readings from the Caretaker |
 | `GET /api/gardens/{id}/readings?range=24h\|7d\|30d` | Done. Readings averaged into 5 min, 1 h or 6 h stretches for the Sensors charts |
-| `POST /api/water` | Answers "no pump connected" until the ESP32 drives a pump. The dashboard shows the pump as not connected |
+| `POST /api/water` | Done. The bed's Caretaker runs its pump with its next reading; refused while it reports no pump |
+| `GET /api/drone/status`, `POST /api/drone/inspect`, `POST /api/drone/cancel`, `GET /api/drone/flights` | Done. Inspection flights over the drone bridge, one row per bed in `flights` |
 
 ## Checks
 

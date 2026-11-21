@@ -1,9 +1,10 @@
 "use client";
 
 import { DropletsIcon, ThermometerIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useSession } from "@/components/session-provider";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -11,11 +12,12 @@ import {
   type BedSnapshot,
   droneInspectPhoto,
   gardenListBeds,
+  gardenWater,
   type HistoryEvent,
   inspectionsBedInspections,
   inspectionsDeleteInspection,
 } from "@/lib/client";
-import { useDrone } from "@/lib/use-drone";
+import { useDrone, useFlightControls } from "@/lib/use-drone";
 import { useLatestReading } from "@/lib/use-latest-reading";
 import { cn } from "@/lib/utils";
 
@@ -26,27 +28,55 @@ import { InspectionPhoto } from "./inspection-photo";
 import { PlantPanel } from "./plant-panel";
 import { ScheduleSummary } from "./schedule-summary";
 import { airReadingValid, bedStatus, clock, eventDot, sensorStatus } from "./status";
-import { useFetch, useNow } from "./use-fetch";
+import { messageOf, useFetch, useNow } from "./use-fetch";
 import { useInspection } from "./use-inspection";
 
 const RECENT_EVENTS = 4;
 const PHOTOS_PER_BED = 20;
+// Soil moisture and the history change on their own as the Caretakers report and water
+const POLL_MS = 5000;
+// After a flight, the drone uploads its photos; keep looking for them this long
+const PHOTO_UPLOAD_WINDOW_MS = 90_000;
 
 export function DashboardView() {
   // Bumped after any change, so everything that could have changed reloads.
   const [version, setVersion] = useState(0);
   const refresh = () => setVersion((current) => current + 1);
 
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((current) => current + 1), POLL_MS);
+    return () => clearInterval(timer);
+  }, []);
+
   const { garden } = useSession();
   const gardenId = garden.id;
-  const beds = useFetch(() => gardenListBeds({ path: { garden_id: gardenId } }), [gardenId, version]);
+  const beds = useFetch(() => gardenListBeds({ path: { garden_id: gardenId } }), [gardenId, version, tick]);
   const events = useFetch(
     () => activityListEvents({ path: { garden_id: gardenId }, query: { limit: RECENT_EVENTS } }),
-    [gardenId, version],
+    [gardenId, version, tick],
   );
   const sensors = useLatestReading(gardenId);
   const drone = useDrone(gardenId);
+  const flight = useFlightControls(gardenId);
   const now = useNow();
+
+  // When a flight ends, reload, then keep checking for its photos while they upload
+  const flying = drone?.mission?.active ?? false;
+  const [wasFlying, setWasFlying] = useState(false);
+  const [watchingPhotos, setWatchingPhotos] = useState(false);
+  if (flying !== wasFlying) {
+    setWasFlying(flying);
+    if (!flying) {
+      setWatchingPhotos(true);
+      refresh();
+    }
+  }
+  useEffect(() => {
+    if (!watchingPhotos) return;
+    const timer = setTimeout(() => setWatchingPhotos(false), PHOTO_UPLOAD_WINDOW_MS);
+    return () => clearTimeout(timer);
+  }, [watchingPhotos]);
 
   const [chosenId, setChosenId] = useState<number | null>(null);
   const list = beds.data ?? [];
@@ -62,8 +92,21 @@ export function DashboardView() {
       selectedId === null
         ? Promise.resolve({ data: [] })
         : inspectionsBedInspections({ path: { bed_id: selectedId }, query: { limit: PHOTOS_PER_BED } }),
-    [selectedId, version],
+    [selectedId, version, watchingPhotos ? tick : 0],
   );
+
+  // Watering the selected bed by hand, with its pump time
+  const [watering, setWatering] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  async function water(bed: BedSnapshot) {
+    setWatering({ busy: true, error: null });
+    try {
+      await gardenWater({ body: { bed_id: bed.id, seconds: bed.water_seconds } });
+      setWatering({ busy: false, error: null });
+      refresh();
+    } catch (error) {
+      setWatering({ busy: false, error: messageOf(error) });
+    }
+  }
 
   // A photo of the selected bed from the drone camera, through SAM 3.
   const inspection = useInspection(refresh);
@@ -86,6 +129,13 @@ export function DashboardView() {
   const reading = sensors.latest?.reading;
   const air = reading && airReadingValid(reading) ? reading : undefined;
   const airStatus = sensorStatus(sensors);
+  const droneWhere = !drone?.connected
+    ? null
+    : flying && drone.mission
+      ? `Out inspecting Bed ${drone.mission.bed_id}`
+      : (drone.telemetry?.height_cm ?? 0) > 0
+        ? "Drone flying"
+        : "Drone on the pad";
 
   return (
     <div className="flex flex-col gap-4">
@@ -121,6 +171,7 @@ export function DashboardView() {
             "Drone not connected"
           )}
         </span>
+        {drone?.sim && <Badge variant="secondary">Simulation</Badge>}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
@@ -131,14 +182,23 @@ export function DashboardView() {
             selectedId={selectedId}
             onSelect={setChosenId}
             onAdd={() => openBedForm(null)}
+            drone={droneWhere}
           />
           <div className="grid gap-3 sm:grid-cols-2">
-            <Button size="lg" variant="outline" className="h-11" disabled title="No pump is connected to the Caretaker yet">
+            <Button
+              size="lg"
+              variant="outline"
+              className="h-11"
+              disabled={!selected?.pump_ready || watering.busy}
+              title={selected?.pump_ready ? undefined : "This bed's Caretaker has no pump connected, or isn't reporting"}
+              onClick={() => selected && void water(selected)}
+            >
               <DropletsIcon />
-              Pump not connected
+              {selected?.pump_ready ? `Water Bed ${selected.id} · ${selected.water_seconds} s` : "Pump not connected"}
             </Button>
             <ScheduleSummary />
           </div>
+          {watering.error && <p className="text-sm text-destructive">{watering.error}</p>}
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
@@ -151,6 +211,9 @@ export function DashboardView() {
                 selectedId !== null &&
                 void inspection.inspect(selectedId, (bedId) => droneInspectPhoto({ body: { bed_id: bedId } }))
               }
+              onFly={() => selectedId !== null && void flight.fly(selectedId)}
+              onStop={() => void flight.stop()}
+              flightError={flight.error}
             />
           )}
           {selected && (
@@ -216,6 +279,8 @@ export function DashboardView() {
 function describe(event: HistoryEvent) {
   const bed = event.bed_id !== null ? `Bed ${event.bed_id}` : "Garden";
   if (event.type === "inspect") return `${bed} inspected`;
+  // "Scheduled flight 07:30 · Skipped: no bed needs a look", "Inspection flight · Done"
+  if (event.type === "flight") return `${bed}: ${event.detail} · ${event.result}`;
   return `${bed}: ${event.detail}`;
 }
 

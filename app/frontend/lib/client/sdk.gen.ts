@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { ActivityExportEventsData, ActivityExportEventsErrors, ActivityExportEventsResponses, ActivityListEventsData, ActivityListEventsErrors, ActivityListEventsResponses, DroneCameraStreamData, DroneCameraStreamErrors, DroneCameraStreamResponses, DroneInspectPhotoData, DroneInspectPhotoErrors, DroneInspectPhotoResponses, DroneStatusData, DroneStatusErrors, DroneStatusResponses, GardenBedReadingsData, GardenBedReadingsErrors, GardenBedReadingsResponses, GardenBedWateringData, GardenBedWateringErrors, GardenBedWateringResponses, GardenCreateBedData, GardenCreateBedErrors, GardenCreateBedResponses, GardenDeleteBedData, GardenDeleteBedErrors, GardenDeleteBedResponses, GardenGetBedData, GardenGetBedErrors, GardenGetBedResponses, GardenListBedsData, GardenListBedsErrors, GardenListBedsResponses, GardensCreateGardenData, GardensCreateGardenErrors, GardensCreateGardenResponses, GardensListGardensData, GardensListGardensResponses, GardenSummaryData, GardenSummaryErrors, GardenSummaryResponses, GardenUpdateBedData, GardenUpdateBedErrors, GardenUpdateBedResponses, GardenWaterData, GardenWaterErrors, GardenWaterResponses, InspectionsBedInspectionsData, InspectionsBedInspectionsErrors, InspectionsBedInspectionsResponses, InspectionsDeleteInspectionData, InspectionsDeleteInspectionErrors, InspectionsDeleteInspectionResponses, InspectionsInspectPhotoData, InspectionsInspectPhotoErrors, InspectionsInspectPhotoResponses, MonitoringLatestReadingData, MonitoringLatestReadingErrors, MonitoringLatestReadingResponses, MonitoringListDevicesData, MonitoringListDevicesErrors, MonitoringListDevicesResponses, MonitoringPairDeviceData, MonitoringPairDeviceErrors, MonitoringPairDeviceResponses, MonitoringReadingHistoryData, MonitoringReadingHistoryErrors, MonitoringReadingHistoryResponses, MonitoringSaveReadingData, MonitoringSaveReadingErrors, MonitoringSaveReadingResponses, ProcessingAnalyseUploadedFrameData, ProcessingAnalyseUploadedFrameErrors, ProcessingAnalyseUploadedFrameResponses, ProcessingModelStatusData, ProcessingModelStatusResponses, ScheduleGetScheduleData, ScheduleGetScheduleErrors, ScheduleGetScheduleResponses, ScheduleUpdateScheduleData, ScheduleUpdateScheduleErrors, ScheduleUpdateScheduleResponses, SystemHelloData, SystemHelloResponses, SystemReadRootData, SystemReadRootResponses } from './types.gen';
+import type { ActivityExportEventsData, ActivityExportEventsErrors, ActivityExportEventsResponses, ActivityListEventsData, ActivityListEventsErrors, ActivityListEventsResponses, DroneCameraStreamData, DroneCameraStreamErrors, DroneCameraStreamResponses, DroneCancelInspectionData, DroneCancelInspectionErrors, DroneCancelInspectionResponses, DroneInspectBedData, DroneInspectBedErrors, DroneInspectBedResponses, DroneInspectPhotoData, DroneInspectPhotoErrors, DroneInspectPhotoResponses, DroneListFlightsData, DroneListFlightsErrors, DroneListFlightsResponses, DroneStatusData, DroneStatusErrors, DroneStatusResponses, GardenBedReadingsData, GardenBedReadingsErrors, GardenBedReadingsResponses, GardenBedWateringData, GardenBedWateringErrors, GardenBedWateringResponses, GardenCreateBedData, GardenCreateBedErrors, GardenCreateBedResponses, GardenDeleteBedData, GardenDeleteBedErrors, GardenDeleteBedResponses, GardenGetBedData, GardenGetBedErrors, GardenGetBedResponses, GardenListBedsData, GardenListBedsErrors, GardenListBedsResponses, GardensCreateGardenData, GardensCreateGardenErrors, GardensCreateGardenResponses, GardensListGardensData, GardensListGardensResponses, GardenSummaryData, GardenSummaryErrors, GardenSummaryResponses, GardenUpdateBedData, GardenUpdateBedErrors, GardenUpdateBedResponses, GardenWaterData, GardenWaterErrors, GardenWaterResponses, InspectionsBedInspectionsData, InspectionsBedInspectionsErrors, InspectionsBedInspectionsResponses, InspectionsDeleteInspectionData, InspectionsDeleteInspectionErrors, InspectionsDeleteInspectionResponses, InspectionsInspectPhotoData, InspectionsInspectPhotoErrors, InspectionsInspectPhotoResponses, MonitoringLatestReadingData, MonitoringLatestReadingErrors, MonitoringLatestReadingResponses, MonitoringListDevicesData, MonitoringListDevicesErrors, MonitoringListDevicesResponses, MonitoringPairDeviceData, MonitoringPairDeviceErrors, MonitoringPairDeviceResponses, MonitoringReadingHistoryData, MonitoringReadingHistoryErrors, MonitoringReadingHistoryResponses, MonitoringSaveReadingData, MonitoringSaveReadingErrors, MonitoringSaveReadingResponses, ProcessingAnalyseUploadedFrameData, ProcessingAnalyseUploadedFrameErrors, ProcessingAnalyseUploadedFrameResponses, ProcessingModelStatusData, ProcessingModelStatusResponses, ScheduleGetScheduleData, ScheduleGetScheduleErrors, ScheduleGetScheduleResponses, ScheduleUpdateScheduleData, ScheduleUpdateScheduleErrors, ScheduleUpdateScheduleResponses, SystemHelloData, SystemHelloResponses, SystemReadRootData, SystemReadRootResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -92,6 +92,9 @@ export const gardensCreateGarden = <ThrowOnError extends boolean = true>(options
  *
  * Store one reading for the garden the Caretaker is paired with. The ESP32 calls this,
  * with the token from pairing it; see monitoring/firmware/include/secrets.h.
+ *
+ * A soil reading is also each of the device's beds' moisture. With pump: true the reply
+ * may say to water (watering.py): run the pump for water_seconds, now.
  */
 export const monitoringSaveReading = <ThrowOnError extends boolean = true>(options: Options<MonitoringSaveReadingData, ThrowOnError>): RequestResult<MonitoringSaveReadingResponses, MonitoringSaveReadingErrors, ThrowOnError> => (options.client ?? client).post<MonitoringSaveReadingResponses, MonitoringSaveReadingErrors, ThrowOnError>({
     security: [{
@@ -282,7 +285,8 @@ export const gardenBedWatering = <ThrowOnError extends boolean = true>(options: 
 /**
  * Water
  *
- * Run the pump for one bed. Refused until the Caretaker has a pump to drive.
+ * Water one bed now, by hand: its Caretaker runs the pump with its next reading, within
+ * a few seconds. Refused unless the bed has a Caretaker whose pump is reporting.
  */
 export const gardenWater = <ThrowOnError extends boolean = true>(options: Options<GardenWaterData, ThrowOnError>): RequestResult<GardenWaterResponses, GardenWaterErrors, ThrowOnError> => (options.client ?? client).post<GardenWaterResponses, GardenWaterErrors, ThrowOnError>({
     security: [{
@@ -377,6 +381,56 @@ export const droneStatus = <ThrowOnError extends boolean = true>(options: Option
             type: 'http'
         }],
     url: '/api/drone/status',
+    ...options
+});
+
+/**
+ * Inspect Bed
+ *
+ * Fly the drone to the bed's plants and inspect them. Returns at once; follow `mission`
+ * in the status. The photos show up as the bed's inspections after landing.
+ */
+export const droneInspectBed = <ThrowOnError extends boolean = true>(options: Options<DroneInspectBedData, ThrowOnError>): RequestResult<DroneInspectBedResponses, DroneInspectBedErrors, ThrowOnError> => (options.client ?? client).post<DroneInspectBedResponses, DroneInspectBedErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/drone/inspect',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Cancel Inspection
+ *
+ * Stop the inspection flight, and any tour it's on. The drone hovers where it is.
+ */
+export const droneCancelInspection = <ThrowOnError extends boolean = true>(options: Options<DroneCancelInspectionData, ThrowOnError>): RequestResult<DroneCancelInspectionResponses, DroneCancelInspectionErrors, ThrowOnError> => (options.client ?? client).post<DroneCancelInspectionResponses, DroneCancelInspectionErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/drone/cancel',
+    ...options
+});
+
+/**
+ * List Flights
+ *
+ * The garden's inspection flights, newest first.
+ */
+export const droneListFlights = <ThrowOnError extends boolean = true>(options: Options<DroneListFlightsData, ThrowOnError>): RequestResult<DroneListFlightsResponses, DroneListFlightsErrors, ThrowOnError> => (options.client ?? client).get<DroneListFlightsResponses, DroneListFlightsErrors, ThrowOnError>({
+    security: [{
+            key: 'HTTPBearer',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/api/drone/flights',
     ...options
 });
 

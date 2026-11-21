@@ -108,7 +108,7 @@ function Soil({ bed }: { bed: BedSnapshot }) {
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-muted-foreground">Soil moisture</span>
         <span className="text-xs text-muted-foreground">
-          {bed.sensor_id ? `Waiting for ${bed.sensor_id}` : "Soil probe not connected"}
+          {bed.device_id ? `Waiting for ${bed.device_id}` : "No Caretaker in this bed"}
         </span>
       </div>
     );

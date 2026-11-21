@@ -40,6 +40,10 @@ export type BedFields = {
      * Marker Id
      */
     marker_id?: number | null;
+    /**
+     * Device Id
+     */
+    device_id?: string | null;
 };
 
 /**
@@ -107,6 +111,10 @@ export type BedSnapshot = {
      */
     marker_id: number | null;
     /**
+     * Device Id
+     */
+    device_id: string | null;
+    /**
      * Id
      */
     id: number;
@@ -154,6 +162,10 @@ export type BedSnapshot = {
      * Photo Url
      */
     photo_url: string | null;
+    /**
+     * Pump Ready
+     */
+    pump_ready: boolean;
 };
 
 /**
@@ -192,6 +204,10 @@ export type BedUpdate = {
      * Marker Id
      */
     marker_id?: number | null;
+    /**
+     * Device Id
+     */
+    device_id?: string | null;
 };
 
 /**
@@ -269,6 +285,42 @@ export type DevicePairing = {
 };
 
 /**
+ * DroneMission
+ *
+ * An inspection flight, as the bridge reports it.
+ */
+export type DroneMission = {
+    /**
+     * Bed Id
+     */
+    bed_id: number;
+    /**
+     * Plant Id
+     */
+    plant_id: string | null;
+    /**
+     * State
+     */
+    state: string;
+    /**
+     * Progress
+     */
+    progress: number;
+    /**
+     * Active
+     */
+    active: boolean;
+    /**
+     * Success
+     */
+    success: boolean | null;
+    /**
+     * Error
+     */
+    error: string | null;
+};
+
+/**
  * DronePhoto
  */
 export type DronePhoto = {
@@ -291,6 +343,15 @@ export type DroneStatus = {
      */
     connected_at: string | null;
     telemetry: DroneTelemetry | null;
+    mission: DroneMission | null;
+    /**
+     * Tour
+     */
+    tour: string | null;
+    /**
+     * Sim
+     */
+    sim: boolean;
 };
 
 /**
@@ -353,6 +414,58 @@ export type FixedTimesOutput = {
      * Days
      */
     days: Array<number>;
+};
+
+/**
+ * Flight
+ *
+ * One inspection flight to a bed, from the flights table.
+ */
+export type Flight = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Bed Id
+     */
+    bed_id: number | null;
+    /**
+     * Trigger
+     */
+    trigger: 'manual' | 'schedule' | 'threshold';
+    /**
+     * Status
+     */
+    status: 'requested' | 'flying' | 'completed' | 'aborted' | 'failed';
+    /**
+     * Requested At
+     */
+    requested_at: string;
+    /**
+     * Took Off At
+     */
+    took_off_at: string | null;
+    /**
+     * Landed At
+     */
+    landed_at: string | null;
+    /**
+     * Battery Start Pct
+     */
+    battery_start_pct: number | null;
+    /**
+     * Battery End Pct
+     */
+    battery_end_pct: number | null;
+    /**
+     * Error
+     */
+    error: string | null;
+    /**
+     * Schedule Id
+     */
+    schedule_id: number | null;
 };
 
 /**
@@ -521,6 +634,16 @@ export type HistoryEvent = {
      * Result
      */
     result: string;
+};
+
+/**
+ * InspectRequest
+ */
+export type InspectRequest = {
+    /**
+     * Bed Id
+     */
+    bed_id: number;
 };
 
 /**
@@ -697,6 +820,22 @@ export type Measurements = {
      * Air Pressure Hpa
      */
     air_pressure_hpa: number;
+    /**
+     * Soil Moisture Pct
+     */
+    soil_moisture_pct?: number | null;
+    /**
+     * Light Lux
+     */
+    light_lux?: number | null;
+    /**
+     * Pump
+     */
+    pump?: boolean;
+    /**
+     * Measured At
+     */
+    measured_at?: string | null;
 };
 
 /**
@@ -818,6 +957,22 @@ export type Reading = {
      */
     air_pressure_hpa: number;
     /**
+     * Soil Moisture Pct
+     */
+    soil_moisture_pct?: number | null;
+    /**
+     * Light Lux
+     */
+    light_lux?: number | null;
+    /**
+     * Pump
+     */
+    pump?: boolean;
+    /**
+     * Measured At
+     */
+    measured_at?: string | null;
+    /**
      * Device Id
      */
     device_id: string;
@@ -936,6 +1091,27 @@ export type RulesOutput = {
      * Max Runs Per Day
      */
     max_runs_per_day: number;
+};
+
+/**
+ * SavedReading
+ *
+ * The reply to a reading: run the pump this long now (usually 0).
+ */
+export type SavedReading = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Received At
+     */
+    received_at: string;
+    reading: Reading;
+    /**
+     * Water Seconds
+     */
+    water_seconds?: number;
 };
 
 /**
@@ -1199,7 +1375,7 @@ export type MonitoringSaveReadingResponses = {
     /**
      * Successful Response
      */
-    201: StoredReading;
+    201: SavedReading;
 };
 
 export type MonitoringSaveReadingResponse = MonitoringSaveReadingResponses[keyof MonitoringSaveReadingResponses];
@@ -1579,8 +1755,10 @@ export type GardenWaterResponses = {
     /**
      * Successful Response
      */
-    202: unknown;
+    202: WateringRun;
 };
+
+export type GardenWaterResponse = GardenWaterResponses[keyof GardenWaterResponses];
 
 export type GardenSummaryData = {
     body?: never;
@@ -1744,6 +1922,101 @@ export type DroneStatusResponses = {
 };
 
 export type DroneStatusResponse = DroneStatusResponses[keyof DroneStatusResponses];
+
+export type DroneInspectBedData = {
+    body: InspectRequest;
+    path?: never;
+    query?: never;
+    url: '/api/drone/inspect';
+};
+
+export type DroneInspectBedErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DroneInspectBedError = DroneInspectBedErrors[keyof DroneInspectBedErrors];
+
+export type DroneInspectBedResponses = {
+    /**
+     * Successful Response
+     */
+    202: DroneMission;
+};
+
+export type DroneInspectBedResponse = DroneInspectBedResponses[keyof DroneInspectBedResponses];
+
+export type DroneCancelInspectionData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Garden Id
+         *
+         * The garden the dashboard is showing
+         */
+        garden_id: number;
+    };
+    url: '/api/drone/cancel';
+};
+
+export type DroneCancelInspectionErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DroneCancelInspectionError = DroneCancelInspectionErrors[keyof DroneCancelInspectionErrors];
+
+export type DroneCancelInspectionResponses = {
+    /**
+     * Successful Response
+     */
+    200: DroneMission;
+};
+
+export type DroneCancelInspectionResponse = DroneCancelInspectionResponses[keyof DroneCancelInspectionResponses];
+
+export type DroneListFlightsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Garden Id
+         *
+         * The garden the dashboard is showing
+         */
+        garden_id: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/drone/flights';
+};
+
+export type DroneListFlightsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DroneListFlightsError = DroneListFlightsErrors[keyof DroneListFlightsErrors];
+
+export type DroneListFlightsResponses = {
+    /**
+     * Response Drone-List Flights
+     *
+     * Successful Response
+     */
+    200: Array<Flight>;
+};
+
+export type DroneListFlightsResponse = DroneListFlightsResponses[keyof DroneListFlightsResponses];
 
 export type DroneCameraStreamData = {
     body?: never;

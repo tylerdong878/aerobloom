@@ -1,7 +1,6 @@
-import { PlaneIcon } from "lucide-react";
 import type { Metadata } from "next";
 
-import { ComingSoon } from "@/components/coming-soon";
+import { DroneView } from "./drone-view";
 
 export const metadata: Metadata = {
   title: "Drone",
@@ -9,8 +8,8 @@ export const metadata: Metadata = {
 
 export default function DronePage() {
   return (
-    <ComingSoon icon={PlaneIcon} title="Drone">
-      The live camera, battery and height, and inspecting a bed from the drone. The live camera shows on Overview while the drone bridge is connected.
-    </ComingSoon>
+    <div className="mx-auto w-full max-w-7xl">
+      <DroneView />
+    </div>
   );
 }
