@@ -23,7 +23,10 @@ inspector:
       dwell_s: 1.5
       sequence: [right, down, left, up]
       centered: true
+      # The square comes down side_cm / 2 below the aim, and keeps min_tof_cm over the
+      # ground, raised up to max_lift_cm if it has to be: aim 70+ cm above the floor
       min_tof_cm: 50.0
+      max_lift_cm: 20.0
       clearance: 0.25
     timeout:
       takeoff: 25.0

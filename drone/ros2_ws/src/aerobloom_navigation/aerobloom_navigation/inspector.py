@@ -27,7 +27,7 @@ from std_srvs.srv import Trigger
 
 from .drone_pose import DronePose
 from .navigator import MAPS_DIR, wrap
-from .pattern import aimed, in_map, square
+from .pattern import aimed, in_map, lift, square
 from .planner import DistanceMap
 
 # Every value here can be set in aerobloom_bringup/config/inspection.yaml
@@ -75,6 +75,7 @@ DEFAULTS = {
     "pattern.tolerance_cm": 6.0,     # a corner counts as reached this close
     "pattern.leg_timeout_s": 10.0,   # move on to the next corner after this long
     "pattern.min_tof_cm": 50.0,      # lowest allowed height over whatever is below
+    "pattern.max_lift_cm": 20.0,     # raise the square up to this much to keep min_tof_cm
     "pattern.clearance": 0.25,       # m from obstacles along the whole square
     "timeout.takeoff": 25.0,         # s per state
     "timeout.navigate": 180.0,
@@ -103,13 +104,17 @@ class Inspector(Node):
         inspect_plant    InspectPlant action; plant_id as in tag_roles.yaml
 
     States, each with a timeout:
-        TAKEOFF          take off if landed, wait for VSLAM to localize
+        TAKEOFF          first check what would otherwise only fail in the air (the Tello,
+                         navigator and recorder are up, the tag is on the map, the square
+                         can keep its height over the floor), then take off if landed and
+                         wait for VSLAM to localize
         NAVIGATE         navigator's nav/go_to to a standoff in front of the tag's face
         VERIFY_TAG       N fresh sightings in a row of the right ID; yaw +-30 deg to look
                          for it if it doesn't show up; never films the wrong tag
         ALIGN            servo on the tag: centred, at standoff distance, square to it
-        RECORD_START     check the square is clear of the map and high enough, then
-                         video_recorder's record/start
+        RECORD_START     check the square is clear of the map and high enough (raising it
+                         up to pattern.max_lift_cm if not), then video_recorder's
+                         record/start
         PATTERN          to the plant's centre (aim_cm), then the square around it, closed
                          loop on the VSLAM pose, dwelling at the centre and each corner and
                          taking a record/snapshot halfway through each dwell
@@ -364,8 +369,19 @@ class Inspector(Node):
 
     def enter_takeoff(self):
         self.takeoff_sent_ = False
+        self.checked_ = False
 
     def step_takeoff(self):
+        if not self.checked_:
+            if self.flying():
+                self.hover()
+            problem = self.preflight()
+            if problem:
+                # Nodes launched together may take a moment to show up
+                if time.monotonic() - self.since_ > 3.0:
+                    self.abort(problem, home=False)
+                return
+            self.checked_ = True
         if self.tello_ is None or time.monotonic() - self.tello_[1] > 2.0:
             if time.monotonic() - self.since_ > 3.0:
                 self.abort("no tello/state (is camera_feed running?)")
@@ -391,6 +407,55 @@ class Inspector(Node):
         if skip:
             self.get_logger().warn(f"skip_to {skip}: starting at {first}")
         self.enter(first)
+
+    def preflight(self):
+        """Why the inspection can't start, or '': what would otherwise only fail once the
+        drone is in the air, checked before it takes off."""
+        c = self.cfg_
+        if self.tello_ is None or time.monotonic() - self.tello_[1] > 2.0:
+            return "no tello/state (is camera_feed running?)"
+        if not self.go_to_.server_is_ready():
+            return "navigator isn't running (nav/go_to)"
+        if c["recorder_required"] and not self.record_start_.service_is_ready():
+            return "video_recorder isn't running (record/start)"
+        if c["skip_to"]:
+            return ""
+        if self.pose_.floor is None:
+            return f"no map on {c['map_topic']} yet"
+        try:
+            tf = self.pose_.tf_.lookup_transform(c["map_frame"], f"tag_{self.tag_}", Time())
+        except Exception:
+            return (f"tag {self.tag_} isn't on map '{c['map_name']}' (its tag_poses.yaml): "
+                    "scan it in and run export_map again")
+        return self.too_low(tf.transform.translation.z)
+
+    def too_low(self, tag_z):
+        """'' if the square in front of the tag can keep pattern.min_tof_cm above the floor
+        (raised by up to pattern.max_lift_cm), else what to change. An estimate from the
+        tag's height on the map, since ALIGN levels the camera with the tag; RECORD_START
+        checks again with the ToF."""
+        floor = self.pose_.floor
+        lowest = tag_z + min(offset[1] for offset, _ in self.pattern_offsets())
+        min_h = self.cfg("pattern.min_tof_cm") / 100.0
+        up = lift(lowest, floor, min_h, self.cfg("pattern.max_lift_cm") / 100.0)
+        if up is None:
+            # The aim that needs no lift at all
+            need = math.ceil((self.aim_[1] + min_h - (lowest - floor)) * 100.0 - 1e-6)
+            return (f"tag {self.tag_} is {(tag_z - floor) * 100:.0f} cm above the floor, so the "
+                    f"square would come down to {(lowest - floor) * 100:.0f} cm, and it keeps "
+                    f"{min_h * 100:.0f} cm (pattern.min_tof_cm). Mount the tag higher, or set "
+                    f"aim_cm: [{self.aim_[0] * 100:.0f}, {need}] on {self.plant_} in "
+                    "tag_roles.yaml")
+        if up > 0:
+            self.get_logger().info(f"The square will fly {up * 100:.0f} cm higher than aimed, "
+                                   f"to keep {min_h * 100:.0f} cm above the floor")
+        return ""
+
+    def pattern_offsets(self):
+        """The square as (right, up) offsets from where ALIGN leaves the drone."""
+        c = self.cfg_
+        return aimed(square(c["pattern.side_cm"] / 100.0, list(c["pattern.sequence"]),
+                            c["pattern.centered"]), self.aim_)
 
     def enter_navigate(self):
         try:
@@ -514,9 +579,25 @@ class Inspector(Node):
             self.abort("no pose to place the pattern")
             return
         c = self.cfg_
-        offsets = aimed(square(c["pattern.side_cm"] / 100.0, list(c["pattern.sequence"]),
-                               c["pattern.centered"]), self.aim_)
+        offsets = self.pattern_offsets()
         points = in_map([o for o, _ in offsets], pose[0], pose[1])
+        self.lift_ = 0.0
+        tof = self.tello_[0].tof if self.tello_ else None
+        if tof is not None:
+            # Keep min_tof_cm above the ground under the drone, as its ToF measures it
+            up = lift(points[:, 2].min(), pose[0][2] - tof / 100.0,
+                      c["pattern.min_tof_cm"] / 100.0, c["pattern.max_lift_cm"] / 100.0)
+            if up is None:
+                drop = pose[0][2] - points[:, 2].min()
+                self.abort(f"too low for the pattern: ToF {tof} cm, it goes {drop * 100:.0f} cm "
+                           f"down, minimum {c['pattern.min_tof_cm']:.0f} cm (raise aim_cm in "
+                           "tag_roles.yaml)")
+                return
+            if up > 0:
+                self.get_logger().warn(f"Raising the square {up * 100:.0f} cm to keep "
+                                       f"{c['pattern.min_tof_cm']:.0f} cm above the ground")
+                points[:, 2] += up
+                self.lift_ = up
         self.pattern_ = [(p, dwell) for p, (_, dwell) in zip(points, offsets)]
         # One photo at the centre and per corner: a closed square ends on the corner it
         # started from
@@ -524,13 +605,7 @@ class Inspector(Node):
             np.allclose(p, q, atol=0.01) for q, _ in self.pattern_[:i])}
         self.pattern_yaw_ = pose[1]
 
-        drop = pose[0][2] - points[:, 2].min()
-        tof = self.tello_[0].tof if self.tello_ else None
-        if tof is not None and tof - drop * 100.0 < c["pattern.min_tof_cm"]:
-            self.abort(f"too low for the pattern: ToF {tof} cm, it goes {drop * 100:.0f} cm "
-                       f"down, minimum {c['pattern.min_tof_cm']:.0f} cm")
-            return
-        blocked = self.pattern_blocked(np.vstack([pose[0], points]))
+        blocked =self.pattern_blocked(np.vstack([pose[0], points]))
         if blocked:
             self.abort(blocked)
             return
@@ -545,6 +620,7 @@ class Inspector(Node):
         metadata = {"plant_id": self.plant_, "tag": self.tag_, "map": c["map_name"],
                     "started": self.started_.isoformat(timespec="seconds"),
                     "aim_cm": [v * 100.0 for v in self.aim_],
+                    "lift_cm": round(self.lift_ * 100.0, 1),
                     "pattern": {k.split(".", 1)[1]: (list(v) if k.endswith("sequence") else v)
                                 for k, v in c.items() if k.startswith("pattern.")}}
         token = self.token_

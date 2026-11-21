@@ -76,12 +76,12 @@ class FakeRecorder(Node):
 
 
 class Mission:
-    def __init__(self, tmp_path, seen_tag_id=20, aim_cm=None, **inspector_params):
+    def __init__(self, tmp_path, seen_tag_id=20, aim_cm=None, plant_tag=20, **inspector_params):
         make_map(tmp_path / "maps" / "test", seen_tag_id)
-        if aim_cm is not None:
+        if aim_cm is not None or plant_tag != 20:
             roles = tmp_path / "tag_roles.yaml"
             roles.write_text(yaml.safe_dump({"dock": 0, "plants": {
-                "plant_1": {"tag": 20, "bed_id": None, "aim_cm": aim_cm}}}))
+                "plant_1": {"tag": plant_tag, "bed_id": None, "aim_cm": aim_cm or [0, 0]}}}))
             inspector_params["tag_roles_file"] = str(roles)
         maps = str(tmp_path / "maps")
         params = {
@@ -145,6 +145,21 @@ def wait(future, timeout):
     return future.result()
 
 
+def photo_heights(mission):
+    """The drone's height at each photo, filled in as the recorder takes them."""
+    heights = []
+    original = mission.recorder.snapshot
+
+    def snapshot(req, res):
+        pose = mission.nodes[2].pose()
+        heights.append(pose[0][2])
+        return original(req, res)
+    mission.recorder.snapshot = snapshot
+    mission.recorder.destroy_service(mission.recorder.snapshot_service)
+    mission.recorder.create_service(Trigger, "record/snapshot", snapshot)
+    return heights
+
+
 @pytest.fixture
 def mission(tmp_path, request):
     m = Mission(tmp_path, **getattr(request, "param", {}))
@@ -165,16 +180,7 @@ def test_inspects_plant_and_films_only_the_square(mission):
 
 @pytest.mark.parametrize("mission", [{"aim_cm": [0, 20]}], indirect=True)
 def test_photos_are_aimed_at_the_plant_not_the_tag(mission):
-    heights = []
-    original = mission.recorder.snapshot
-
-    def snapshot(req, res):
-        pose = mission.nodes[2].pose()
-        heights.append(pose[0][2])
-        return original(req, res)
-    mission.recorder.snapshot = snapshot
-    mission.recorder.destroy_service(mission.recorder.snapshot_service)
-    mission.recorder.create_service(Trigger, "record/snapshot", snapshot)
+    heights = photo_heights(mission)
     result = wait(mission.send().get_result_async(), 180)
     assert result.result.success, result.result.error
     assert len(result.result.photos) == 5
@@ -209,3 +215,32 @@ def test_cancel_mid_pattern_stops_filming(mission):
 def test_unknown_plant(mission):
     result = wait(mission.send("plant_99").get_result_async(), 10)
     assert not result.result.success and "Unknown plant" in result.result.error
+
+
+@pytest.mark.parametrize("mission", [{"aim_cm": [0, -35]}], indirect=True)
+def test_square_too_close_to_the_floor_is_raised(mission):
+    heights = photo_heights(mission)
+    result = wait(mission.send().get_result_async(), 180)
+    assert result.result.success, result.result.error
+    # Aimed 35 cm under the tag (0.9 m up), its lowest corner would be 35 cm over the floor;
+    # raised 15 cm to keep pattern.min_tof_cm (50), the head-on photo is at 0.7 m
+    assert heights[0] == pytest.approx(0.7, abs=0.07)
+    assert min(heights) == pytest.approx(0.5, abs=0.07)
+
+
+@pytest.mark.parametrize("mission", [{"aim_cm": [0, -50]}], indirect=True)
+def test_square_far_too_low_is_refused_before_flying_there(mission):
+    result = wait(mission.send().get_result_async(), 20)
+    assert not result.result.success
+    error = result.result.error
+    assert error.startswith("TAKEOFF") and "aim_cm: [0, -20]" in error, error
+    assert "NAVIGATE" not in mission.states and mission.recorder.started == []
+
+
+@pytest.mark.parametrize("mission", [{"plant_tag": 22}], indirect=True)
+def test_tag_missing_from_the_map_is_refused_before_flying(mission):
+    result = wait(mission.send().get_result_async(), 20)
+    assert not result.result.success
+    error = result.result.error
+    assert error.startswith("TAKEOFF") and "tag 22 isn't on map" in error, error
+    assert "NAVIGATE" not in mission.states

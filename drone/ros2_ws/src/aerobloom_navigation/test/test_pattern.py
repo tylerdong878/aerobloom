@@ -3,7 +3,7 @@ import math
 import numpy as np
 import pytest
 
-from aerobloom_navigation.pattern import aimed, in_map, square
+from aerobloom_navigation.pattern import aimed, in_map, lift, square
 
 
 def test_centered_square_goes_round_the_start_and_back():
@@ -45,3 +45,16 @@ def test_aimed_square_sits_around_the_plant():
     np.testing.assert_allclose(offsets[1], [-0.2, 0.45])
     np.testing.assert_allclose(offsets[-1], [0.0, 0.25])    # and finishes there
     assert [dwell for _, dwell in points] == [True] * 6 + [False]
+
+
+def test_lift_keeps_the_square_off_the_ground():
+    # Lowest corner 70 cm over the floor: high enough already
+    assert lift(0.7, 0.0, 0.5, 0.2) == 0.0
+    # 40 cm: raise it 10 cm
+    assert lift(0.4, 0.0, 0.5, 0.2) == pytest.approx(0.1)
+    # Exactly the most it may be raised
+    assert lift(0.3, 0.0, 0.5, 0.2) == pytest.approx(0.2)
+    # 10 cm: would take 40 cm, more than allowed
+    assert lift(0.1, 0.0, 0.5, 0.2) is None
+    # The ground is wherever the ToF says, e.g. a table 0.7 m up
+    assert lift(1.0, 0.7, 0.5, 0.3) == pytest.approx(0.2)
