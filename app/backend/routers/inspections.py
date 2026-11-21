@@ -168,13 +168,15 @@ def inspect_image(
     try:
         with _connect(caller) as db:
             _ = _bed_garden(db, caller, bed_id)  # it may have been deleted during the analysis
+            flight_id = _flight_of(db, bed_id, ts)
             media = db.execute(
-                """INSERT INTO media (garden_id, kind, bed_id, storage_path, content_type, bytes,
+                """INSERT INTO media (garden_id, kind, flight_id, bed_id, storage_path, content_type, bytes,
                                       width, height, source, captured_at, uploaded_at)
-                   VALUES (%s, 'bed_photo', %s, %s, 'image/jpeg', %s, %s, %s, %s, %s, now())
+                   VALUES (%s, 'bed_photo', %s, %s, %s, 'image/jpeg', %s, %s, %s, %s, %s, now())
                    RETURNING id""",
                 (
                     garden_id,
+                    flight_id,
                     bed_id,
                     path,
                     len(photo),
@@ -186,9 +188,9 @@ def inspect_image(
             ).fetchone()
             assert media is not None
             inspection = db.execute(
-                """INSERT INTO inspections (garden_id, bed_id, media_id, ts, model, model_version, plant_count, plants)
-                   VALUES (%s, %s, %s, %s, 'sam3', %s, %s, %s) RETURNING id""",
-                (garden_id, bed_id, media["id"], ts, CHECKPOINT, count, Jsonb(plants)),
+                """INSERT INTO inspections (garden_id, bed_id, flight_id, media_id, ts, model, model_version, plant_count, plants)
+                   VALUES (%s, %s, %s, %s, %s, 'sam3', %s, %s, %s) RETURNING id""",
+                (garden_id, bed_id, flight_id, media["id"], ts, CHECKPOINT, count, Jsonb(plants)),
             ).fetchone()
             assert inspection is not None
             record_event(
@@ -225,6 +227,17 @@ def delete_inspection(inspection_id: int, user: CurrentUser):
     if photo is not None:
         storage.remove([photo["storage_path"]])
     return Response(status_code=204)
+
+
+def _flight_of(db: Db, bed_id: int, taken_at: datetime) -> int | None:
+    """The inspection flight to the bed that the photo was taken on, if there was one."""
+    row = db.execute(
+        """SELECT id FROM flights WHERE bed_id = %s AND requested_at <= %s
+             AND coalesce(landed_at, now()) >= %s - interval '5 minutes'
+           ORDER BY requested_at DESC LIMIT 1""",
+        (bed_id, taken_at, taken_at),
+    ).fetchone()
+    return row["id"] if row else None
 
 
 def _connect(caller: User | CallingDevice):

@@ -64,46 +64,51 @@ What each kind can do:
 | Device | Calls |
 | --- | --- |
 | Caretaker | `POST /api/monitoring/readings`: the reading goes to its garden, under its id |
-| Drone | `/api/drone/ws` (the camera bridge) and `POST /api/beds/{id}/inspections` for its garden's beds |
+| Drone | `/api/drone/ws` (the camera bridge and inspection flights) and `POST /api/beds/{id}/inspections` for its garden's beds |
 
 Device requests run as the backend, past row-level security, so each of these routes keeps
 to the device's garden itself.
 
 ### Simulator
 
-```
-AEROBLOOM_SIM=1 uv run fastapi dev main.py
+```bash
+uv run seed_sim_garden.py owner@aerobloom.local   # your sign-in email
 ```
 
-runs the dashboard on the drone simulator's garden: `sim.db` and `media-sim/` instead, so
-nothing simulated mixes with real data, the sim's five beds are added on first start
-(`sim_garden.py`), and the dashboard shows a Simulation badge. Like the real garden, the
-backend only knows what the sim Caretakers' sensors read; the sim's weather, season and
-time are set in the sim. The whole setup is in `sim/README.md`. Fly them with the drone
-stack on the sim, `ros2 launch aerobloom_sim sim.launch.py` (see "Simulator" in
-`drone/ros2_ws/README.md`). Delete `sim.db` and `media-sim/` to start the garden over.
+makes a garden called Simulation for that user, with the drone simulator's five beds
+(tags 20-24, waypoints `plant_1` to `plant_5`), a simulated Caretaker in each and a
+simulated drone, and writes their tokens and the beds' ids to `sim/garden.json`
+(gitignored). The sim's Caretakers and `ros2 launch aerobloom_sim sim.launch.py` read it, so
+the sim signs in like the real devices and the drone flies to the dashboard's beds (see
+`sim/README.md` and "Simulator" in `drone/ros2_ws/README.md`). The dashboard shows a
+Simulation badge while the drone is the sim's. Running it again keeps the garden and gives
+the devices new tokens; restart the sim after.
 
 ## Scheduled flights
 
-`flights.py` flies the schedule's inspection flights (`GET/PUT /api/schedule`) by the
-backend's clock. At a flight's time the drone inspects the beds one after another, in
-garden order: every bed (scope `all`) or only the ones the dashboard shows as Watch or
-Needs water (`flagged`: soil below its threshold + 5 %). Each bed is a normal inspection
-mission; the next starts 15 s after one lands, so its photos upload first. Cancelling
-stops the rest. A flight that can't go (the drone isn't connected or is already flying, or
-no bed is flagged) is skipped and noted in the history, never made up later; a backend
-restarted within 10 minutes of a flight's time still flies it, once.
+`flights.py` flies each garden's inspection flights (Schedule page, `flight_schedules`) in
+the garden's time zone. At a flight's time the garden's drone inspects the beds one after
+another, in garden-map order: every bed (scope `all`) or only the ones the dashboard shows
+as Watch or Needs water (`flagged`: soil below its threshold + 5 %). Each bed is one
+inspection, a row in `flights`; the next starts 15 s after one lands, so its photos upload
+first, and they're linked to that flight. Cancelling stops the rest. A flight that can't go
+(the drone isn't connected or is already flying, or no bed is flagged) is skipped and noted
+in the history, never made up later; a backend restarted within 10 minutes of a flight's
+time still flies it, once (`flight_schedules.last_flown_on`). One drone bridge connects at a
+time, across all gardens.
 
 ## Watering
 
-A bed's `sensor_id` is the `device_id` of the Caretaker in it: its soil moisture and light
-show on the bed. A Caretaker with a pump sends `"pump": true`, and the reply to its
-reading carries `water_seconds`, how long to run the pump now (0 most of the time).
-`watering.py` decides: `POST /api/water` by hand, or for beds with `auto_water` the
+A bed's `device_id` is the Caretaker in it, one paired with its garden: its soil moisture
+goes in `soil_readings` for the bed. A Caretaker with a pump sends `"pump": true`, and the
+reply to its reading carries `water_seconds`, how long to run the pump now (0 most of the
+time). `watering.py` decides: `POST /api/water` by hand, or for beds with `auto_water` the
 schedule's smart mode (soil below the bed's threshold) or fixed mode (set time and days),
-both within quiet hours and max runs a day by the Caretaker's own clock (`measured_at`).
-Runs go in `watering_runs` with the moisture before and after, and in the history with
-dry alerts.
+both within quiet hours and max runs a day by the Caretaker's own clock (`measured_at`), and
+a minute apart. Each watering is a `device_commands` row: pending until the next reply
+carries it, then done once the pump has had time to finish, when the next reading becomes
+the run's `moisture_after` in `watering_runs`. A command the Caretaker doesn't pick up in
+10 minutes is dropped and noted. Dry soil alerts once per dry spell (`beds.dry_since`).
 
 ## Inspection photos
 

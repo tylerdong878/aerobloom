@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from psycopg import sql
 from pydantic import BaseModel, Field, field_validator
 
+import watering
 from auth import CurrentUser
 from database import connect, garden_or_404, require_owner
 from devices import Caretaker, Device, DeviceKind, IssuedDevice, issue_token
@@ -35,6 +36,13 @@ class Measurements(BaseModel):
     air_temperature_c: float
     air_humidity_percent: float
     air_pressure_hpa: float
+    # From a Caretaker with a soil probe, a calibrated light sensor or a pump
+    soil_moisture_pct: float | None = Field(None, ge=0, le=100)
+    light_lux: float | None = None
+    pump: bool = False
+    # The device's own clock, with its UTC offset. Quiet hours and runs a day go by it,
+    # so the simulator's fast clock works the same way.
+    measured_at: datetime | None = None
 
 
 class Reading(Measurements):
@@ -47,6 +55,12 @@ class StoredReading(BaseModel):
     reading: Reading
 
 
+class SavedReading(StoredReading):
+    """The reply to a reading: run the pump this long now (usually 0)."""
+
+    water_seconds: int = 0
+
+
 class GardenDevice(Device):
     last_seen_at: datetime | None
 
@@ -57,10 +71,13 @@ class DevicePairing(BaseModel):
     kind: DeviceKind = "caretaker"
 
 
-@router.post("/monitoring/readings", status_code=201, response_model=StoredReading)
+@router.post("/monitoring/readings", status_code=201, response_model=SavedReading)
 def save_reading(measurements: Measurements, device: Caretaker):
     """Store one reading for the garden the Caretaker is paired with. The ESP32 calls this,
-    with the token from pairing it; see monitoring/firmware/include/secrets.h."""
+    with the token from pairing it; see monitoring/firmware/include/secrets.h.
+
+    A soil reading is also each of the device's beds' moisture. With pump: true the reply
+    may say to water (watering.py): run the pump for water_seconds, now."""
     reading = Reading(**measurements.model_dump(), device_id=device.id)
     fields = list(Reading.model_fields)
     with connect() as db:
@@ -73,8 +90,16 @@ def save_reading(measurements: Measurements, device: Caretaker):
             ),
             (*reading.model_dump().values(), device.garden_id),
         ).fetchone()
-    assert row is not None
-    return StoredReading(id=row["id"], received_at=row["ts"], reading=reading)
+        assert row is not None
+        seconds = watering.on_reading(
+            db,
+            device.id,
+            device.garden_id,
+            reading.soil_moisture_pct,
+            reading.pump,
+            reading.measured_at,
+        )
+    return SavedReading(id=row["id"], received_at=row["ts"], reading=reading, water_seconds=seconds)
 
 
 @router.get("/gardens/{garden_id}/readings/latest", response_model=StoredReading | None)

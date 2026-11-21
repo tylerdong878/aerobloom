@@ -72,6 +72,10 @@ from gardens g, (values
 ) as d (id, name, kind, token)
 where g.name = 'Demo garden';
 
+-- The Caretaker measures (and, once it reports a pump, waters) every bed in the demo garden
+update beds b set device_id = 'esp32-demo'
+from gardens g where g.id = b.garden_id and g.name = 'Demo garden';
+
 -- A week of the Caretaker's air and light every 5 minutes, following the sun
 
 insert into readings (

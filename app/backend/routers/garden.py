@@ -9,6 +9,7 @@ from psycopg.rows import DictRow
 from pydantic import BaseModel, ConfigDict, Field
 
 import storage
+import watering
 from auth import CurrentUser
 from database import Db, connect
 from routers.schedule import garden_zone, load_settings, next_flight
@@ -37,6 +38,8 @@ class BedFields(BaseModel):
     waypoint: str | None = Field(None, max_length=40)
     # The ArUco marker at the bed; unique in the garden
     marker_id: int | None = Field(None, ge=0, le=999)
+    # The garden's Caretaker in this bed, for its soil moisture and pump
+    device_id: str | None = Field(None, max_length=64)
 
 
 class BedUpdate(BaseModel):
@@ -48,6 +51,7 @@ class BedUpdate(BaseModel):
     auto_water: bool | None = None
     waypoint: str | None = Field(None, max_length=40)
     marker_id: int | None = Field(None, ge=0, le=999)
+    device_id: str | None = Field(None, max_length=64)
 
 
 class Bed(BedFields):
@@ -68,6 +72,7 @@ class BedSnapshot(Bed):
     humidity_pct: float | None
     inspected_at: datetime | None
     photo_url: str | None  # the latest inspection photo, for the map tile
+    pump_ready: bool  # its Caretaker has a pump and reported in the last 30 s
 
 
 class BedReading(BaseModel):
@@ -117,15 +122,17 @@ def bed_or_404(db: Db, bed_id: int) -> Bed:
 # Each bed with its latest soil moisture, the garden's latest air reading (one Caretaker
 # for the whole garden), and its latest inspection and photo.
 _SNAPSHOTS = """
-    SELECT b.*, soil.moisture_pct, air.temp_c, air.humidity_pct,
-           latest.ts AS inspected_at, photo.storage_path AS photo_path
+    SELECT b.*, soil.moisture_pct, air.temp_c, air.humidity_pct, air.light_lux,
+           latest.ts AS inspected_at, photo.storage_path AS photo_path, d.pump_seen_at
     FROM beds b
+    LEFT JOIN devices d ON d.id = b.device_id AND d.garden_id = b.garden_id
     LEFT JOIN LATERAL (
         SELECT moisture_pct FROM soil_readings s
         WHERE s.bed_id = b.id AND s.ts > now() - %(fresh)s ORDER BY s.ts DESC LIMIT 1
     ) soil ON true
     LEFT JOIN LATERAL (
-        SELECT air_temperature_c AS temp_c, air_humidity_percent AS humidity_pct FROM readings r
+        SELECT air_temperature_c AS temp_c, air_humidity_percent AS humidity_pct, light_lux
+        FROM readings r
         WHERE r.garden_id = b.garden_id AND r.ts > now() - %(fresh)s ORDER BY r.ts DESC LIMIT 1
     ) air ON true
     LEFT JOIN LATERAL (
@@ -161,9 +168,8 @@ def _with_photos(rows: list[DictRow]) -> list[BedSnapshot]:
         BedSnapshot.model_validate(
             {
                 **row,
-                # Calibrated light needs a conversion from the AS7341's raw counts.
-                "light_lux": None,
                 "photo_url": urls.get(row["photo_path"]),
+                "pump_ready": watering.pump_ready(row["pump_seen_at"]),
             }
         )
         for row in rows
@@ -194,10 +200,11 @@ def create_bed(garden_id: int, fields: BedFields, user: CurrentUser):
         )
         row, col = divmod(slot, GRID_COLUMNS)
         _check_marker(db, garden_id, fields.marker_id, None)
+        _check_device(db, garden_id, fields.device_id)
         created = db.execute(
             """INSERT INTO beds (garden_id, crop, planted_on, plant_count, threshold_pct, water_seconds,
-                                 auto_water, waypoint, marker_id, row, col)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                                 auto_water, waypoint, marker_id, device_id, row, col)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
             (
                 garden_id,
                 fields.crop.strip(),
@@ -208,6 +215,7 @@ def create_bed(garden_id: int, fields: BedFields, user: CurrentUser):
                 fields.auto_water,
                 fields.waypoint or None,
                 fields.marker_id,
+                fields.device_id or None,
                 row,
                 col,
             ),
@@ -215,6 +223,17 @@ def create_bed(garden_id: int, fields: BedFields, user: CurrentUser):
         assert created is not None
         row = _snapshot_row(db, created["id"])
     return _with_photos([row])[0]
+
+
+def _check_device(db: Db, garden_id: int, device_id: str | None):
+    """A bed's Caretaker has to be one paired with its garden."""
+    if not device_id:
+        return
+    found = db.execute(
+        "SELECT kind FROM devices WHERE id = %s AND garden_id = %s", (device_id, garden_id)
+    ).fetchone()
+    if found is None or found["kind"] != "caretaker":
+        raise HTTPException(422, f"There's no Caretaker {device_id} in this garden.")
 
 
 def _check_marker(db: Db, garden_id: int, marker_id: int | None, bed_id: int | None):
@@ -247,6 +266,9 @@ def update_bed(bed_id: int, update: BedUpdate, user: CurrentUser):
                 changes["waypoint"] = changes["waypoint"] or None
             if "marker_id" in changes:
                 _check_marker(db, bed.garden_id, changes["marker_id"], bed_id)
+            if "device_id" in changes:
+                changes["device_id"] = changes["device_id"] or None
+                _check_device(db, bed.garden_id, changes["device_id"])
             columns = sql.SQL(", ").join(
                 sql.SQL("{} = %s").format(sql.Identifier(name)) for name in changes
             )
@@ -280,18 +302,18 @@ def bed_readings(bed_id: int, user: CurrentUser, days: int = Query(7, ge=1, le=9
         bed = bed_or_404(db, bed_id)
         rows = db.execute(
             """WITH air AS (
-                   SELECT date_trunc('hour', ts) AS hour,
+                   SELECT date_trunc('hour', ts) AS hour, avg(light_lux) AS light_lux,
                           avg(air_temperature_c) AS temp_c, avg(air_humidity_percent) AS humidity_pct
                    FROM readings WHERE garden_id = %(garden)s AND ts >= %(since)s GROUP BY 1
                ), soil AS (
                    SELECT date_trunc('hour', ts) AS hour, avg(moisture_pct) AS moisture_pct
                    FROM soil_readings WHERE bed_id = %(bed)s AND ts >= %(since)s GROUP BY 1
                )
-               SELECT hour AS ts, soil.moisture_pct, air.temp_c, air.humidity_pct
+               SELECT hour AS ts, soil.moisture_pct, air.light_lux, air.temp_c, air.humidity_pct
                FROM air FULL JOIN soil USING (hour) ORDER BY hour""",
             {"garden": bed.garden_id, "bed": bed_id, "since": since},
         ).fetchall()
-    return [BedReading.model_validate({**row, "light_lux": None}) for row in rows]
+    return [BedReading.model_validate(row) for row in rows]
 
 
 @router.get("/beds/{bed_id}/watering", response_model=list[WateringRun])
@@ -306,15 +328,26 @@ def bed_watering(bed_id: int, user: CurrentUser, days: int = Query(30, ge=1, le=
     return [WateringRun.model_validate(row) for row in rows]
 
 
-@router.post("/water", status_code=202)
+@router.post("/water", status_code=202, response_model=WateringRun)
 def water(request: WaterRequest, user: CurrentUser):
-    """Run the pump for one bed. Refused until the Caretaker has a pump to drive."""
+    """Water one bed now, by hand: its Caretaker runs the pump with its next reading, within
+    a few seconds. Refused unless the bed has a Caretaker whose pump is reporting."""
     with connect(user) as db:
-        _ = bed_or_404(db, request.bed_id)
-    raise HTTPException(
-        503,
-        "No pump is connected to the Caretaker yet, so watering can't start from here.",
-    )
+        row = _snapshot_row(db, request.bed_id)  # 404 unless it's in one of the user's gardens
+    if not row["device_id"] or not watering.pump_ready(row["pump_seen_at"]):
+        raise HTTPException(503, "This bed's Caretaker has no pump connected, or isn't reporting.")
+    # Members only read the watering history, so the run is recorded as the backend, for them
+    with connect() as db:
+        run = watering.request(
+            db,
+            row,
+            request.seconds,
+            "manual",
+            row["moisture_pct"],
+            watering.garden_today(db, row["garden_id"]),
+            requested_by=user.id,
+        )
+    return WateringRun.model_validate(run)
 
 
 @router.get("/gardens/{garden_id}/summary", response_model=GardenSummary)

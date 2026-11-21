@@ -1,152 +1,207 @@
 """Pumps: when to water a bed, and telling its Caretaker to.
 
-A Caretaker with a pump says so in its readings (pump: true) and runs the pump for the
-water_seconds in the reply to a reading. A bed is watered by the Caretaker whose device_id
-is its sensor_id. Watering is asked for by hand (POST /api/water), or by the schedule for
-beds with auto_water: smart mode once the soil is below the bed's threshold, fixed mode
-at the set time on the set days. Both keep to quiet hours and max runs a day, by the
+A Caretaker with a pump says so in its readings (pump: true), and runs its pump for the
+water_seconds in the reply to a reading. A bed is watered by the Caretaker in its
+device_id. Watering is asked for by hand (POST /api/water), or by the garden's schedule
+for beds with auto_water on: smart mode once the soil is below the bed's threshold, fixed
+mode at the set time on the set days. Both keep to quiet hours and max runs a day, by the
 Caretaker's own clock (measured_at) when it sends one.
+
+Each watering is a device_commands row, so nothing is lost if the backend restarts:
+pending until the next reply carries it (sent), and done once the pump has had time to
+finish, when the next soil reading becomes the run's moisture_after.
 """
 
-import sqlite3
 from datetime import UTC, date, datetime, time, timedelta
+from typing import Literal
+from uuid import UUID
+from zoneinfo import ZoneInfo
 
+from psycopg.rows import DictRow
+from psycopg.types.json import Jsonb
+
+from database import Db
 from routers.activity import record_event
 from routers.schedule import ScheduleSettings, load_settings
+
+Trigger = Literal["manual", "sensor", "schedule"]
 
 # A pump Caretaker that reported this recently can water
 PUMP_ONLINE = timedelta(seconds=30)
 # After a run, wait this long before the schedule waters the same bed again, so the soil
 # has time to show it
 COOLDOWN = timedelta(seconds=60)
+# A command the Caretaker didn't pick up in this long is given up on
+PICKUP_WITHIN = timedelta(minutes=10)
 LITERS_PER_SECOND = 0.03  # peristaltic pump
 # A dry bed alerts once, and again only after it has been this far above its threshold
 DRY_HYSTERESIS = 5
 
-_pending: dict[str, int] = {}  # device_id -> seconds for its next reply
-_runs_queued: dict[str, list[int]] = {}  # device_id -> runs not yet sent to it
-# device_id -> runs sent, waiting for a moisture_after, and when its pump will be done
-_runs_running: dict[str, tuple[list[int], datetime]] = {}
-_pump_seen: dict[str, datetime] = {}  # device_id -> its last reading with a pump
-_last_run: dict[int, datetime] = {}  # bed id -> when it was last watered
-_dry: set[int] = set()  # beds alerted as dry
+_WHY: dict[Trigger, str] = {"manual": "by hand", "sensor": "soil dry", "schedule": "scheduled"}
 
 
-def pump_ready(sensor_id: str | None) -> bool:
-    seen = _pump_seen.get(sensor_id or "")
-    return seen is not None and datetime.now(UTC) - seen < PUMP_ONLINE
+def pump_ready(pump_seen_at: datetime | None) -> bool:
+    return pump_seen_at is not None and datetime.now(UTC) - pump_seen_at < PUMP_ONLINE
 
 
 def request(
-    db: sqlite3.Connection,
-    bed_id: int,
-    sensor_id: str,
+    db: Db,
+    bed: DictRow,
     seconds: int,
-    trigger: str,
+    trigger: Trigger,
     moisture: float | None,
-    local: datetime | None = None,
-) -> int:
-    """Queue a run for the Caretaker's next reply and record it; returns the run id."""
-    now = datetime.now(UTC)
-    local = local or now.astimezone()
-    cursor = db.execute(
-        """INSERT INTO watering_runs (bed_id, ts, trigger, seconds, liters, moisture_before, local_day)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+    local_day: date,
+    requested_by: UUID | None = None,
+) -> DictRow:
+    """Queue a run for the Caretaker's next reply and record it. bed needs id, garden_id and
+    device_id. db runs as the backend. Returns the watering_runs row."""
+    command = db.execute(
+        """INSERT INTO device_commands (device_id, garden_id, type, payload, requested_by)
+           VALUES (%s, %s, 'water', %s, %s) RETURNING id""",
+        (bed["device_id"], bed["garden_id"], Jsonb({"bed_id": bed["id"], "seconds": seconds}), requested_by),
+    ).fetchone()
+    assert command is not None
+    run = db.execute(
+        """INSERT INTO watering_runs (garden_id, bed_id, trigger, requested_by, command_id,
+                                      seconds, liters, moisture_before, local_day)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *""",
         (
-            bed_id,
-            now.isoformat(),
+            bed["garden_id"],
+            bed["id"],
             trigger,
+            requested_by,
+            command["id"],
             seconds,
             round(seconds * LITERS_PER_SECOND, 2),
             moisture,
-            local.date().isoformat(),
+            local_day,
         ),
-    )
-    assert cursor.lastrowid is not None
-    _pending[sensor_id] = _pending.get(sensor_id, 0) + seconds
-    _runs_queued.setdefault(sensor_id, []).append(cursor.lastrowid)
-    _last_run[bed_id] = now
-    why = {"manual": "by hand", "sensor": "soil dry", "schedule": "scheduled"}[trigger]
+    ).fetchone()
+    assert run is not None
     soil = f"Soil {moisture:.0f}%" if moisture is not None else "Watering"
-    record_event(db, "water", f"Watered {seconds} s ({why})", soil, bed_id)
-    return cursor.lastrowid
+    record_event(db, bed["garden_id"], "water", f"Watered {seconds} s ({_WHY[trigger]})", soil, bed["id"])
+    return run
 
 
 def on_reading(
-    db: sqlite3.Connection,
+    db: Db,
     device_id: str,
+    garden_id: int,
     moisture: float | None,
     pump: bool,
     measured_at: datetime | None,
 ) -> int:
-    """Called for every reading; returns the seconds to water for, for the reply."""
+    """Called for every reading, in its transaction (as the backend); returns the seconds
+    to water for, for the reply."""
     now = datetime.now(UTC)
     if pump:
-        _pump_seen[device_id] = now
-    local = measured_at or now.astimezone()
-    beds = db.execute("SELECT * FROM beds WHERE sensor_id = ?", (device_id,)).fetchall()
+        _ = db.execute("UPDATE devices SET pump_seen_at = %s WHERE id = %s", (now, device_id))
+    local = measured_at or now.astimezone(_zone(db, garden_id))
+    beds = db.execute(
+        "SELECT * FROM beds WHERE device_id = %s AND garden_id = %s ORDER BY id",
+        (device_id, garden_id),
+    ).fetchall()
+
+    # Runs whose pump has had time to finish are done; this reading shows what they did
+    finished = db.execute(
+        """UPDATE device_commands SET status = 'done', acked_at = %(now)s
+           WHERE device_id = %(device)s AND status = 'sent'
+             AND sent_at + make_interval(secs => (payload->>'seconds')::int) <= %(now)s
+           RETURNING id""",
+        {"now": now, "device": device_id},
+    ).fetchall()
+    if finished and moisture is not None:
+        _ = db.execute(
+            "UPDATE watering_runs SET moisture_after = %s WHERE command_id = ANY(%s)",
+            (moisture, [row["id"] for row in finished]),
+        )
+
     if moisture is not None:
-        # The first reading after the pump has finished shows what a run did
-        running = _runs_running.get(device_id)
-        if running and now >= running[1]:
-            del _runs_running[device_id]
-            for run_id in running[0]:
-                _ = db.execute(
-                    "UPDATE watering_runs SET moisture_after = ? WHERE id = ?",
-                    (moisture, run_id),
-                )
-        settings = load_settings()
+        settings = load_settings(db, garden_id)
+        queued = _has_pending(db, device_id)
         for bed in beds:
-            _check_dry(db, bed, moisture)
-            if pump and bed["auto_water"] and device_id not in _pending:
+            _ = db.execute(
+                "INSERT INTO soil_readings (device_id, garden_id, bed_id, ts, moisture_pct) VALUES (%s, %s, %s, %s, %s)",
+                (device_id, garden_id, bed["id"], now, moisture),
+            )
+            _check_dry(db, bed, moisture, now)
+            # One run at a time per Caretaker; another bed's turn comes with a later reading
+            if pump and bed["auto_water"] and not queued:
                 trigger = _due(db, settings, bed, moisture, local, now)
                 if trigger:
-                    _ = request(
-                        db,
-                        bed["id"],
-                        device_id,
-                        bed["water_seconds"],
-                        trigger,
-                        moisture,
-                        local,
-                    )
-    seconds = _pending.pop(device_id, 0)
-    if seconds:
-        runs = _runs_queued.pop(device_id, [])
-        _runs_running[device_id] = (runs, now + timedelta(seconds=seconds))
-    return seconds
+                    _ = request(db, bed, bed["water_seconds"], trigger, moisture, local.date())
+                    queued = True
+
+    return _deliver(db, device_id, now)
 
 
-def _check_dry(db: sqlite3.Connection, bed: sqlite3.Row, moisture: float):
-    threshold: int = bed["threshold_pct"]
-    if moisture < threshold and bed["id"] not in _dry:
-        _dry.add(bed["id"])
+def _deliver(db: Db, device_id: str, now: datetime) -> int:
+    """Hands the device its pending commands; returns their seconds of watering."""
+    stale = db.execute(
+        """UPDATE device_commands SET status = 'failed', acked_at = %s
+           WHERE device_id = %s AND status = 'pending' AND created_at < %s
+           RETURNING id, garden_id, payload""",
+        (now, device_id, now - PICKUP_WITHIN),
+    ).fetchall()
+    for command in stale:
+        # It never ran, so it isn't a watering
+        _ = db.execute("DELETE FROM watering_runs WHERE command_id = %s", (command["id"],))
         record_event(
-            db, "alert", f"Soil dry: {moisture:.0f}%", f"Below {threshold}%", bed["id"]
+            db,
+            command["garden_id"],
+            "alert",
+            "Watering didn't start",
+            "The Caretaker stopped reporting",
+            command["payload"].get("bed_id"),
         )
-    elif moisture >= threshold + DRY_HYSTERESIS:
-        _dry.discard(bed["id"])
+    sent = db.execute(
+        """UPDATE device_commands SET status = 'sent', sent_at = %s
+           WHERE device_id = %s AND status = 'pending' RETURNING payload""",
+        (now, device_id),
+    ).fetchall()
+    return sum(int(command["payload"].get("seconds", 0)) for command in sent)
+
+
+def _has_pending(db: Db, device_id: str) -> bool:
+    row = db.execute(
+        "SELECT 1 FROM device_commands WHERE device_id = %s AND status = 'pending' LIMIT 1",
+        (device_id,),
+    ).fetchone()
+    return row is not None
+
+
+def _check_dry(db: Db, bed: DictRow, moisture: float, now: datetime):
+    threshold: int = bed["threshold_pct"]
+    if moisture < threshold and bed["dry_since"] is None:
+        _ = db.execute("UPDATE beds SET dry_since = %s WHERE id = %s", (now, bed["id"]))
+        record_event(
+            db, bed["garden_id"], "alert", f"Soil dry: {moisture:.0f}%", f"Below {threshold}%", bed["id"]
+        )
+    elif moisture >= threshold + DRY_HYSTERESIS and bed["dry_since"] is not None:
+        _ = db.execute("UPDATE beds SET dry_since = NULL WHERE id = %s", (bed["id"],))
 
 
 def _due(
-    db: sqlite3.Connection,
+    db: Db,
     settings: ScheduleSettings,
-    bed: sqlite3.Row,
+    bed: DictRow,
     moisture: float,
     local: datetime,
     now: datetime,
-) -> str | None:
+) -> Trigger | None:
     """The schedule's reason to water this bed now, or None."""
-    last = _last_run.get(bed["id"])
-    if last is not None and now - last < COOLDOWN:
+    last = db.execute(
+        "SELECT max(ts) AS ts FROM watering_runs WHERE bed_id = %s", (bed["id"],)
+    ).fetchone()
+    if last is not None and last["ts"] is not None and now - last["ts"] < COOLDOWN:
         return None
     rules = settings.rules
     if _within(local.time(), _hhmm(rules.quiet_start), _hhmm(rules.quiet_end)):
         return None
     day = local.date()
     runs = db.execute(
-        "SELECT trigger FROM watering_runs WHERE bed_id = ? AND local_day = ? AND trigger != 'manual'",
-        (bed["id"], day.isoformat()),
+        "SELECT trigger FROM watering_runs WHERE bed_id = %s AND local_day = %s AND trigger <> 'manual'",
+        (bed["id"], day),
     ).fetchall()
     if len(runs) >= rules.max_runs_per_day:
         return None
@@ -156,10 +211,19 @@ def _due(
     if (
         _js_weekday(day) in fixed.days
         and local.time() >= _hhmm(fixed.time)
-        and not any(r["trigger"] == "schedule" for r in runs)
+        and not any(run["trigger"] == "schedule" for run in runs)
     ):
         return "schedule"
     return None
+
+
+def garden_today(db: Db, garden_id: int) -> date:
+    return datetime.now(_zone(db, garden_id)).date()
+
+
+def _zone(db: Db, garden_id: int) -> ZoneInfo:
+    row = db.execute("SELECT timezone FROM gardens WHERE id = %s", (garden_id,)).fetchone()
+    return ZoneInfo(row["timezone"] if row else "UTC")
 
 
 def _hhmm(value: str) -> time:

@@ -44,6 +44,7 @@ class CallingDevice(BaseModel):
     id: str
     garden_id: int
     kind: DeviceKind
+    simulated: bool = False  # made by seed_sim_garden.py for the simulator
 
 
 def hash_token(token: str) -> str:
@@ -78,7 +79,7 @@ def device_for_token(token: str | None, kind: DeviceKind) -> CallingDevice:
         row = db.execute(
             """UPDATE devices SET last_seen_at = now()
                WHERE token_hash = %s AND garden_id IS NOT NULL
-               RETURNING id, garden_id, kind""",
+               RETURNING id, garden_id, kind, simulated""",
             (hash_token(token),),
         ).fetchone()
     if row is None:

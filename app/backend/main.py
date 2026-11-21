@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -5,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
 
+import flights
 from database import pool
 from routers import (
     activity,
@@ -25,9 +27,12 @@ def operation_id(route: APIRoute) -> str:
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     pool.open()
+    # Flies each garden's scheduled inspection flights
+    scheduler = asyncio.create_task(flights.run())
     yield
+    _ = scheduler.cancel()
     pool.close()
 
 
