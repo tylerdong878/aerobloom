@@ -64,6 +64,18 @@ runs in `vslam.launch.py` and `navigation.launch.py` too, since they include the
 launch. Without a backend it just retries quietly. On its own:
 `ros2 run aerobloom_bridge dashboard_bridge`.
 
+The backend only takes the stream and the inspection photos from a paired drone. Get the
+drone's token once, in `app/backend`: `uv run issue_device_token.py <garden_id>
+ground-station --kind drone` (the local seed's is `abd_local_drone`). Then export it in the
+shell you launch from, or in `~/.bashrc`:
+
+```bash
+export AEROBLOOM_DEVICE_TOKEN=abd_...
+```
+
+Without it both nodes warn at startup, and the backend refuses them (403 on the stream,
+401 on uploads).
+
 The Tello's WiFi reaches nothing else, so run the backend on the same laptop (the
 default, `localhost:8000`), or give the laptop a second network adapter and pass
 `backend:=http://<address>:8000`. `dashboard:=false` leaves the bridge out.
@@ -323,7 +335,8 @@ sidecar: plant, tag, map, the square's settings, duration, frame counts and the 
 `bag:=true` on it also records a rosbag of the camera, TF, Tello state and tag
 detections. After landing, `video_uploader` (`aerobloom_bridge`) posts each photo to the
 dashboard backend (`POST /api/beds/<bed_id>/inspections`, `backend:=` on the launch,
-default `http://localhost:8000`), to the bed set for that plant in `tag_roles.yaml`;
+default `http://localhost:8000`, signed in with `AEROBLOOM_DEVICE_TOKEN` as in Dashboard
+above), to the bed set for that plant in `tag_roles.yaml`;
 SAM 3 outlines the plants and the photos show up under that bed. It retries until the
 backend answers, marks the sidecar `uploaded`, and keeps the local files. Photos with no
 plants found are skipped; the video stays on the laptop (the backend takes photos only).

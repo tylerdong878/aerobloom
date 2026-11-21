@@ -36,6 +36,7 @@ reach the ESP32's USB port.
 #define WIFI_USERNAME "your NUwave username"
 #define WIFI_PASSWORD "your NUwave password"
 #define API_URL "http://LAPTOP_IP:8000/api/monitoring/readings"
+#define DEVICE_TOKEN "abd_..."
 ```
 
 - For home WiFi or a phone hotspot, leave `WIFI_USERNAME` as `""`. Don't delete the line.
@@ -51,6 +52,12 @@ reach the ESP32's USB port.
   The laptop has to be on the same WiFi as the ESP32. Its address can change when it
   reconnects, so check it again if uploads start failing. If you only want to see the
   readings in the terminal, leave the placeholder in; uploads will just fail.
+
+- `DEVICE_TOKEN` tells the backend which Caretaker this is and which garden its readings
+  belong to. Get one in `app/backend` with `uv run issue_device_token.py <garden_id> <name>`
+  (for example `uv run issue_device_token.py 1 caretaker-1`); it's shown only once. Running it
+  again gives a new token and the old one stops working. With the local seed you can use
+  `abd_local_caretaker`.
 
 `secrets.h` never gets uploaded to GitHub. If it's missing or a value is empty, the build
 stops and says which.
@@ -127,7 +134,8 @@ there, and check that it still builds and runs.
 | `Failed, status 5` over and over | Wrong WiFi login. Check `secrets.h` and upload again |
 | `Disconnected, reason 201` | Network not found. Check `WIFI_SSID`, and that it's 2.4 GHz |
 | `Connection error` | Check `API_URL` and that the backend is running with `--host 0.0.0.0`. If still stuck, put both on a phone hotspot |
-| `HTTP Response: 422` | The firmware's JSON doesn't match the `Reading` model in `app/backend/routers/monitoring.py`. Update one to match the other |
+| `HTTP Response: 401` | The backend doesn't know `DEVICE_TOKEN`. Get a new one and upload again |
+| `HTTP Response: 422` | The firmware's JSON doesn't match the `Measurements` model in `app/backend/routers/monitoring.py`. Update one to match the other |
 | `could not open port` | Close anything else using the ESP32, like Arduino IDE or another serial monitor |
 | Can't find the ESP32 | Try a different USB cable. Some only charge |
 | `pio: command not found` | Open a new terminal after `uv tool install platformio` |

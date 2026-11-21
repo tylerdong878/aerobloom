@@ -32,7 +32,8 @@ def make(media, answers, beds=None):
     calls, logs = [], []
     beds = {"plant_1": 3} if beds is None else beds
 
-    def post(url, files, data, timeout):
+    def post(url, files, data, headers, timeout):
+        assert headers == {"Authorization": "Bearer abd_test"}, "sends the device token"
         calls.append((url, files["image"][0], data))
         answer = answers.pop(0)
         if isinstance(answer, Exception):
@@ -40,7 +41,8 @@ def make(media, answers, beds=None):
         return answer
 
     uploads = Uploads(media, "http://backend:8000/", beds.get,
-                      lambda text, level: logs.append((level, text)), post=post)
+                      lambda text, level: logs.append((level, text)), token="abd_test",
+                      post=post)
     return uploads, calls, logs
 
 

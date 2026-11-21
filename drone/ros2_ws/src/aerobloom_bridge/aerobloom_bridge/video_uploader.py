@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import time
 from datetime import datetime
@@ -25,16 +26,17 @@ class Uploads:
     Finds them from video_recorder's sidecars (<time>.json with "status": "recorded" and
     a "photos" list) and POSTs each photo to <backend>/api/beds/<bed_id>/inspections, the
     bed its plant belongs to in tag_roles.yaml, where SAM 3 outlines the plants and the
-    dashboard shows it. Each photo's inspection id goes into the sidecar as it is
+    dashboard shows it. Each POST carries the drone's device token. Each photo's inspection id goes into the sidecar as it is
     accepted, so a restart doesn't upload it twice; once every photo is done the sidecar
     gets "status": "uploaded". The video stays local (the backend takes photos only).
     Photos the backend finds no plants in are marked and not retried. Failures are retried
     with backoff; plants without a bed_id are skipped until they get one.
     """
 
-    def __init__(self, media_dir, backend, bed_for, log, post=requests.post):
+    def __init__(self, media_dir, backend, bed_for, log, token=None, post=requests.post):
         self.media_dir, self.backend = Path(media_dir), backend.rstrip("/")
         self.bed_for, self.log, self.post = bed_for, log, post
+        self.headers = {"Authorization": f"Bearer {token}"} if token else {}
         self.retry_ = {}   # sidecar path -> (failures, next attempt, last problem)
 
     def pending(self):
@@ -77,7 +79,8 @@ class Uploads:
             try:
                 with open(path, "rb") as f:
                     r = self.post(url, files={"image": (path.name, f, "image/jpeg")},
-                                  data={"taken_at": photo.get("taken_at", "")}, timeout=TIMEOUT)
+                                  data={"taken_at": photo.get("taken_at", "")},
+                                  headers=self.headers, timeout=TIMEOUT)
             except requests.RequestException as e:
                 return self.failed(sidecar, now,
                                    f"no backend at {self.backend} ({type(e).__name__})")
@@ -147,8 +150,14 @@ class VideoUploader(Node):
             Path(get_package_share_directory("aerobloom_bringup")) / "config" / "tag_roles.yaml")
         self.roles_file_ = Path(roles)
 
+        token = os.environ.get("AEROBLOOM_DEVICE_TOKEN")
+        if not token:
+            self.get_logger().warn(
+                "AEROBLOOM_DEVICE_TOKEN isn't set, so the backend will refuse uploads. "
+                "Get one with issue_device_token.py in app/backend.")
         self.uploads_ = Uploads(self.get_parameter("media_dir").value,
-                                self.get_parameter("backend").value, self.bed_for, self.log)
+                                self.get_parameter("backend").value, self.bed_for, self.log,
+                                token=token)
         self.uploaded_pub_ = self.create_publisher(String, "inspection/uploaded", 10)
         self.inspecting_until_ = 0.0
         self.create_subscription(Bool, "inspection/active", self.active_callback, 10)

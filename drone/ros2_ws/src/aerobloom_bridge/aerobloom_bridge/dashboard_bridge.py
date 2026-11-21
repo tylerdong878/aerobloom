@@ -1,4 +1,5 @@
 import json
+import os
 import select
 import threading
 import time
@@ -19,7 +20,8 @@ TIMEOUT = 3.0          # s for connecting and for each send
 class DashboardBridge(Node):
     """Streams the camera and Tello state to the dashboard backend (app/backend).
 
-    Opens a WebSocket to <backend>/api/drone/ws and sends each new camera frame as a
+    Opens a WebSocket to <backend>/api/drone/ws, signed in with the drone's device token
+    from AEROBLOOM_DEVICE_TOKEN, and sends each new camera frame as a
     binary message (the compressed topic is already JPEG, so it goes out as is), and
     {"battery_pct", "height_cm", "flight_time_s"} as JSON text once a second. The
     backend serves the frames to the dashboard as MJPEG.
@@ -36,6 +38,12 @@ class DashboardBridge(Node):
         backend = self.get_parameter("backend").value
         self.url_ = backend.replace("http", "ws", 1).rstrip("/") + "/api/drone/ws"
         self.period_ = 1.0 / self.get_parameter("fps").value
+        token = os.environ.get("AEROBLOOM_DEVICE_TOKEN")
+        if not token:
+            self.get_logger().warn(
+                "AEROBLOOM_DEVICE_TOKEN isn't set, so the backend will refuse the stream. "
+                "Get one with issue_device_token.py in app/backend.")
+        self.headers_ = [f"Authorization: Bearer {token}"] if token else []
 
         self.jpeg_ = None
         self.telemetry_ = None
@@ -61,7 +69,8 @@ class DashboardBridge(Node):
         while not self.stopping_.is_set():
             ws = None
             try:
-                ws = websocket.create_connection(self.url_, timeout=TIMEOUT)
+                ws = websocket.create_connection(
+                    self.url_, timeout=TIMEOUT, header=self.headers_)
                 self.get_logger().info(f"Streaming to {self.url_}")
                 problem = None
                 self.stream(ws)
