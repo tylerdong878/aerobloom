@@ -15,6 +15,7 @@ from routers import (
     gardens,
     inspections,
     monitoring,
+    plants,
     processing,
     schedule,
 )
@@ -48,6 +49,7 @@ app.add_middleware(
 )
 
 app.include_router(processing.router)
+app.include_router(plants.router)
 app.include_router(gardens.router)
 app.include_router(monitoring.router)
 app.include_router(garden.router)

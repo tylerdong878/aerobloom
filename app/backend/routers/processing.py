@@ -1,10 +1,11 @@
-"""Plant health analysis, backed by the aerobloom_processing package."""
+"""Plant analysis, backed by the aerobloom_processing package."""
 
 from typing import Annotated
 
 from aerobloom_processing import (
     CHECKPOINT,
-    DEFAULT_PROMPT,
+    OTHER,
+    PLANT_TYPES,
     FrameResult,
     analyse_frame,
     decode_image,
@@ -16,6 +17,7 @@ from huggingface_hub import get_token, try_to_load_from_cache
 from pydantic import BaseModel
 
 from auth import current_user
+from routers.plants import PlantKey
 
 router = APIRouter(
     prefix="/api/processing", tags=["processing"], dependencies=[Depends(current_user)]
@@ -46,18 +48,13 @@ def model_status():
 @router.post("/frames", response_model=FrameResult)
 def analyse_uploaded_frame(
     image: UploadFile,
-    prompt: Annotated[
-        str,
-        Form(
-            min_length=1,
-            max_length=100,
-            description='What to look for, such as "plant" or "tomato plant".',
-        ),
-    ] = DEFAULT_PROMPT,
+    plant: Annotated[
+        PlantKey, Form(description="What's growing, which decides the analyses.")
+    ] = OTHER.key,
 ):
-    """Analyse one camera frame, such as a snapshot from the /camera page."""
+    """Analyse one camera frame without saving it, such as for trying out an analysis."""
     try:
         frame = decode_image(image.file.read(), source=image.filename or "upload")
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    return analyse_frame(frame, prompt)
+    return analyse_frame(frame, PLANT_TYPES[plant])

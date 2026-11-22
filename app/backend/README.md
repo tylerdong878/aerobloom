@@ -7,11 +7,12 @@ FastAPI server for the dashboard.
 | `gardens.py` | The gardens you're in, and starting one |
 | `monitoring.py` | Readings from the Caretaker ESP32, and pairing it with a garden |
 | `garden.py` | Beds (add, edit, delete), their sensor history, watering, the dashboard summary |
-| `inspections.py` | Inspection photos: SAM 3 finds the plants, the photo is kept with their outlines |
+| `inspections.py` | Inspection photos: SAM 3 finds the plants, the bed's plant type's analyses measure them, and the photo is kept with the results |
+| `plants.py` | The plant types a bed can grow, with the analyses each one's photos get |
 | `drone.py` | The drone camera: the bridge streams in over a WebSocket, the dashboard watches it as MJPEG |
 | `schedule.py` | Watering mode, rules and inspection flights |
 | `activity.py` | The history log and its CSV export |
-| `processing.py` | Plant detection on an uploaded frame (SAM 3), and whether the model is ready |
+| `processing.py` | Analysing an uploaded frame without saving it, and whether SAM 3 is ready |
 
 ## Running
 
@@ -112,9 +113,11 @@ the run's `moisture_after` in `watering_runs`. A command the Caretaker doesn't p
 
 ## Inspection photos
 
-`POST /api/beds/{id}/inspections` takes a photo, runs SAM 3 from the `processing` package
-on it, stores the photo in Supabase Storage and the plant outlines in the database (see
-`processing/README.md`). Photos only come from the drone: its ground station uploads them
+`POST /api/beds/{id}/inspections` takes a photo, finds the plants with SAM 3 and runs the
+analyses for the bed's plant type (`beds.plant`), all from the `processing` package. The
+photo goes to Supabase Storage; the plant outlines and each analysis's results
+(`inspections.analyses`) go in the database. See `processing/README.md` for the plant types
+and analyses. Photos only come from the drone: its ground station uploads them
 here after a flight with the drone's device token, and `POST /api/drone/photo` (below)
 inspects the live camera's frame. People can't upload their own. To try it from the
 command line, use the local seed's drone token:

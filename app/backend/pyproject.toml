@@ -1,7 +1,7 @@
 [project]
 name = "backend"
 version = "0.1.0"
-description = "AeroBloom web API: sensor readings from the Caretaker and plant health analysis"
+description = "AeroBloom web API: sensor readings from the Caretaker and plant analysis"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
