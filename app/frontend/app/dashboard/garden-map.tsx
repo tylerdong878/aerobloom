@@ -164,7 +164,7 @@ function BedTile({
         </span>
       )}
       <span className="flex min-w-0 flex-col">
-        <span className="truncate text-sm font-medium leading-tight">{bed.crop}</span>
+        <span className="truncate text-sm font-medium leading-tight">{bed.plant_name}</span>
         <span className="text-xs text-muted-foreground">Bed {bed.id}</span>
       </span>
     </button>

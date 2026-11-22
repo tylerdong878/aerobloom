@@ -34,9 +34,9 @@ export function BedPicker({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={<Button variant="ghost" className="-ml-2 h-auto gap-2 px-2 py-1 text-left" />}
-        aria-label={`${bed.crop}, bed ${bed.id}. Switch bed`}
+        aria-label={`${bed.plant_name}, bed ${bed.id}. Switch bed`}
       >
-        <span className="text-xl font-semibold">{bed.crop}</span>
+        <span className="text-xl font-semibold">{bed.plant_name}</span>
         <span className="text-sm font-normal text-muted-foreground">Bed {bed.id}</span>
         <ChevronsUpDownIcon className="size-4 text-muted-foreground" />
       </DropdownMenuTrigger>
@@ -49,7 +49,7 @@ export function BedPicker({
               return (
                 <DropdownMenuRadioItem key={option.id} value={String(option.id)} closeOnClick>
                   <span className={cn("size-2 shrink-0 rounded-full", look.dot)} title={look.label} />
-                  <span className="truncate">{option.crop}</span>
+                  <span className="truncate">{option.plant_name}</span>
                   <span className="ml-auto pl-3 text-xs text-muted-foreground tabular-nums">
                     {option.moisture_pct === null ? `Bed ${option.id}` : `${Math.round(option.moisture_pct)}% · Bed ${option.id}`}
                   </span>

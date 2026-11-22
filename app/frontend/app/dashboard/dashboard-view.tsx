@@ -7,6 +7,7 @@ import { useSession } from "@/components/session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { analysesOf } from "@/lib/analyses";
 import {
   activityListEvents,
   type BedSnapshot,
@@ -16,6 +17,7 @@ import {
   type HistoryEvent,
   inspectionsBedInspections,
   inspectionsDeleteInspection,
+  plantsListPlantTypes,
 } from "@/lib/client";
 import { useDrone, useFlightControls } from "@/lib/use-drone";
 import { useLatestReading } from "@/lib/use-latest-reading";
@@ -57,6 +59,7 @@ export function DashboardView() {
     [gardenId, version, tick],
   );
   const sensors = useLatestReading(gardenId);
+  const plantTypes = useFetch(() => plantsListPlantTypes(), []);
   const drone = useDrone(gardenId);
   const flight = useFlightControls(gardenId);
   const now = useNow();
@@ -228,6 +231,7 @@ export function DashboardView() {
             <InspectionPhoto
               key={selected.id}
               inspections={photos.data}
+              analyses={analysesOf(plantTypes.data, selected.plant)}
               uploading={uploading && upload?.bedId === selected.id}
               error={upload?.bedId === selected.id ? upload.error : (photos.error ?? null)}
               now={now}

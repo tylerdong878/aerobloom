@@ -5,13 +5,62 @@ export type ClientOptions = {
 };
 
 /**
+ * AnalysisInfo
+ *
+ * What an analysis measures, for the dashboard to lay out before any results exist.
+ */
+export type AnalysisInfo = {
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Description
+     */
+    description: string;
+    display: Display;
+    /**
+     * Metrics
+     */
+    metrics: Array<Metric>;
+};
+
+/**
+ * AnalysisResult
+ */
+export type AnalysisResult = {
+    /**
+     * Version
+     */
+    version: number;
+    /**
+     * Metrics
+     */
+    metrics: {
+        [key: string]: number | null;
+    };
+    /**
+     * Regions
+     */
+    regions?: Array<Region>;
+    /**
+     * Note
+     */
+    note?: string | null;
+};
+
+/**
  * BedFields
  */
 export type BedFields = {
     /**
-     * Crop
+     * Plant
      */
-    crop: string;
+    plant: string;
     /**
      * Planted On
      */
@@ -79,9 +128,9 @@ export type BedReading = {
  */
 export type BedSnapshot = {
     /**
-     * Crop
+     * Plant
      */
-    crop: string;
+    plant: string;
     /**
      * Planted On
      */
@@ -166,6 +215,12 @@ export type BedSnapshot = {
      * Pump Ready
      */
     pump_ready: boolean;
+    /**
+     * Plant Name
+     *
+     * The plant type's name, such as "Tomato", for showing the bed.
+     */
+    readonly plant_name: string;
 };
 
 /**
@@ -173,9 +228,9 @@ export type BedSnapshot = {
  */
 export type BedUpdate = {
     /**
-     * Crop
+     * Plant
      */
-    crop?: string | null;
+    plant?: string | null;
     /**
      * Planted On
      */
@@ -235,11 +290,11 @@ export type BodyProcessingAnalyseUploadedFrame = {
      */
     image: Blob | File;
     /**
-     * Prompt
+     * Plant
      *
-     * What to look for, such as "plant" or "tomato plant".
+     * What's growing, which decides the analyses.
      */
-    prompt?: string;
+    plant?: string;
 };
 
 /**
@@ -283,6 +338,8 @@ export type DevicePairing = {
      */
     kind?: 'caretaker' | 'drone';
 };
+
+export type Display = 'trend' | 'breakdown';
 
 /**
  * DroneMission
@@ -517,6 +574,16 @@ export type FrameResult = {
      * Plants
      */
     plants: Array<Plant>;
+    /**
+     * Scale Mm Per Px
+     */
+    scale_mm_per_px?: number | null;
+    /**
+     * Analyses
+     */
+    analyses?: {
+        [key: string]: AnalysisResult;
+    };
 };
 
 /**
@@ -707,6 +774,16 @@ export type Inspection = {
      * Plants
      */
     plants: Array<InspectedPlant>;
+    /**
+     * Scale Mm Per Px
+     */
+    scale_mm_per_px: number | null;
+    /**
+     * Analyses
+     */
+    analyses: {
+        [key: string]: AnalysisResult;
+    };
 };
 
 /**
@@ -839,6 +916,27 @@ export type Measurements = {
 };
 
 /**
+ * Metric
+ *
+ * One number an analysis reports, described so the dashboard can show it without
+ * knowing anything about the analysis.
+ */
+export type Metric = {
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Unit
+     */
+    unit?: string;
+};
+
+/**
  * ModelStatus
  */
 export type ModelStatus = {
@@ -874,18 +972,17 @@ export type NextFlight = {
     scope: 'all' | 'flagged';
 };
 
+export type Outline = Array<Array<[
+    number,
+    number
+]>>;
+
 /**
  * Plant
  */
 export type Plant = {
     bbox: BoundingBox;
-    /**
-     * Outline
-     */
-    outline: Array<Array<[
-        number,
-        number
-    ]>>;
+    outline: Outline;
     /**
      * Area Frac
      */
@@ -894,6 +991,26 @@ export type Plant = {
      * Confidence
      */
     confidence: number;
+};
+
+/**
+ * PlantTypeInfo
+ *
+ * A plant a bed can grow, and the analyses its photos get.
+ */
+export type PlantTypeInfo = {
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Analyses
+     */
+    analyses: Array<AnalysisInfo>;
 };
 
 /**
@@ -1055,6 +1172,19 @@ export type ReadingHistory = {
      * Buckets
      */
     buckets: Array<ReadingBucket>;
+};
+
+/**
+ * Region
+ *
+ * Part of the photo an analysis measured, such as one tomato.
+ */
+export type Region = {
+    /**
+     * Metric
+     */
+    metric: string;
+    outline: Outline;
 };
 
 /**
@@ -1271,6 +1401,102 @@ export type WeekCell = {
     kind: 'done' | 'planned' | 'drone';
 };
 
+/**
+ * BedSnapshot
+ *
+ * A bed with its latest readings, as the dashboard shows it.
+ */
+export type BedSnapshotWritable = {
+    /**
+     * Plant
+     */
+    plant: string;
+    /**
+     * Planted On
+     */
+    planted_on: string | null;
+    /**
+     * Plant Count
+     */
+    plant_count: number;
+    /**
+     * Threshold Pct
+     */
+    threshold_pct: number;
+    /**
+     * Water Seconds
+     */
+    water_seconds: number;
+    /**
+     * Auto Water
+     */
+    auto_water: boolean;
+    /**
+     * Waypoint
+     */
+    waypoint: string | null;
+    /**
+     * Marker Id
+     */
+    marker_id: number | null;
+    /**
+     * Device Id
+     */
+    device_id: string | null;
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Garden Id
+     */
+    garden_id: number;
+    /**
+     * Row
+     */
+    row: number;
+    /**
+     * Col
+     */
+    col: number;
+    /**
+     * X M
+     */
+    x_m: number | null;
+    /**
+     * Y M
+     */
+    y_m: number | null;
+    /**
+     * Moisture Pct
+     */
+    moisture_pct: number | null;
+    /**
+     * Light Lux
+     */
+    light_lux: number | null;
+    /**
+     * Temp C
+     */
+    temp_c: number | null;
+    /**
+     * Humidity Pct
+     */
+    humidity_pct: number | null;
+    /**
+     * Inspected At
+     */
+    inspected_at: string | null;
+    /**
+     * Photo Url
+     */
+    photo_url: string | null;
+    /**
+     * Pump Ready
+     */
+    pump_ready: boolean;
+};
+
 export type ProcessingModelStatusData = {
     body?: never;
     path?: never;
@@ -1311,6 +1537,24 @@ export type ProcessingAnalyseUploadedFrameResponses = {
 };
 
 export type ProcessingAnalyseUploadedFrameResponse = ProcessingAnalyseUploadedFrameResponses[keyof ProcessingAnalyseUploadedFrameResponses];
+
+export type PlantsListPlantTypesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/plants';
+};
+
+export type PlantsListPlantTypesResponses = {
+    /**
+     * Response Plants-List Plant Types
+     *
+     * Successful Response
+     */
+    200: Array<PlantTypeInfo>;
+};
+
+export type PlantsListPlantTypesResponse = PlantsListPlantTypesResponses[keyof PlantsListPlantTypesResponses];
 
 export type GardensListGardensData = {
     body?: never;

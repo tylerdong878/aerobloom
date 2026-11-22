@@ -303,7 +303,7 @@ export function ScheduleView() {
                     <div key={bed.id} className="flex flex-col gap-2">
                       <div className="flex items-center justify-between gap-4">
                         <Label htmlFor={`auto-${bed.id}`}>
-                          {bed.crop} <span className="font-normal text-muted-foreground">Bed {bed.id}</span>
+                          {bed.plant_name} <span className="font-normal text-muted-foreground">Bed {bed.id}</span>
                         </Label>
                         <span className="flex items-center gap-2 text-xs text-muted-foreground">
                           Auto watering

@@ -4,45 +4,48 @@ import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts"
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { type ChartConfig, ChartContainer } from "@/components/ui/chart";
-import type { Inspection } from "@/lib/client";
 
 import type { DayAxis } from "./time";
 
-const config = { plants: { label: "Plants found", color: "var(--viz-series)" } } satisfies ChartConfig;
+const config = { value: { label: "Value", color: "var(--viz-series)" } } satisfies ChartConfig;
 
-type Point = { t: number; plants: number; id: number };
+/** One inspection's value, at the time of its photo. */
+export type TrendPoint = { t: number; value: number; id: number };
 
 /**
- * How many plants SAM 3 found in each photo, one point per inspection. Clicking a point
- * opens that photo. Counts between inspections aren't known, so points are joined only
- * as a guide.
+ * One number per inspection over time, such as the plants found or the canopy area. The
+ * figure is the chosen photo's, and clicking a point chooses that photo. Values between
+ * inspections aren't known, so points are joined only as a guide.
  */
-export function PlantCountChart({
-  photos,
+export function TrendCard({
+  title,
+  points,
+  format,
   axis,
   selectedId,
   onSelect,
+  note,
 }: {
+  title: string;
   // Oldest first
-  photos: Inspection[];
+  points: TrendPoint[];
+  format: (value: number) => string;
   axis: DayAxis;
   selectedId: number | null;
   onSelect: (id: number) => void;
+  /** Why the chosen photo has no value, if it doesn't. */
+  note?: string | null;
 }) {
-  const points: Point[] = photos.map((photo) => ({
-    t: Date.parse(photo.ts),
-    plants: photo.plant_count ?? photo.plants.length,
-    id: photo.id,
-  }));
-  const latest = points.at(-1);
+  const shown = points.find((point) => point.id === selectedId);
 
   return (
     <Card size="sm">
       <CardHeader>
-        <CardDescription>Plants found</CardDescription>
+        <CardDescription>{title}</CardDescription>
         <CardTitle>
-          <span className="text-2xl font-semibold tabular-nums">{latest ? latest.plants : "–"}</span>
+          <span className="text-2xl font-semibold">{shown ? format(shown.value) : "–"}</span>
         </CardTitle>
+        {!shown && note && <p className="text-xs text-muted-foreground">{note}</p>}
       </CardHeader>
       <CardContent>
         {points.length === 0 ? (
@@ -65,31 +68,29 @@ export function PlantCountChart({
                 tickMargin={8}
                 minTickGap={24}
               />
-              <YAxis width={32} tickLine={false} axisLine={false} allowDecimals={false} domain={[0, "auto"]} />
+              <YAxis width={40} tickLine={false} axisLine={false} allowDecimals={false} domain={[0, "auto"]} />
               <Tooltip
                 isAnimationActive={false}
                 cursor={false}
                 content={({ active, payload }) => {
-                  const point = payload?.[0]?.payload as Point | undefined;
+                  const point = payload?.[0]?.payload as TrendPoint | undefined;
                   if (!active || !point) return null;
                   return (
                     <div className="grid gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-xs shadow-xl">
-                      <span className="font-mono font-medium tabular-nums">
-                        {point.plants} {point.plants === 1 ? "plant" : "plants"}
-                      </span>
+                      <span className="font-mono font-medium tabular-nums">{format(point.value)}</span>
                       <span className="text-muted-foreground">{axis.moment(point.t)} · click to open</span>
                     </div>
                   );
                 }}
               />
               <Line
-                dataKey="plants"
-                stroke="var(--color-plants)"
+                dataKey="value"
+                stroke="var(--color-value)"
                 strokeOpacity={0.4}
                 strokeWidth={2}
                 isAnimationActive={false}
                 activeDot={false}
-                dot={({ cx, cy, payload }: { cx?: number; cy?: number; payload?: Point }) => {
+                dot={({ cx, cy, payload }: { cx?: number; cy?: number; payload?: TrendPoint }) => {
                   if (cx === undefined || cy === undefined || !payload) return <g key="none" />;
                   const chosen = payload.id === selectedId;
                   return (
@@ -100,7 +101,7 @@ export function PlantCountChart({
                         cx={cx}
                         cy={cy}
                         r={chosen ? 6 : 4}
-                        fill="var(--color-plants)"
+                        fill="var(--color-value)"
                         stroke="var(--card)"
                         strokeWidth={2}
                       />

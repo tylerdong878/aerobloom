@@ -107,6 +107,24 @@
   --viz-heat-5: #256abf;
   --viz-heat-6: #184f95;
   --viz-heat-7: #0d366b;
+  /* Plant analyses: --viz-<analysis>-<metric>, validated on this theme's cards. Colours that
+     mean something (a ripe tomato is red) are set here; any other metric falls back to a
+     categorical slot by position (lib/analyses.ts). Ripeness steps light to dark, so its
+     order still reads without telling green from red. */
+  --viz-cat-1: #2a78d6;
+  --viz-cat-2: #eb6834;
+  --viz-cat-3: #1baf7a;
+  --viz-cat-4: #eda100;
+  --viz-cat-5: #e87ba4;
+  --viz-cat-6: #008300;
+  --viz-cat-7: #6250d6;
+  --viz-cat-8: #e34948;
+  --viz-ripeness-green: #7dc052;
+  --viz-ripeness-ripening: #cf7100;
+  --viz-ripeness-ripe: #b3241f;
+  --viz-leaf_colour-green_pct: #438f31;
+  --viz-leaf_colour-yellow_pct: #d4ad03;
+  --viz-leaf_colour-discoloured_pct: #8c4411;
   --radius: 0.5rem;
   --sidebar: oklch(0.9881 0 0);
   --sidebar-foreground: oklch(0.2645 0 0);
@@ -173,6 +191,20 @@
   --viz-heat-5: #6da7ec;
   --viz-heat-6: #9ec5f4;
   --viz-heat-7: #cde2fb;
+  --viz-cat-1: #3987e5;
+  --viz-cat-2: #d95926;
+  --viz-cat-3: #199e70;
+  --viz-cat-4: #c98500;
+  --viz-cat-5: #d55181;
+  --viz-cat-6: #008300;
+  --viz-cat-7: #9085e9;
+  --viz-cat-8: #e66767;
+  --viz-ripeness-green: #57ab5c;
+  --viz-ripeness-ripening: #b37000;
+  --viz-ripeness-ripe: #ba2936;
+  --viz-leaf_colour-green_pct: #3f842e;
+  --viz-leaf_colour-yellow_pct: #b49100;
+  --viz-leaf_colour-discoloured_pct: #974a24;
   --sidebar: oklch(0.2103 0.0059 285.8852);
   --sidebar-foreground: oklch(0.9674 0.0013 286.3752);
   --sidebar-primary: oklch(0.4882 0.2172 264.3763);

@@ -12,15 +12,18 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import type { Inspection } from "@/lib/client";
+import { metricColour } from "@/lib/analyses";
+import type { AnalysisInfo, Inspection, Outline } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
 import { ago } from "./status";
 
-const OUTLINE_COLOUR = "#22c55e";
+// Plants are outlined in a neutral colour, leaving colour to what the analyses measured
+const PLANT_OUTLINE = "#ffffff";
 
 export function InspectionPhoto({
   inspections,
+  analyses = [],
   uploading,
   error,
   now,
@@ -30,6 +33,8 @@ export function InspectionPhoto({
 }: {
   // Newest first
   inspections: Inspection[] | undefined;
+  /** The bed's plant type's analyses, to outline what they measured, such as each tomato. */
+  analyses?: AnalysisInfo[];
   uploading: boolean;
   error: string | null;
   now: number;
@@ -45,6 +50,8 @@ export function InspectionPhoto({
   const [deleting, setDeleting] = useState(false);
   const count = inspections?.length ?? 0;
   const shown = inspections?.[Math.min(index, count - 1)];
+  const regions = shown ? measuredRegions(shown, analyses) : [];
+  const legend = shown ? regionLegend(shown, analyses) : [];
 
   function step(by: number) {
     setIndex(Math.min(count - 1, Math.max(0, index + by)));
@@ -87,11 +94,25 @@ export function InspectionPhoto({
                   <path
                     key={plantIndex}
                     d={outlinePath(plant.outline)}
-                    fill={OUTLINE_COLOUR}
-                    fillOpacity={0.25}
-                    stroke={OUTLINE_COLOUR}
-                    strokeWidth={2}
+                    fill={PLANT_OUTLINE}
+                    fillOpacity={0.1}
+                    stroke={PLANT_OUTLINE}
+                    strokeOpacity={0.7}
+                    strokeWidth={1.5}
                     vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+                {regions.map((region, regionIndex) => (
+                  <path
+                    key={regionIndex}
+                    d={outlinePath(region.outline)}
+                    fill={region.colour}
+                    fillOpacity={0.3}
+                    stroke={region.colour}
+                    strokeWidth={2.5}
+                    vectorEffect="non-scaling-stroke"
+                    // A dark halo under the stroke keeps it visible on any background
+                    style={{ filter: "drop-shadow(0 0 1.5px rgb(0 0 0 / 0.8))" }}
                   />
                 ))}
               </svg>
@@ -129,6 +150,18 @@ export function InspectionPhoto({
             </span>
           )}
         </div>
+
+        {legend.length > 0 && (
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Outlined in the photo">
+            {legend.map((entry) => (
+              <li key={entry.key} className="flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full" style={{ background: entry.colour }} />
+                <span className="text-muted-foreground">{entry.label}</span>
+                <span className="font-medium tabular-nums">{entry.count}</span>
+              </li>
+            ))}
+          </ul>
+        )}
 
         {uploading && (
           <p className="text-xs text-muted-foreground">
@@ -205,8 +238,35 @@ export function InspectionPhoto({
   );
 }
 
-/** One SVG path holding every polygon of a plant's outline. */
-function outlinePath(outline: [number, number][][]) {
+/** Every region the analyses measured in the photo, such as each tomato, in its metric's colour. */
+function measuredRegions(inspection: Inspection, analyses: AnalysisInfo[]) {
+  return analyses.flatMap((analysis) =>
+    (inspection.analyses[analysis.key]?.regions ?? []).map((region) => ({
+      outline: region.outline,
+      colour: metricColour(
+        analysis.key,
+        region.metric,
+        analysis.metrics.findIndex((metric) => metric.key === region.metric),
+      ),
+    })),
+  );
+}
+
+/** What the outlines' colours mean, with how many of each there are, in the analyses' order. */
+function regionLegend(inspection: Inspection, analyses: AnalysisInfo[]) {
+  return analyses.flatMap((analysis) => {
+    const regions = inspection.analyses[analysis.key]?.regions ?? [];
+    return analysis.metrics.flatMap((metric, position) => {
+      const count = regions.filter((region) => region.metric === metric.key).length;
+      if (count === 0) return [];
+      const colour = metricColour(analysis.key, metric.key, position);
+      return [{ key: `${analysis.key}.${metric.key}`, label: metric.label, colour, count }];
+    });
+  });
+}
+
+/** One SVG path holding every polygon of an outline. */
+function outlinePath(outline: Outline) {
   return outline
     .map((polygon) => `M${polygon.map(([x, y]) => `${x},${y}`).join("L")}Z`)
     .join("");

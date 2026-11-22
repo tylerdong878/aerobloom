@@ -70,7 +70,7 @@ export function WeekCalendar({
             {beds.map((bed) => (
               <tr key={bed.id} className="border-t">
                 <th scope="row" className="truncate py-2 pr-2 text-left font-normal">
-                  {bed.crop}
+                  {bed.plant_name}
                 </th>
                 {days.map((day) => {
                   const here = cells.filter((cell) => cell.bed_id === bed.id && cell.date === day);
