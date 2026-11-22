@@ -7,7 +7,10 @@
 #include <Adafruit_BME280.h>
 #include <ArduinoJson.h>
 
+#include "caretaker.h"
 #include "config.h"
+#include "pump.h"
+#include "rtc_clock.h"
 #include "wifi_connect.h"
 
 // ====================================
@@ -20,6 +23,12 @@
 
 Adafruit_AS7341 lightSensor;
 Adafruit_BME280 bme;
+
+#define READING_EVERY_MS 5000
+#define WIFI_RETRY_MS 60000
+
+// millis() of the backend's last 201; the Caretaker waters on its own OFFLINE_AFTER_MS later
+unsigned long lastBackendOkMs = 0;
 
 // ====================================
 // INITIALIZE SENSORS
@@ -56,10 +65,29 @@ void initializeSensors() {
 }
 
 // ====================================
+// SOIL MOISTURE
+// ====================================
+
+// 0-100 %, from the raw probe value between SOIL_DRY_RAW and SOIL_WET_RAW
+float readSoilMoisture() {
+  long total = 0;
+  for (int i = 0; i < 8; i++) {
+    total += analogRead(SOIL_PIN);
+    delay(2);
+  }
+  float raw = total / 8.0F;
+  float percent = (SOIL_DRY_RAW - raw) / float(SOIL_DRY_RAW - SOIL_WET_RAW) * 100.0F;
+  percent = constrain(percent, 0.0F, 100.0F);
+
+  Serial.printf("Soil: raw %.0f, %.1f%%\n", raw, percent);
+  return percent;
+}
+
+// ====================================
 // COLLECT SENSOR DATA
 // ====================================
 
-bool collectSensorData(JsonDocument &doc) {
+bool collectSensorData(JsonDocument &doc, float soilMoisture) {
 
   if (!lightSensor.readAllChannels()) {
     Serial.println("AS7341 reading failed!");
@@ -116,6 +144,10 @@ bool collectSensorData(JsonDocument &doc) {
   doc["air_humidity_percent"] = humidity;
   doc["air_pressure_hpa"] = pressure;
 
+  // Soil probe and pump: the backend waters this board's beds through the reply
+  doc["soil_moisture_pct"] = round(soilMoisture * 10) / 10.0;
+  doc["pump"] = true;
+
   return true;
 }
 
@@ -123,13 +155,14 @@ bool collectSensorData(JsonDocument &doc) {
 // SEND JSON TO BACKEND
 // ====================================
 
-void sendData(JsonDocument &doc) {
+// True if the backend saved it. Its reply may say to water: water_seconds, now.
+bool sendData(JsonDocument &doc) {
 
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println(
       "Wi-Fi offline. Upload skipped."
     );
-    return;
+    return false;
   }
 
   String jsonPayload;
@@ -142,7 +175,7 @@ void sendData(JsonDocument &doc) {
 
   if (!http.begin(client, API_URL)) {
     Serial.println("HTTP setup failed!");
-    return;
+    return false;
   }
 
   http.addHeader(
@@ -162,8 +195,22 @@ void sendData(JsonDocument &doc) {
   Serial.print("HTTP Response: ");
   Serial.println(responseCode);
 
-  if (responseCode == 201) {
+  bool saved = responseCode == 201;
+  if (saved) {
     Serial.println("Data saved successfully!");
+
+    JsonDocument reply;
+    DeserializationError error = deserializeJson(reply, http.getString());
+    if (error) {
+      Serial.print("Couldn't read the reply: ");
+      Serial.println(error.c_str());
+    } else {
+      int waterSeconds = reply["water_seconds"] | 0;
+      if (waterSeconds > 0) {
+        Serial.printf("Pump: ON for %d s (asked by the backend)\n", waterSeconds);
+        pumpRun(waterSeconds);
+      }
+    }
   } else if (responseCode < 0) {
     Serial.print("Connection error: ");
     Serial.println(http.errorToString(responseCode));
@@ -173,6 +220,50 @@ void sendData(JsonDocument &doc) {
   }
 
   http.end();
+  return saved;
+}
+
+// ====================================
+// WATERING WITHOUT THE BACKEND
+// ====================================
+
+struct WateringWindow {
+  int startHour, endHour;
+};
+const WateringWindow windows[] = LOCAL_WINDOWS;
+const int windowCount = sizeof(windows) / sizeof(windows[0]);
+
+// The local day and window of the last offline run, so each window waters once
+int lastRunDay = -1;
+int lastRunWindow = -1;
+
+// When the backend hasn't answered for OFFLINE_AFTER_MS, water dry soil once per window
+void waterOffline(float soilMoisture) {
+  unsigned long silentMs = millis() - lastBackendOkMs;
+  if (silentMs < OFFLINE_AFTER_MS) return;
+  if (soilMoisture >= LOCAL_THRESHOLD_PCT || pumpRunning()) return;
+
+  Serial.printf("No backend for %lu min and soil below %d%%: ",
+                silentMs / 60000, LOCAL_THRESHOLD_PCT);
+
+  struct tm local;
+  if (!clockLocal(local)) {
+    Serial.println("clock not set, so not watering.");
+    return;
+  }
+  for (int i = 0; i < windowCount; i++) {
+    if (local.tm_hour < windows[i].startHour || local.tm_hour >= windows[i].endHour) continue;
+    if (lastRunDay == local.tm_yday && lastRunWindow == i) {
+      Serial.println("already watered in this window.");
+      return;
+    }
+    lastRunDay = local.tm_yday;
+    lastRunWindow = i;
+    Serial.printf("Pump: ON for %d s (offline)\n", LOCAL_WATER_SECONDS);
+    pumpRun(LOCAL_WATER_SECONDS);
+    return;
+  }
+  Serial.println("outside watering hours.");
 }
 
 // ====================================
@@ -180,6 +271,9 @@ void sendData(JsonDocument &doc) {
 // ====================================
 
 void setup() {
+  // Pump off before anything else
+  pumpBegin(PUMP_PIN, RELAY_ON, PUMP_MAX_SECONDS);
+
   Serial.begin(115200);
   delay(2000);
 
@@ -189,7 +283,13 @@ void setup() {
   Serial.println("========================");
 
   initializeSensors();
-  connectWiFi(WIFI_SSID, WIFI_USERNAME, WIFI_PASSWORD);
+  clockBegin(GARDEN_TZ);
+  analogReadResolution(10);  // SOIL_DRY_RAW and SOIL_WET_RAW are 10-bit
+
+  if (!connectWiFi(WIFI_SSID, WIFI_USERNAME, WIFI_PASSWORD)) {
+    Serial.println("Starting without Wi-Fi. Will keep trying.");
+  }
+  clockSync(GARDEN_TZ);
 
   Serial.println("System initialized!");
 }
@@ -199,23 +299,43 @@ void setup() {
 // ====================================
 
 void loop() {
+  static unsigned long lastReadingMs = 0;
+  static unsigned long lastWiFiTryMs = 0;
+  static bool first = true;
+
+  clockUpdate();
+
+  unsigned long now = millis();
+  if (WiFi.status() != WL_CONNECTED && now - lastWiFiTryMs >= WIFI_RETRY_MS) {
+    lastWiFiTryMs = now;
+    reconnectWiFi();
+  }
+
+  if (!first && now - lastReadingMs < READING_EVERY_MS) {
+    delay(20);
+    return;
+  }
+  first = false;
+  lastReadingMs = now;
+
+  Serial.println();
+  Serial.println("---- Sensor Readings ----");
+
+  // The soil goes first and on its own, so a failed light or air reading can't stop watering
+  float soilMoisture = readSoilMoisture();
+
   JsonDocument doc;
-
-  if (collectSensorData(doc)) {
-
-    Serial.println();
-    Serial.println("---- Sensor Readings ----");
-
+  if (collectSensorData(doc, soilMoisture)) {
     serializeJson(doc, Serial);
     Serial.println();
 
-    sendData(doc);
-
+    if (sendData(doc)) lastBackendOkMs = millis();
   } else {
     Serial.println("Measurement failed.");
   }
 
-  Serial.println("-------------------------");
+  waterOffline(soilMoisture);
+  if (pumpRunning()) Serial.println("Pump: running");
 
-  delay(5000);
+  Serial.println("-------------------------");
 }
