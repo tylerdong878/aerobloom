@@ -15,8 +15,8 @@ Nothing sits in between at consumer scale.
 
 Three subsystems, deliberately loosely coupled.
 
-**The Inspector** — a DJI Tello flies over the garden and records footage for plant
-health analysis. No payload, no onboard compute. It captures and moves; everything
+**The Inspector** — a DJI Tello flies over the garden and photographs each plant, so its
+growth, leaf colour and ripeness can be measured. No payload, no onboard compute. It captures and moves; everything
 else happens off board.
 
 **The Caretaker** — an ESP32-S3 reads soil moisture and nutrients, light, and air
@@ -25,7 +25,7 @@ schedule, or on request. Solar powered with a battery for overnight. It operates
 independently and never waits on a drone inspection.
 
 **The Manager** — a web dashboard tying both together: live sensor readings, camera
-view, plant health findings, and controls to request an inspection or trigger watering.
+view, plant measurements over time, and controls to request an inspection or trigger watering.
 
 Autonomy target is VSLAM for mapping the space with an AI layer planning flights over
 that map. Fallbacks are marker-based navigation with a PID controller, or a hybrid where
@@ -42,14 +42,14 @@ in their own directory and merge conflicts stay rare.
 drone/         flight control, perception, ground station
 monitoring/    ESP32 firmware, sensor drivers, pump control
 app/           web dashboard frontend and backend
-processing/    vision pipeline and plant health model
+processing/    vision pipeline and plant analyses
 sim/           flight simulator and mock drone interface
 hardware/      schematics, PCB files, bill of materials
 docs/          design documents, diagrams, reports
 ```
 
 `processing/` is separate from `drone/` on purpose. `drone/` talks to the Tello — flight
-commands, video stream. `processing/` holds the vision pipeline and the health model, so
+commands, video stream. `processing/` holds the vision pipeline and the plant analyses, so
 it can be developed and tested against recorded footage with no drone connected. That
 matters when a battery gives you about thirteen minutes.
 
