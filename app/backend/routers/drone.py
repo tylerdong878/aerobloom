@@ -117,6 +117,7 @@ class _Link:
     def __init__(self):
         self.connected_at: datetime | None = None
         self.garden_id: int | None = None  # the drone's garden, while the bridge is connected
+        self.device_id: str | None = None  # the bridge's device, while it's connected
         self.simulated: bool = False
         self.ws: WebSocket | None = None
         self.frame: tuple[bytes, datetime] | None = None  # JPEG and when it arrived
@@ -181,6 +182,7 @@ async def bridge_socket(ws: WebSocket):
         return
     _link.connected_at = datetime.now(UTC)
     _link.garden_id = device.garden_id
+    _link.device_id = device.id
     _link.simulated = device.simulated
     _link.ws = ws
     _link.mission = None
@@ -217,9 +219,18 @@ async def bridge_socket(ws: WebSocket):
             _link.flight_id = None
             _link.connected_at = None
             _link.garden_id = None
+            _link.device_id = None
             _link.frame = None
             _link.telemetry = None
             await _link.notify()  # ends the MJPEG streams
+
+
+async def disconnect(device_id: str):
+    """Drop the bridge if it's this device, for when its token stops working: a token is
+    only checked as the bridge connects. It retries, and is refused without a working one."""
+    ws = _link.ws
+    if ws is not None and _link.device_id == device_id:
+        await ws.close(1008, "The drone's token was revoked or replaced")
 
 
 def _battery() -> int | None:

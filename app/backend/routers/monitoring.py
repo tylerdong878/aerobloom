@@ -4,6 +4,7 @@ from datetime import datetime, time, timedelta
 from typing import Literal, cast
 from zoneinfo import ZoneInfo
 
+from anyio import from_thread
 from fastapi import APIRouter, HTTPException, Response
 from psycopg import sql
 from pydantic import BaseModel, Field, field_validator
@@ -12,6 +13,7 @@ import watering
 from auth import CurrentUser
 from database import connect, garden_or_404, require_owner
 from devices import Caretaker, Device, DeviceKind, IssuedDevice, issue_token
+from routers.drone import disconnect
 
 router = APIRouter(prefix="/api", tags=["monitoring"])
 
@@ -260,6 +262,7 @@ def pair_device(garden_id: int, pairing: DevicePairing, user: CurrentUser):
         issued = issue_token(db, garden_id, pairing.device_id, pairing.name, pairing.kind)
     if issued is None:
         raise HTTPException(409, f"{pairing.device_id} is paired with another garden.")
+    from_thread.run(disconnect, pairing.device_id)  # it was using the old token
     return issued
 
 
@@ -283,4 +286,5 @@ def revoke_device(garden_id: int, device_id: str, user: CurrentUser):
         ).fetchone()
     if revoked is None:
         raise HTTPException(404, f"Device {device_id} not found")
+    from_thread.run(disconnect, device_id)
     return Response(status_code=204)
