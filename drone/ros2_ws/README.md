@@ -270,6 +270,10 @@ What the first real inspections taught (lab map, tag 1, `odometry:=tello start_a
   clear of the plants below it.
 - Landed, the real Tello's ToF reads 6553 (no reading), not 10 like the sim's; the
   inspector took it for flying and never took off.
+- RTAB-Map nudged the drone 20-30 cm at a time while it filmed, so the photo square chased
+  moving corners for 48 s. Within `tag_priority_s` (2 s) of a tag fix, RTAB-Map's fixes now
+  wait, and the square flies at 30 cm/s with 1 s per photo, 10 cm corners and 4 s at most per
+  corner: about 30 s for the square instead of 48 on the first real flight.
 
 #### Tello state and odometry
 
@@ -430,18 +434,20 @@ dwelling at each corner) -> RECORD_STOP -> RETURN_TO_DOCK -> LAND -> DELIVER.
   does a battery under `min_battery` (20%). The result says which state failed and why.
 - The navigator ignores other goals while an inspection runs.
 
-Photos and video: `video_recorder` (`aerobloom_drone`) films only the square, to
-`media/inspections/<plant>/<time>.mp4` (H.264, real timing even when the WiFi stream
-stutters, playable in a browser), saves the inspector's snapshots next to it as
-`<time>_<n>.jpg` (5 per plant: head-on, then the 4 corners), and writes a `<time>.json`
-sidecar: plant, tag, map, the square's settings, duration, frame counts and the photos.
-`bag:=true` on it also records a rosbag of the camera, TF, Tello state and tag
-detections. After landing, `video_uploader` (`aerobloom_bridge`) posts each photo to the
-dashboard backend (`POST /api/beds/<bed_id>/inspections`, `backend:=` on the launch,
+Photos and video: `video_recorder` (`aerobloom_drone`) films only the square. Each
+inspection gets its own folder, `media/inspections/<plant>/<time>/`, with `video.mp4`
+(H.264, real timing even when the WiFi stream stutters, playable in a browser), the
+inspector's snapshots as `photo_1.jpg` to `photo_5.jpg` (head-on, then the 4 corners), and
+`inspection.json`: plant, tag, map, the square's settings, duration, frame counts and the
+photos. `bag:=true` on it also records a rosbag of the camera, TF, Tello state and tag
+detections. `video_uploader` (`aerobloom_bridge`) posts each photo, as soon as it's
+taken (`live:=false` on it waits until the drone has landed, so SAM 3 doesn't share the
+GPU with the depth network mid-flight), to the dashboard backend (`POST /api/beds/<bed_id>/inspections`, `backend:=` on the launch,
 default `http://localhost:8000`, signed in with `AEROBLOOM_DEVICE_TOKEN` as in Dashboard
 above), to the bed set for that plant in `tag_roles.yaml`;
 SAM 3 outlines the plants and the photos show up under that bed. It retries until the
-backend answers, marks the sidecar `uploaded`, and keeps the local files. Photos with no
+backend answers, notes each photo it sent in `upload.json` next to them (so nothing goes up
+twice), and keeps the local files. If the video fails, the photos still go up. Photos with no
 plants found are skipped; the video stays on the laptop (the backend takes photos only).
 Plants with `bed_id: null` stay on the laptop; set `bed_id` to the bed's id in the
 dashboard. Without the recorder (the dry run), set
