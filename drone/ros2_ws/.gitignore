@@ -5,3 +5,5 @@ log/
 media/
 # Maps are per-site and large; share a map's rtabmap.db outside git
 maps/
+# Flight recordings (ros2 bag)
+bags/

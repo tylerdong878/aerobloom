@@ -22,6 +22,7 @@
   <exec_depend>aerobloom_bridge</exec_depend>
   <exec_depend>aerobloom_bringup</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <exec_depend>python3-opencv</exec_depend>
 
   <export>

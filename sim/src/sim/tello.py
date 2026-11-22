@@ -87,6 +87,13 @@ class SimTello:
         self.flight_time = 0.0
         self.bump_until = 0.0
         self.last_cmd = time.time()
+        # TELLO_SIM_ODOM_ERROR (0: exact) makes the reported speeds and yaw err like a real
+        # Tello's: a scale error, noise, and a compass that drifts while flying
+        k = float(os.environ.get("TELLO_SIM_ODOM_ERROR", 0))
+        self.odom_error = k
+        self.odom_scale = 1.0 + random.gauss(0, 0.06 * k)
+        self.yaw_drift = random.gauss(0, 0.012 * k)   # deg/s
+        self.yaw_error = 0.0
 
     def _physics(self):
         last = time.perf_counter()
@@ -100,6 +107,7 @@ class SimTello:
                     self.vx = self.vy = self.vz = self.vyaw = self.pitch = self.roll = 0.0
                     self.accel = (0.0, 0.0, 0.0)
                     continue
+                self.yaw_error += self.yaw_drift * dt
                 now = time.time()
                 if now - self.last_cmd > AUTO_LAND_S:
                     print("sim: no command for 15s, auto-landing")
@@ -190,11 +198,18 @@ class SimTello:
         with self.lock:
             ground = _ground(self.x, self.y)
             fwd, right, up = self.accel
+            north, east = self.vy, self.vx
+            if self.odom_error and self.flying:
+                e, k = math.radians(self.yaw_error), self.odom_scale
+                noise = lambda: random.gauss(0, 0.04 * self.odom_error)
+                north, east = (k * (north * math.cos(e) - east * math.sin(e)) + noise(),
+                               k * (north * math.sin(e) + east * math.cos(e)) + noise())
             return {
                 "pitch": round(self.pitch), "roll": round(self.roll),
-                "yaw": round((self.heading + 180) % 360 - 180),
+                "yaw": round((self.heading + self.yaw_error + 180) % 360 - 180),
                 # Tello reports these in dm/s, relative to the heading at power-on
-                "vgx": round(self.vy * 10), "vgy": round(self.vx * 10), "vgz": round(self.vz * 10),
+                # Rounded down, like the real one's (0.28 m/s reads 2)
+                "vgx": int(north * 10), "vgy": int(east * 10), "vgz": int(self.vz * 10),
                 "templ": int(self.temp), "temph": int(self.temp) + 2,
                 "tof": round((self.z - ground) * 100) + 10,
                 "h": round((self.z - self.takeoff_z) * 100) if self.flying else 0,
