@@ -7,7 +7,17 @@ new, write an Analysis and add it to the plants that want it.
 
 from dataclasses import dataclass
 
-from .analyses import TOMATO_STAGES, Analysis, CanopyArea, LeafColour, Ripeness
+from .analyses import (
+    PEPPER_STAGES,
+    STRAWBERRY_STAGES,
+    TOMATO_STAGES,
+    YELLOW_TURNED_BELOW,
+    Analysis,
+    CanopyArea,
+    FruitCount,
+    LeafColour,
+    Ripeness,
+)
 from .models import PlantTypeInfo
 
 # What any plant gets unless it says otherwise
@@ -38,6 +48,42 @@ TOMATO = PlantType(
         Ripeness(fruit="tomato", stages=TOMATO_STAGES),
     ),
 )
+STRAWBERRY = PlantType(
+    "strawberry",
+    "Strawberry",
+    analyses=(
+        CanopyArea(),
+        LeafColour(exclude=("strawberry",)),
+        Ripeness(fruit="strawberry", stages=STRAWBERRY_STAGES),
+    ),
+)
+PEPPER = PlantType(
+    "pepper",
+    "Pepper",
+    analyses=(
+        CanopyArea(),
+        LeafColour(exclude=("pepper",)),
+        Ripeness(
+            fruit="pepper", stages=PEPPER_STAGES, turned_below=YELLOW_TURNED_BELOW
+        ),
+    ),
+)
+
+
+def picked_green(key: str, name: str, fruit: str, fruit_label: str) -> PlantType:
+    """A plant whose fruit is picked green, so it's counted rather than graded. The fruit
+    is cut out of the leaves too, as a yellowing cucumber isn't a yellowing leaf."""
+    return PlantType(
+        key,
+        name,
+        analyses=(
+            CanopyArea(),
+            LeafColour(exclude=(fruit,)),
+            FruitCount(fruit=fruit, label=fruit_label),
+        ),
+    )
+
+
 # For anything not listed
 OTHER = PlantType("other", "Other")
 
@@ -46,18 +92,21 @@ PLANT_TYPES: dict[str, PlantType] = {
     plant.key: plant
     for plant in (
         PlantType("basil", "Basil"),
-        PlantType("bean", "Bean"),
-        PlantType("cucumber", "Cucumber"),
-        PlantType("flower", "Flower"),
+        picked_green("bean", "Bean", "bean pod", "Pods"),
+        picked_green("cucumber", "Cucumber", "cucumber", "Cucumbers"),
+        # Petals aren't discoloured leaves
+        PlantType(
+            "flower", "Flower", analyses=(CanopyArea(), LeafColour(exclude=("flower",)))
+        ),
         PlantType("kale", "Kale"),
         PlantType("lettuce", "Lettuce"),
         PlantType("mint", "Mint"),
         PlantType("parsley", "Parsley"),
-        PlantType("pepper", "Pepper"),
+        PEPPER,
         PlantType("spinach", "Spinach"),
-        PlantType("strawberry", "Strawberry"),
+        STRAWBERRY,
         TOMATO,
-        PlantType("zucchini", "Zucchini"),
+        picked_green("zucchini", "Zucchini", "zucchini", "Zucchini"),
         OTHER,
     )
 }

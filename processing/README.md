@@ -32,11 +32,12 @@ uv run pytest                     # no SAM 3 or photos needed
 Each bed grows one **plant type**, and the plant type decides which **analyses** its photos
 get. An analysis is one measurement, written once and reused by any plant type:
 
-| Analysis | Measures | Tomato | Others |
-| --- | --- | --- | --- |
-| `CanopyArea` | the plant's area in cm², against the AprilTag | ✓ | ✓ |
-| `LeafColour` | share of the leaves green, yellowing, or brown | ✓ (fruit cut out) | ✓ |
-| `Ripeness` | fruit counted by stage: green, ripening, ripe | ✓ | |
+| Analysis | Measures | Gets it |
+| --- | --- | --- |
+| `CanopyArea` | the plant's area in cm², against the AprilTag | every plant |
+| `LeafColour` | share of the leaves green, yellowing, or brown | every plant; fruit and flowers are cut out of the leaves |
+| `Ripeness` | fruit counted by stage: green, ripening, ripe | tomato, strawberry, pepper |
+| `FruitCount` | fruit counted, for fruit picked green | cucumber, zucchini, bean (pods) |
 
 For each photo:
 
@@ -50,8 +51,11 @@ For each photo:
    colour-corrected pixels). SAM 3 runs once per prompt however many analyses ask for it.
 
 Ripeness follows the USDA's colour classes for tomatoes (how much of the surface has turned
-from green), grouped into three stages a gardener acts on. Only the side facing the camera
-is seen, so a stage is "as seen from the drone".
+from green), grouped into three stages a gardener acts on. Strawberries are ripe once three
+quarters red, as the USDA grades them; peppers count yellow as turned, since some ripen
+yellow, and are "coloured" once nearly all of them has turned. Only the side facing the
+camera is seen, so a stage is "as seen from the drone". The same goes for `FruitCount`:
+leaves hide some fruit, so it's a count to compare between flights, not the plant's total.
 
 ## How it fits in
 

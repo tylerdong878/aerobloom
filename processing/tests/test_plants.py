@@ -27,3 +27,20 @@ def test_catalog_describes_itself_for_the_dashboard():
 
     assert info.name == "Tomato"
     assert [a.key for a in info.analyses] == ["canopy_area", "leaf_colour", "ripeness"]
+
+
+@pytest.mark.parametrize(
+    ("plant", "fruit"),
+    [
+        ("tomato", "tomato"),
+        ("strawberry", "strawberry"),
+        ("pepper", "pepper"),
+        ("cucumber", "cucumber"),
+        ("zucchini", "zucchini"),
+        ("bean", "bean pod"),
+        ("flower", "flower"),
+    ],
+)
+def test_leaf_colour_leaves_out_what_isnt_leaves(plant: str, fruit: str):
+    [leaf_colour] = [a for a in PLANT_TYPES[plant].analyses if a.key == "leaf_colour"]
+    assert fruit in leaf_colour.exclude  # pyright: ignore[reportAttributeAccessIssue]

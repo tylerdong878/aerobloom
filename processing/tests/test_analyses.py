@@ -3,6 +3,7 @@ from synthetic import (
     GREEN_FRUIT,
     GREEN_LEAF,
     RED_FRUIT,
+    YELLOW_FRUIT,
     YELLOW_LEAF,
     FakeSegmenter,
     blank,
@@ -13,8 +14,12 @@ from synthetic import (
 )
 
 from aerobloom_processing.analyses import (
+    PEPPER_STAGES,
+    STRAWBERRY_STAGES,
     TOMATO_STAGES,
+    YELLOW_TURNED_BELOW,
     CanopyArea,
+    FruitCount,
     LeafColour,
     Ripeness,
 )
@@ -132,6 +137,56 @@ class TestRipeness:
     )
     def test_stages_group_the_usda_chart(self, turned, stage):
         assert stage_for(turned, TOMATO_STAGES).key == stage
+
+    @pytest.mark.parametrize(
+        ("turned", "stage"),
+        [(10, "green"), (60, "ripening"), (75, "ripening"), (80, "ripe")],
+    )
+    def test_a_strawberry_is_ripe_three_quarters_red(self, turned, stage):
+        assert stage_for(turned, STRAWBERRY_STAGES).key == stage
+
+    def test_a_yellow_pepper_counts_as_coloured(self):
+        image = blank()
+        image[50:100, 50:100] = YELLOW_FRUIT
+        pepper = [rectangle(image.shape, 50, 50, 50, 50)]
+
+        as_tomato = Ripeness("pepper", PEPPER_STAGES).run(
+            scene(image, {"pepper": pepper})
+        )
+        as_pepper = Ripeness(
+            "pepper", PEPPER_STAGES, turned_below=YELLOW_TURNED_BELOW
+        ).run(scene(image, {"pepper": pepper}))
+
+        assert as_tomato.metrics["green"] == 1
+        assert as_pepper.metrics["ripe"] == 1
+
+
+class TestFruitCount:
+    def test_counts_and_outlines_each_fruit(self):
+        image = blank()
+        found = [
+            rectangle(image.shape, 50, 50, 40, 80),
+            rectangle(image.shape, 200, 50, 40, 80),
+        ]
+
+        result = FruitCount("cucumber", "Cucumbers").run(
+            scene(image, {"cucumber": found})
+        )
+
+        assert result.metrics == {"fruit": 2}
+        assert [r.metric for r in result.regions] == ["fruit", "fruit"]
+        assert result.note is None
+
+    def test_none_found_is_zero_with_a_note(self):
+        result = FruitCount("cucumber", "Cucumbers").run(scene(blank(), {}))
+
+        assert result.metrics == {"fruit": 0}
+        assert result.note
+
+    def test_says_what_it_counts(self):
+        [metric] = FruitCount("bean pod", "Pods").metrics()
+
+        assert metric.label == "Pods"
 
 
 def test_analyses_share_one_sam_pass_per_prompt():

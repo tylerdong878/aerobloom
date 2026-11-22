@@ -1,8 +1,8 @@
 """Count the fruit by ripeness stage, judged by colour.
 
 SAM 3 finds each fruit; its stage comes from how much of its visible surface has turned
-from green, which is how the USDA grades tomato ripeness. Only the side facing the
-camera is seen, so a stage is "as seen from the drone".
+from green, which is how the USDA grades tomato and strawberry ripeness. Only the side
+facing the camera is seen, so a stage is "as seen from the drone".
 """
 
 from collections import Counter
@@ -20,6 +20,9 @@ from .base import Analysis
 # through orange and red to pink. Unripe fruit is yellow-green or greener.
 TURNED_BELOW = 25
 TURNED_FROM = 150
+# Peppers can ripen yellow, so for them yellow counts as turned too (as in LeafColour,
+# yellow ends where yellow-green begins).
+YELLOW_TURNED_BELOW = 33
 # Fewer usable pixels than this and a fruit is too small, dark or glary to judge
 MIN_FRUIT_PIXELS = 30
 
@@ -41,6 +44,23 @@ TOMATO_STAGES = (
     Stage("ripe", "Ripe", 100),
 )
 
+# The USDA grades strawberries by how much of the berry shows pink or red; one three
+# quarters red or more is ready to pick. White berries are too pale to have a hue
+# (see Scene.colours), so a berry is judged on its coloured surface.
+STRAWBERRY_STAGES = (
+    Stage("green", "Green", 10),
+    Stage("ripening", "Ripening", 75),
+    Stage("ripe", "Ripe", 100),
+)
+
+# Peppers are picked green, or left on the plant until they've fully changed colour,
+# to red, orange or yellow. In between they're "breaking".
+PEPPER_STAGES = (
+    Stage("green", "Green", 10),
+    Stage("ripening", "Colouring", 90),
+    Stage("ripe", "Coloured", 100),
+)
+
 
 class Ripeness(Analysis):
     key = "ripeness"
@@ -48,10 +68,15 @@ class Ripeness(Analysis):
     description = "Fruit counted by ripeness stage, judged by how much of each has turned from green."
     display = "breakdown"
 
-    def __init__(self, fruit: str, stages: Sequence[Stage]):
-        """`fruit`: what SAM 3 looks for, such as "tomato". `stages`: least ripe first."""
+    def __init__(
+        self, fruit: str, stages: Sequence[Stage], turned_below: int = TURNED_BELOW
+    ):
+        """`fruit`: what SAM 3 looks for, such as "tomato". `stages`: least ripe first.
+        `turned_below`: hues under this have turned from green, such as
+        YELLOW_TURNED_BELOW for fruit that ripens yellow."""
         self.fruit = fruit
         self.stages = stages
+        self.turned_below = turned_below
 
     def metrics(self) -> list[Metric]:
         return [Metric(key=s.key, label=s.label) for s in self.stages]
@@ -62,7 +87,7 @@ class Ripeness(Analysis):
             hues = scene.colours(fruit.mask)[:, 0]
             if hues.size < MIN_FRUIT_PIXELS:
                 continue
-            stage = stage_for(turned_pct(hues), self.stages)
+            stage = stage_for(turned_pct(hues, self.turned_below), self.stages)
             regions.append(Region(metric=stage.key, outline=masks.outline(fruit.mask)))
 
         counts = Counter(region.metric for region in regions)
@@ -70,9 +95,9 @@ class Ripeness(Analysis):
         return self.result({s.key: counts[s.key] for s in self.stages}, regions, note)
 
 
-def turned_pct(hues: np.ndarray) -> float:
+def turned_pct(hues: np.ndarray, below: int = TURNED_BELOW) -> float:
     """Percentage of a fruit's surface that has turned from green."""
-    return float(((hues < TURNED_BELOW) | (hues >= TURNED_FROM)).mean() * 100)
+    return float(((hues < below) | (hues >= TURNED_FROM)).mean() * 100)
 
 
 def stage_for(turned: float, stages: Sequence[Stage]) -> Stage:
