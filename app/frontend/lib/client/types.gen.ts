@@ -628,6 +628,14 @@ export type GardenDevice = {
      * Last Seen At
      */
     last_seen_at: string | null;
+    /**
+     * Paired
+     */
+    paired: boolean;
+    /**
+     * Simulated
+     */
+    simulated: boolean;
 };
 
 /**
@@ -661,6 +669,22 @@ export type GardenSummary = {
      */
     last_inspection_at: string | null;
     next_flight: NextFlight | null;
+};
+
+/**
+ * GardenUpdate
+ *
+ * Only what's sent changes.
+ */
+export type GardenUpdate = {
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Timezone
+     */
+    timezone?: string | null;
 };
 
 /**
@@ -916,6 +940,36 @@ export type Measurements = {
 };
 
 /**
+ * Member
+ */
+export type Member = {
+    /**
+     * User Id
+     */
+    user_id: string;
+    /**
+     * Name
+     */
+    name: string | null;
+    /**
+     * Email
+     */
+    email: string | null;
+    /**
+     * Role
+     */
+    role: 'owner' | 'member';
+    /**
+     * Joined At
+     */
+    joined_at: string;
+    /**
+     * You
+     */
+    you: boolean;
+};
+
+/**
  * Metric
  *
  * One number an analysis reports, described so the dashboard can show it without
@@ -956,6 +1010,20 @@ export type ModelStatus = {
      * Device
      */
     device: string;
+};
+
+/**
+ * NewMember
+ */
+export type NewMember = {
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Role
+     */
+    role?: 'owner' | 'member';
 };
 
 /**
@@ -1185,6 +1253,16 @@ export type Region = {
      */
     metric: string;
     outline: Outline;
+};
+
+/**
+ * RoleChange
+ */
+export type RoleChange = {
+    /**
+     * Role
+     */
+    role: 'owner' | 'member';
 };
 
 /**
@@ -1599,6 +1677,166 @@ export type GardensCreateGardenResponses = {
 
 export type GardensCreateGardenResponse = GardensCreateGardenResponses[keyof GardensCreateGardenResponses];
 
+export type GardensUpdateGardenData = {
+    body: GardenUpdate;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
+    query?: never;
+    url: '/api/gardens/{garden_id}';
+};
+
+export type GardensUpdateGardenErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GardensUpdateGardenError = GardensUpdateGardenErrors[keyof GardensUpdateGardenErrors];
+
+export type GardensUpdateGardenResponses = {
+    /**
+     * Successful Response
+     */
+    200: Garden;
+};
+
+export type GardensUpdateGardenResponse = GardensUpdateGardenResponses[keyof GardensUpdateGardenResponses];
+
+export type GardensListMembersData = {
+    body?: never;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
+    query?: never;
+    url: '/api/gardens/{garden_id}/members';
+};
+
+export type GardensListMembersErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GardensListMembersError = GardensListMembersErrors[keyof GardensListMembersErrors];
+
+export type GardensListMembersResponses = {
+    /**
+     * Response Gardens-List Members
+     *
+     * Successful Response
+     */
+    200: Array<Member>;
+};
+
+export type GardensListMembersResponse = GardensListMembersResponses[keyof GardensListMembersResponses];
+
+export type GardensAddMemberData = {
+    body: NewMember;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+    };
+    query?: never;
+    url: '/api/gardens/{garden_id}/members';
+};
+
+export type GardensAddMemberErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GardensAddMemberError = GardensAddMemberErrors[keyof GardensAddMemberErrors];
+
+export type GardensAddMemberResponses = {
+    /**
+     * Successful Response
+     */
+    201: Member;
+};
+
+export type GardensAddMemberResponse = GardensAddMemberResponses[keyof GardensAddMemberResponses];
+
+export type GardensRemoveMemberData = {
+    body?: never;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/gardens/{garden_id}/members/{user_id}';
+};
+
+export type GardensRemoveMemberErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GardensRemoveMemberError = GardensRemoveMemberErrors[keyof GardensRemoveMemberErrors];
+
+export type GardensRemoveMemberResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type GardensRemoveMemberResponse = GardensRemoveMemberResponses[keyof GardensRemoveMemberResponses];
+
+export type GardensChangeRoleData = {
+    body: RoleChange;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/gardens/{garden_id}/members/{user_id}';
+};
+
+export type GardensChangeRoleErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GardensChangeRoleError = GardensChangeRoleErrors[keyof GardensChangeRoleErrors];
+
+export type GardensChangeRoleResponses = {
+    /**
+     * Successful Response
+     */
+    200: Member;
+};
+
+export type GardensChangeRoleResponse = GardensChangeRoleResponses[keyof GardensChangeRoleResponses];
+
 export type MonitoringSaveReadingData = {
     body: Measurements;
     path?: never;
@@ -1752,6 +1990,40 @@ export type MonitoringPairDeviceResponses = {
 };
 
 export type MonitoringPairDeviceResponse = MonitoringPairDeviceResponses[keyof MonitoringPairDeviceResponses];
+
+export type MonitoringRevokeDeviceData = {
+    body?: never;
+    path: {
+        /**
+         * Garden Id
+         */
+        garden_id: number;
+        /**
+         * Device Id
+         */
+        device_id: string;
+    };
+    query?: never;
+    url: '/api/gardens/{garden_id}/devices/{device_id}/token';
+};
+
+export type MonitoringRevokeDeviceErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type MonitoringRevokeDeviceError = MonitoringRevokeDeviceErrors[keyof MonitoringRevokeDeviceErrors];
+
+export type MonitoringRevokeDeviceResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type MonitoringRevokeDeviceResponse = MonitoringRevokeDeviceResponses[keyof MonitoringRevokeDeviceResponses];
 
 export type GardenListBedsData = {
     body?: never;
@@ -2441,6 +2713,10 @@ export type ActivityExportEventsData = {
          * Type
          */
         type?: 'inspect' | 'water' | 'alert' | 'flight' | null;
+        /**
+         * Bed
+         */
+        bed?: number | null;
     };
     url: '/api/gardens/{garden_id}/events.csv';
 };

@@ -89,9 +89,14 @@ def list_events(
 
 
 @router.get("/gardens/{garden_id}/events.csv", response_class=Response)
-def export_events(garden_id: int, user: CurrentUser, type: EventType | None = None):
-    """The whole history (or one type of event) as a CSV download."""
-    query, params = _query(garden_id, type, None)
+def export_events(
+    garden_id: int,
+    user: CurrentUser,
+    type: EventType | None = None,
+    bed: int | None = None,
+):
+    """The whole history (or one type of event, or one bed's) as a CSV download."""
+    query, params = _query(garden_id, type, bed)
     with connect(user) as db:
         _ = garden_or_404(db, garden_id)
         rows = db.execute(query, params).fetchall()
@@ -112,6 +117,12 @@ def export_events(garden_id: int, user: CurrentUser, type: EventType | None = No
         out.getvalue(),
         media_type="text/csv",
         headers={
-            "Content-Disposition": f'attachment; filename="aerobloom-{type or "all"}-events.csv"'
+            "Content-Disposition": f'attachment; filename="{_file_name(type, bed)}"'
         },
     )
+
+
+def _file_name(type: EventType | None, bed: int | None) -> str:
+    """Such as aerobloom-all-events.csv, or aerobloom-bed-3-water-events.csv."""
+    parts = ["aerobloom", *([f"bed-{bed}"] if bed else []), type or "all", "events"]
+    return "-".join(parts) + ".csv"

@@ -4,7 +4,7 @@ from datetime import datetime, time, timedelta
 from typing import Literal, cast
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from psycopg import sql
 from pydantic import BaseModel, Field, field_validator
 
@@ -63,6 +63,8 @@ class SavedReading(StoredReading):
 
 class GardenDevice(Device):
     last_seen_at: datetime | None
+    paired: bool  # it has a token that works; False once an owner revokes it
+    simulated: bool  # made by seed_sim_garden.py for the simulator
 
 
 class DevicePairing(BaseModel):
@@ -235,8 +237,11 @@ def reading_history(garden_id: int, user: CurrentUser, range: HistoryRange = "24
 def list_devices(garden_id: int, user: CurrentUser):
     with connect(user) as db:
         _ = garden_or_404(db, garden_id)
+    # As the backend, since members can't see even whether a device has a token
+    with connect() as db:
         rows = db.execute(
-            "SELECT id, name, kind, last_seen_at FROM devices WHERE garden_id = %s ORDER BY id",
+            """SELECT id, name, kind, last_seen_at, token_hash IS NOT NULL AS paired, simulated
+               FROM devices WHERE garden_id = %s ORDER BY id""",
             (garden_id,),
         ).fetchall()
     return [GardenDevice.model_validate(row) for row in rows]
@@ -256,3 +261,26 @@ def pair_device(garden_id: int, pairing: DevicePairing, user: CurrentUser):
     if issued is None:
         raise HTTPException(409, f"{pairing.device_id} is paired with another garden.")
     return issued
+
+
+@router.delete(
+    "/gardens/{garden_id}/devices/{device_id}/token",
+    status_code=204,
+    response_class=Response,
+)
+def revoke_device(garden_id: int, device_id: str, user: CurrentUser):
+    """Stop the device's token working, such as for a lost laptop. Owners only.
+
+    The device stays in the garden with its history and beds; pairing it again gives it a
+    new token.
+    """
+    with connect(user) as db:
+        require_owner(db, garden_id, "revoke devices")
+    with connect() as db:
+        revoked = db.execute(
+            "UPDATE devices SET token_hash = NULL WHERE id = %s AND garden_id = %s RETURNING id",
+            (device_id, garden_id),
+        ).fetchone()
+    if revoked is None:
+        raise HTTPException(404, f"Device {device_id} not found")
+    return Response(status_code=204)

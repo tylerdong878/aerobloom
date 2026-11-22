@@ -1,7 +1,6 @@
-import { Settings2Icon } from "lucide-react";
 import type { Metadata } from "next";
 
-import { ComingSoon } from "@/components/coming-soon";
+import { SettingsView } from "./settings-view";
 
 export const metadata: Metadata = {
   title: "Settings",
@@ -9,8 +8,8 @@ export const metadata: Metadata = {
 
 export default function SettingsPage() {
   return (
-    <ComingSoon icon={Settings2Icon} title="Settings">
-      The garden’s name and time zone, its members, and its devices, with pairing for owners. Pair devices with issue_device_token.py in app/backend for now.
-    </ComingSoon>
+    <div className="mx-auto w-full max-w-7xl">
+      <SettingsView />
+    </div>
   );
 }

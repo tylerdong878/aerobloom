@@ -4,8 +4,8 @@ FastAPI server for the dashboard.
 
 | Router | What it does |
 | --- | --- |
-| `gardens.py` | The gardens you're in, and starting one |
-| `monitoring.py` | Readings from the Caretaker ESP32, and pairing it with a garden |
+| `gardens.py` | The gardens you're in, starting one, renaming it, and its members (add by email, change roles, remove or leave; a garden always keeps an owner) |
+| `monitoring.py` | Readings from the Caretaker ESP32, and pairing devices with a garden or revoking their tokens |
 | `garden.py` | Beds (add, edit, delete), their sensor history, watering, the dashboard summary |
 | `inspections.py` | Inspection photos: SAM 3 finds the plants, the bed's plant type's analyses measure them, and the photo is kept with the results |
 | `plants.py` | The plant types a bed can grow, with the analyses each one's photos get |
@@ -54,11 +54,12 @@ uv run issue_device_token.py 1 caretaker-1                  # garden 1's Caretak
 uv run issue_device_token.py 1 ground-station --kind drone  # garden 1's drone laptop
 ```
 
-or, as the garden's owner, `POST /api/gardens/{id}/devices`
-(`{"device_id": "caretaker-1", "kind": "caretaker"}`). The token is shown only once. Pairing a
+or, as the garden's owner, from the dashboard's Settings page (`POST /api/gardens/{id}/devices`,
+`{"device_id": "caretaker-1", "kind": "caretaker"}`). The token is shown only once. Pairing a
 device again gives it a new token and the old one stops working, which is how you shut out
-a lost or leaked one. The local seed's devices use `abd_local_caretaker` and
-`abd_local_drone`.
+a lost or leaked one. Revoking it (`DELETE /api/gardens/{id}/devices/{device_id}/token`)
+stops its token working without a new one; the device keeps its history and beds until it's
+paired again. The local seed's devices use `abd_local_caretaker` and `abd_local_drone`.
 
 What each kind can do:
 
