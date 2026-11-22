@@ -62,3 +62,9 @@ def blank() -> np.ndarray:
 
 def scene(image: np.ndarray, found: dict[str, list[np.ndarray]]) -> Scene:
     return Scene(image, "plant", FakeSegmenter(found))
+
+
+def growing(image: np.ndarray, found: dict[str, list[np.ndarray]]) -> Scene:
+    """A scene where everything `found` is on a plant filling the photo, for analyses that
+    only count what's on a plant, such as fruit."""
+    return scene(image, {"plant": [np.ones(image.shape[:2], dtype=bool)], **found})

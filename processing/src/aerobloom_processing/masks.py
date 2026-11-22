@@ -1,4 +1,4 @@
-"""Helpers for boolean masks: combining them and tracing them as outlines."""
+"""Helpers for boolean masks: combining them, locating them, and tracing their outlines."""
 
 from collections.abc import Iterable
 
@@ -18,6 +18,25 @@ def union(masks: Iterable[np.ndarray], shape: tuple[int, ...]) -> np.ndarray:
     for mask in masks:
         combined |= mask
     return combined
+
+
+type Box = tuple[int, int, int, int]  # left, top, right, bottom, in pixels, inclusive
+
+
+def bounding_box(mask: np.ndarray) -> Box | None:
+    """The smallest box around the mask, or None for an empty one."""
+    ys, xs = np.nonzero(mask)
+    if xs.size == 0:
+        return None
+    return int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
+
+
+def centre(mask: np.ndarray) -> tuple[float, float] | None:
+    """The mask's centre of mass (x, y), or None for an empty one."""
+    ys, xs = np.nonzero(mask)
+    if xs.size == 0:
+        return None
+    return float(xs.mean()), float(ys.mean())
 
 
 def outline(mask: np.ndarray) -> Outline:

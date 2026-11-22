@@ -33,7 +33,7 @@ class FruitCount(Analysis):
         # Too small to be fruit: SAM 3's stray hits, and fruit too far off to make out
         regions = [
             Region(metric=METRIC, outline=masks.outline(found.mask))
-            for found in scene.find(self.fruit)
+            for found in scene.on_plants(self.fruit)
             if found.mask.sum() >= MIN_FRUIT_PIXELS
         ]
         note = None if regions else f"No {self.fruit} found in the photo."

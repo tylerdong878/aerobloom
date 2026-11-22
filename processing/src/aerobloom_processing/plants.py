@@ -110,3 +110,9 @@ PLANT_TYPES: dict[str, PlantType] = {
         OTHER,
     )
 }
+
+
+def plant_type(key: str) -> PlantType:
+    """The plant type with this key. One the catalog doesn't know (renamed, say, or written
+    straight to the database) is treated as Other rather than failing."""
+    return PLANT_TYPES.get(key, OTHER)

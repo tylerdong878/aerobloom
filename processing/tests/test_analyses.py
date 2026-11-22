@@ -9,6 +9,7 @@ from synthetic import (
     YELLOW_LEAF,
     FakeSegmenter,
     blank,
+    growing,
     place,
     rectangle,
     scene,
@@ -104,7 +105,9 @@ class TestRipeness:
             rectangle(image.shape, 50, 150, 50, 50),
         ]
 
-        result = Ripeness("tomato", TOMATO_STAGES).run(scene(image, {"tomato": fruit}))
+        result = Ripeness("tomato", TOMATO_STAGES).run(
+            growing(image, {"tomato": fruit})
+        )
 
         assert result.metrics == {"green": 2, "ripening": 0, "ripe": 1}
         assert sorted(r.metric for r in result.regions) == ["green", "green", "ripe"]
@@ -115,13 +118,13 @@ class TestRipeness:
         image[50:100, 75:100] = GREEN_FRUIT
 
         result = Ripeness("tomato", TOMATO_STAGES).run(
-            scene(image, {"tomato": [rectangle(image.shape, 50, 50, 50, 50)]})
+            growing(image, {"tomato": [rectangle(image.shape, 50, 50, 50, 50)]})
         )
 
         assert result.metrics["ripening"] == 1
 
     def test_no_fruit_is_zero_of_each_with_a_note(self):
-        result = Ripeness("tomato", TOMATO_STAGES).run(scene(blank(), {}))
+        result = Ripeness("tomato", TOMATO_STAGES).run(growing(blank(), {}))
 
         assert set(result.metrics.values()) == {0}
         assert result.note
@@ -154,10 +157,10 @@ class TestRipeness:
         berry = {"strawberry": [rectangle(image.shape, 50, 50, 50, 50)]}
 
         judged_on_hue = Ripeness("strawberry", STRAWBERRY_STAGES).run(
-            scene(image, berry)
+            growing(image, berry)
         )
         white_counts = Ripeness("strawberry", STRAWBERRY_STAGES, pale_unripe=True).run(
-            scene(image, berry)
+            growing(image, berry)
         )
 
         assert judged_on_hue.metrics["ripe"] == 1  # the white is left out
@@ -170,7 +173,7 @@ class TestRipeness:
         berry = {"strawberry": [rectangle(image.shape, 50, 50, 50, 50)]}
 
         result = Ripeness("strawberry", STRAWBERRY_STAGES, pale_unripe=True).run(
-            scene(image, berry)
+            growing(image, berry)
         )
 
         assert result.metrics["ripe"] == 1
@@ -181,14 +184,30 @@ class TestRipeness:
         pepper = [rectangle(image.shape, 50, 50, 50, 50)]
 
         as_tomato = Ripeness("pepper", PEPPER_STAGES).run(
-            scene(image, {"pepper": pepper})
+            growing(image, {"pepper": pepper})
         )
         as_pepper = Ripeness(
             "pepper", PEPPER_STAGES, turned_below=YELLOW_TURNED_BELOW
-        ).run(scene(image, {"pepper": pepper}))
+        ).run(growing(image, {"pepper": pepper}))
 
         assert as_tomato.metrics["green"] == 1
         assert as_pepper.metrics["ripe"] == 1
+
+    def test_only_fruit_on_a_plant_counts(self):
+        image = blank()
+        image[50:100, 50:100] = RED_FRUIT
+        image[50:100, 400:450] = RED_FRUIT  # in a basket beside the plant
+        found = {
+            "plant": [rectangle(image.shape, 20, 20, 150, 150)],
+            "tomato": [
+                rectangle(image.shape, 50, 50, 50, 50),
+                rectangle(image.shape, 400, 50, 50, 50),
+            ],
+        }
+
+        result = Ripeness("tomato", TOMATO_STAGES).run(scene(image, found))
+
+        assert result.metrics["ripe"] == 1
 
 
 class TestFruitCount:
@@ -200,7 +219,7 @@ class TestFruitCount:
         ]
 
         result = FruitCount("cucumber", "Cucumbers").run(
-            scene(image, {"cucumber": found})
+            growing(image, {"cucumber": found})
         )
 
         assert result.metrics == {"fruit": 2}
@@ -215,13 +234,13 @@ class TestFruitCount:
         ]
 
         result = FruitCount("cucumber", "Cucumbers").run(
-            scene(image, {"cucumber": found})
+            growing(image, {"cucumber": found})
         )
 
         assert result.metrics == {"fruit": 1}
 
     def test_none_found_is_zero_with_a_note(self):
-        result = FruitCount("cucumber", "Cucumbers").run(scene(blank(), {}))
+        result = FruitCount("cucumber", "Cucumbers").run(growing(blank(), {}))
 
         assert result.metrics == {"fruit": 0}
         assert result.note

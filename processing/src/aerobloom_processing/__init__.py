@@ -13,7 +13,7 @@ from .models import (
     Region,
 )
 from .pipeline import analyse_frame, iter_results, run
-from .plants import OTHER, PLANT_TYPES, PlantType
+from .plants import OTHER, PLANT_TYPES, PlantType, plant_type
 from .segment import CHECKPOINT, device, is_loaded
 from .segment import load as load_model
 
@@ -38,5 +38,6 @@ __all__ = [
     "is_loaded",
     "iter_results",
     "load_model",
+    "plant_type",
     "run",
 ]

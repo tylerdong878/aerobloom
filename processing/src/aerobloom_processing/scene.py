@@ -48,6 +48,22 @@ class Scene:
         """Every pixel of everything found for `prompt`, as one mask."""
         return masks.union((d.mask for d in self.find(prompt)), self.image.shape)
 
+    def on_plants(self, prompt: str) -> list[Detection]:
+        """What `find` finds for `prompt`, such as "tomato", that's on one of the plants:
+        its centre is inside a plant's bounding box. That leaves out a basket of picked
+        fruit, or anything else in the background. A box rather than the plant's mask,
+        as SAM 3 can leave the fruit out of the plant."""
+        boxes = [box for p in self.plants if (box := masks.bounding_box(p.mask))]
+
+        def on_a_plant(found: Detection) -> bool:
+            point = masks.centre(found.mask)
+            return point is not None and any(
+                left <= point[0] <= right and top <= point[1] <= bottom
+                for left, top, right, bottom in boxes
+            )
+
+        return [found for found in self.find(prompt) if on_a_plant(found)]
+
     @property
     def plants(self) -> list[Detection]:
         return self.find(self._plant_prompt)

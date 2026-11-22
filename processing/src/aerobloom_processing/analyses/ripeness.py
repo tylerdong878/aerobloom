@@ -90,7 +90,7 @@ class Ripeness(Analysis):
 
     def run(self, scene: Scene) -> AnalysisResult:
         regions = []
-        for fruit in scene.find(self.fruit):
+        for fruit in scene.on_plants(self.fruit):
             pixels = scene.colours(fruit.mask, pale=self.pale_unripe)
             if len(pixels) < MIN_FRUIT_PIXELS:
                 continue
