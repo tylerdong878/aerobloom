@@ -12,7 +12,7 @@ from aerobloom_interfaces.action import GoTo, InspectPlant
 from aerobloom_interfaces.msg import TagDetections, TelloState
 from aerobloom_interfaces.srv import StartRecording
 from ament_index_python.packages import get_package_share_directory
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.executors import ExternalShutdownException
@@ -42,6 +42,8 @@ DEFAULTS = {
     "takeoff_if_landed": True,
     "localization_topic": "",        # rtabmap_msgs/Info (/rtabmap/info): before flying off,
                                      # wait for RTAB-Map to localize on the map; "" skips it
+    "localization_fix_topic": "",    # geometry_msgs/PoseWithCovarianceStamped (the localizer's
+                                     # /localization/fix): any fix counts as localized
     "localization_max_age": 30.0,    # s since its last localization
     "recorder_required": True,       # false: fly the inspection without video (testing)
     "on_failure": "home",            # home: fly back and land; hover: stay for teleop
@@ -95,6 +97,9 @@ DEFAULTS = {
 STATES = ("TAKEOFF", "NAVIGATE", "VERIFY_TAG", "ALIGN", "RECORD_START", "PATTERN",
           "RECORD_STOP", "RETURN_TO_DOCK", "LAND", "DELIVER")
 DT = 0.1
+
+
+NO_TOF = 6553   # the Tello's ToF when it has no reading (landed)
 
 
 class Inspector(Node):
@@ -162,6 +167,9 @@ class Inspector(Node):
             from rtabmap_msgs.msg import Info
             self.create_subscription(Info, self.cfg_["localization_topic"],
                                      self.info_callback, 10)
+        if self.cfg_["localization_fix_topic"]:
+            self.create_subscription(PoseWithCovarianceStamped, self.cfg_["localization_fix_topic"],
+                                     self.fix_callback, 10)
         self.cmd_pub_ =self.create_publisher(Twist, "cmd_vel", 10)
         self.command_pub_ = self.create_publisher(String, "tello/command", 10)
         self.active_pub_ = self.create_publisher(Bool, "inspection/active", 10)
@@ -340,9 +348,12 @@ class Inspector(Node):
         if msg.loop_closure_id or msg.proximity_detection_id or tag:
             self.localized_at_ = time.monotonic()
 
+    def fix_callback(self, _msg):
+        self.localized_at_ = time.monotonic()
+
     def localized(self):
-        """RTAB-Map localized on the map within localization_max_age, or isn't asked."""
-        if not self.cfg("localization_topic"):
+        """Localized on the map within localization_max_age, or isn't asked."""
+        if not self.cfg("localization_topic") and not self.cfg("localization_fix_topic"):
             return True
         return (self.localized_at_ is not None
                 and time.monotonic() - self.localized_at_ < self.cfg("localization_max_age"))
@@ -357,7 +368,9 @@ class Inspector(Node):
         return None
 
     def flying(self):
-        return self.tello_ is not None and self.tello_[0].tof > self.cfg("landed_tof_cm")
+        # Landed, the real Tello's ToF reads 6553 (no reading), the sim's 10
+        return (self.tello_ is not None
+                and self.cfg("landed_tof_cm") < self.tello_[0].tof < NO_TOF)
 
     def pose(self):
         """(position, yaw, age in s) of base_link in map, or None if missing or stale."""
@@ -395,7 +408,7 @@ class Inspector(Node):
             # Up but not localized: flying anywhere, even home, would trust a pose that may
             # be wrong
             why = "no VSLAM pose" if self.pose() is None else (
-                f"RTAB-Map hasn't localized on the map in {self.cfg('localization_max_age'):.0f} s")
+                f"it hasn't localized on the map in {self.cfg('localization_max_age'):.0f} s")
             if self.takeoff_sent_:
                 # It took off from the dock and only hovered since, so land back on it
                 self.get_logger().error(f"Inspection stopped in TAKEOFF: {why}, landing")
@@ -443,8 +456,8 @@ class Inspector(Node):
         if not self.localized():
             if not self.waiting_:
                 self.waiting_ = True
-                self.get_logger().info("Waiting for RTAB-Map to localize on the map: it needs "
-                                       "to see something mapped, or a checkpoint tag")
+                self.get_logger().info("Waiting to localize on the map: it needs to see "
+                                       "something mapped or a tag, or a 2D Pose Estimate in RViz")
             return
         self.dock_ = self.dock_pose(pose)
         skip = self.cfg("skip_to").upper()
@@ -632,7 +645,7 @@ class Inspector(Node):
         points = in_map([o for o, _ in offsets], pose[0], pose[1])
         self.lift_ = 0.0
         tof = self.tello_[0].tof if self.tello_ else None
-        if tof is not None:
+        if tof is not None and tof < NO_TOF:
             # Keep min_tof_cm above the ground under the drone, as its ToF measures it
             up = lift(points[:, 2].min(), pose[0][2] - tof / 100.0,
                       c["pattern.min_tof_cm"] / 100.0, c["pattern.max_lift_cm"] / 100.0)

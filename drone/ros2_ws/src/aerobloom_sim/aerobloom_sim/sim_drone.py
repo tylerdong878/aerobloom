@@ -18,7 +18,8 @@ class SimDrone(CameraFeedPublisher):
     """camera_feed_publisher flying the simulator: the same camera, tello/state, cmd_vel and
     tello/command, plus where the drone really is.
 
-        map -> base_link   tf, the true pose, standing in for VSLAM (publish_tf)
+        map -> base_link   tf, the true pose, standing in for VSLAM (publish_tf; tf_parent
+                           odom: as odometry, for mapping with true poses)
         map -> tag_<id>    static tf for each tag in tag_poses_file, all in one message:
                            separate static publishers can take seconds to be discovered
         sim/pose           geometry_msgs/PoseStamped, the same, always: to compare VSLAM against
@@ -33,9 +34,11 @@ garden node); without it, a summer day.
     def __init__(self):
         super().__init__()
         self.declare_parameter("publish_tf", True)
+        self.declare_parameter("tf_parent", "map")
         self.declare_parameter("pose_rate", 30.0)
         self.declare_parameter("tag_poses_file", "")
         self.publish_tf_ = self.get_parameter("publish_tf").value
+        self.tf_parent_ = self.get_parameter("tf_parent").value
         self.tf_ = TransformBroadcaster(self)
         self.pose_pub_ = self.create_publisher(PoseStamped, "sim/pose", 10)
         self.create_timer(1.0 / self.get_parameter("pose_rate").value, self.pose_callback)
@@ -73,7 +76,7 @@ garden node); without it, a summer day.
         qz, qw = math.sin(yaw / 2), math.cos(yaw / 2)
         if self.publish_tf_:
             tf = TransformStamped()
-            tf.header.stamp, tf.header.frame_id, tf.child_frame_id = stamp, "map", "base_link"
+            tf.header.stamp, tf.header.frame_id, tf.child_frame_id = stamp, self.tf_parent_, "base_link"
             tf.transform.translation.x, tf.transform.translation.y = x, y
             tf.transform.translation.z = z
             tf.transform.rotation.z, tf.transform.rotation.w = qz, qw
