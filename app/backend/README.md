@@ -4,14 +4,15 @@ FastAPI server for the dashboard.
 
 | Router | What it does |
 | --- | --- |
-| `gardens.py` | The gardens you're in, and starting one |
-| `monitoring.py` | Readings from the Caretaker ESP32, and pairing it with a garden |
+| `gardens.py` | The gardens you're in, starting one, renaming it, and its members (add by email, change roles, remove or leave; a garden always keeps an owner) |
+| `monitoring.py` | Readings from the Caretaker ESP32, and pairing devices with a garden or revoking their tokens |
 | `garden.py` | Beds (add, edit, delete), their sensor history, watering, the dashboard summary |
-| `inspections.py` | Inspection photos: SAM 3 finds the plants, the photo is kept with their outlines |
+| `inspections.py` | Inspection photos: SAM 3 finds the plants, the bed's plant type's analyses measure them, and the photo is kept with the results |
+| `plants.py` | The plant types a bed can grow, with the analyses each one's photos get |
 | `drone.py` | The drone camera: the bridge streams in over a WebSocket, the dashboard watches it as MJPEG |
 | `schedule.py` | Watering mode, rules and inspection flights |
 | `activity.py` | The history log and its CSV export |
-| `processing.py` | Plant detection on an uploaded frame (SAM 3), and whether the model is ready |
+| `processing.py` | Analysing an uploaded frame without saving it, and whether SAM 3 is ready |
 
 ## Running
 
@@ -53,11 +54,12 @@ uv run issue_device_token.py 1 caretaker-1                  # garden 1's Caretak
 uv run issue_device_token.py 1 ground-station --kind drone  # garden 1's drone laptop
 ```
 
-or, as the garden's owner, `POST /api/gardens/{id}/devices`
-(`{"device_id": "caretaker-1", "kind": "caretaker"}`). The token is shown only once. Pairing a
+or, as the garden's owner, from the dashboard's Settings page (`POST /api/gardens/{id}/devices`,
+`{"device_id": "caretaker-1", "kind": "caretaker"}`). The token is shown only once. Pairing a
 device again gives it a new token and the old one stops working, which is how you shut out
-a lost or leaked one. The local seed's devices use `abd_local_caretaker` and
-`abd_local_drone`.
+a lost or leaked one. Revoking it (`DELETE /api/gardens/{id}/devices/{device_id}/token`)
+stops its token working without a new one; the device keeps its history and beds until it's
+paired again. The local seed's devices use `abd_local_caretaker` and `abd_local_drone`.
 
 What each kind can do:
 
@@ -112,9 +114,11 @@ the run's `moisture_after` in `watering_runs`. A command the Caretaker doesn't p
 
 ## Inspection photos
 
-`POST /api/beds/{id}/inspections` takes a photo, runs SAM 3 from the `processing` package
-on it, stores the photo in Supabase Storage and the plant outlines in the database (see
-`processing/README.md`). Photos only come from the drone: its ground station uploads them
+`POST /api/beds/{id}/inspections` takes a photo, finds the plants with SAM 3 and runs the
+analyses for the bed's plant type (`beds.plant`), all from the `processing` package. The
+photo goes to Supabase Storage; the plant outlines and each analysis's results
+(`inspections.analyses`) go in the database. See `processing/README.md` for the plant types
+and analyses. Photos only come from the drone: its ground station uploads them
 here after a flight with the drone's device token, and `POST /api/drone/photo` (below)
 inspects the live camera's frame. People can't upload their own. To try it from the
 command line, use the local seed's drone token:

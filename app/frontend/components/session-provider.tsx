@@ -23,6 +23,8 @@ type SessionContext = {
   chooseGarden: (id: number) => void;
   /** Shows the new-garden form in place of the page. */
   newGarden: () => void;
+  /** Loads the gardens again, such as after renaming or leaving one. */
+  refreshGardens: () => void;
   signOut: () => Promise<void>;
 };
 
@@ -127,7 +129,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const garden = gardens.find((candidate) => candidate.id === chosenId) ?? gardens[0];
   return (
     <Context.Provider
-      value={{ session, gardens, garden, chooseGarden, newGarden: () => setCreating(true), signOut }}
+      value={{
+        session,
+        gardens,
+        garden,
+        chooseGarden,
+        newGarden: () => setCreating(true),
+        // The current gardens stay up while they reload, so the page doesn't flash
+        refreshGardens: () => setAttempt((current) => current + 1),
+        signOut,
+      }}
     >
       {children}
     </Context.Provider>

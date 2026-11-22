@@ -1,7 +1,7 @@
 [project]
 name = "aerobloom-processing"
 version = "0.1.0"
-description = "Plant health analysis for drone photos and videos"
+description = "Plant analysis for drone photos and videos"
 readme = "README.md"
 authors = [
     { name = "Bruvato", email = "ray01778@gmail.com" }
@@ -27,5 +27,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "pytest>=9.2.0",
     "ruff>=0.17.2",
 ]

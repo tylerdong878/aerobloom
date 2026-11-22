@@ -34,10 +34,11 @@ photo URLs also work from a phone.
 | `/login` | Sign in or create an account (the shadcn login-03 block) |
 | `/` Overview | Garden map (add, edit, delete beds; the home pad says where the drone is), the selected bed's soil moisture, last inspection and the Caretaker's air and light readings, watering it by hand once its Caretaker reports a pump, the drone camera with flying to it, inspection photos with SAM 3 plant outlines, the schedule in a line (opens Schedule), recent activity |
 | `/sensors` | The Caretaker's air and light over 24 h, 7 days or 30 days: temperature and humidity (average with the low-to-high band), pressure, light, a spectrum heatmap, and a table view. `/monitoring` redirects here |
-| `/beds/[id]?range=7d\|30d\|90d` | One bed over the range: its inspection photos with plant outlines and a photo timeline, plants found per inspection (click a point to open its photo), soil moisture against its threshold with each watering marked. The bed's name is a menu for switching beds or adding one. `/beds` opens the bed looked at last |
+| `/beds/[id]?range=7d\|30d\|90d` | One bed over the range: its inspection photos with plant outlines and a photo timeline, plants found per inspection (click a point to open its photo), soil moisture against its threshold with each watering marked, and a card per analysis of the bed's plant type (for tomatoes: canopy area, leaf colour and ripeness, with each tomato outlined in the photo by stage; cucumbers get a fruit count instead of ripeness). The cards are drawn from how the backend describes each analysis, so a new one needs no frontend change. The bed's name is a menu for switching beds or adding one. `/beds` opens the bed looked at last |
 | `/schedule` | When to water (when soil is dry, or at set times on chosen days), quiet hours and runs a day, each bed's threshold and pump time, inspection flights, and this week's waterings, done and planned. Saved together from a bar that shows while there are changes. Members change only their beds' watering |
 | `/drone` | The garden's drone: live camera, flying to a bed to inspect it (with each step's progress), a photo from where it is, and every flight it has flown. Overview has the same camera card for the selected bed |
-| `/activity`, `/settings` | Placeholders for now, each saying what it will show |
+| `/activity` | The garden's whole history, newest first: inspections, watering, flights and alerts, filtered by type and bed, with a CSV download of what's shown |
+| `/settings` | The garden's name and time zone; its members (owners add people by email and change roles, anyone can leave); its devices (owners pair one and see its token once, give it a new token, or revoke it); and whether SAM 3 is ready to analyse photos. Members see it all but change only their own membership |
 
 Every page but `/login` sits in `app/(app)/`, whose layout adds the sidebar (from the
 shadcn dashboard-01 block): the garden switcher, the pages, and the signed-in user. It
@@ -64,7 +65,10 @@ and `tsc` points at anything that needs updating. Calls return `{ data }` or thr
 
 Styling is plain shadcn/ui with its neutral theme (`app/globals.css`). The sensor charts use
 `--viz-series` and the `--viz-heat-1..7` ramp from the same file, checked for contrast and
-colour-blind safety on both themes' cards.
+colour-blind safety on both themes' cards. Analysis metrics are drawn in
+`--viz-<analysis>-<metric>` (such as `--viz-ripeness-ripe`) where their colour means
+something, and otherwise in the categorical `--viz-cat-1..8` by position (`lib/analyses.ts`);
+all were validated the same way.
 
 ## Backend contract
 
@@ -72,6 +76,7 @@ colour-blind safety on both themes' cards.
 | --- | --- |
 | `GET/POST /api/gardens` | Done |
 | `GET/POST /api/gardens/{id}/beds`, `PATCH/DELETE /api/beds/{id}` | Done |
+| `GET /api/plants` | Done. The plant types for the bed form's picker, and the analyses each one's photos get |
 | `GET /api/beds/{id}/inspections`, `DELETE /api/inspections/{id}` | Done. Photos come from the drone (its ground station posts them) and go through SAM 3 on the backend; needs the Hugging Face setup in `app/backend/README.md` |
 | `GET/PUT /api/gardens/{id}/schedule`, `GET /api/gardens/{id}/events` | Done. The schedule is saved, but nothing runs it until the pump and drone are connected |
 | `GET /api/gardens/{id}/readings/latest` | Done. BME280 and AS7341 readings from the Caretaker |

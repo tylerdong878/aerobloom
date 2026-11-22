@@ -20,9 +20,9 @@ from devices import issue_token
 from routers.garden import GRID_COLUMNS
 
 GARDEN_NAME = "Simulation"
-# (crop, plants), one per sim bed, in the sim's order. Bed 5 doesn't water itself, so it
+# (plant type, plants), one per sim bed, in the sim's order. Bed 5 doesn't water itself, so it
 # dries out and shows the dry alert and watering by hand.
-BEDS = [("Flower", 12), ("Tomato", 12), ("Lettuce", 12), ("Tomato", 14), ("Lettuce", 10)]
+BEDS = [("flower", 12), ("tomato", 12), ("lettuce", 12), ("tomato", 14), ("lettuce", 10)]
 FIRST_TAG = 20
 OUT = Path(__file__).resolve().parents[2] / "sim" / "garden.json"
 
@@ -42,14 +42,14 @@ def main():
         garden_id = _garden(db, user["id"])
         beds: dict[str, int] = {}
         caretakers: dict[str, str] = {}
-        for number, (crop, plants) in enumerate(BEDS, start=1):
+        for number, (plant, plants) in enumerate(BEDS, start=1):
             # The sim's Caretakers call themselves caretaker_bed_<n>; the backend goes by the token
             device_id = f"sim-{garden_id}-bed-{number}"
             issued = issue_token(db, garden_id, device_id, f"Sim Caretaker {number}", "caretaker")
             if issued is None:
                 sys.exit(f"{device_id} is paired with another garden.")
             caretakers[f"caretaker_bed_{number}"] = issued.token
-            beds[f"plant_{number}"] = _bed(db, garden_id, number, crop, plants, device_id)
+            beds[f"plant_{number}"] = _bed(db, garden_id, number, plant, plants, device_id)
         drone = issue_token(db, garden_id, f"sim-{garden_id}-drone", "Sim drone", "drone")
         if drone is None:
             sys.exit("The sim drone is paired with another garden.")
@@ -82,23 +82,23 @@ def _garden(db: Db, user_id: object) -> int:
     return created["id"]
 
 
-def _bed(db: Db, garden_id: int, number: int, crop: str, plants: int, device_id: str) -> int:
+def _bed(db: Db, garden_id: int, number: int, plant: str, plants: int, device_id: str) -> int:
     """The sim bed's id, made or updated to match the sim (found by its tag)."""
     tag = FIRST_TAG + number - 1
     row, col = divmod(number - 1, GRID_COLUMNS)
     found = db.execute(
         "SELECT id FROM beds WHERE garden_id = %s AND marker_id = %s", (garden_id, tag)
     ).fetchone()
-    values = (crop, plants, number <= 4, f"plant_{number}", device_id, row, col)
+    values = (plant, plants, number <= 4, f"plant_{number}", device_id, row, col)
     if found:
         _ = db.execute(
-            """UPDATE beds SET crop = %s, plant_count = %s, auto_water = %s, waypoint = %s,
+            """UPDATE beds SET plant = %s, plant_count = %s, auto_water = %s, waypoint = %s,
                                device_id = %s, row = %s, col = %s WHERE id = %s""",
             (*values, found["id"]),
         )
         return found["id"]
     created = db.execute(
-        """INSERT INTO beds (crop, plant_count, auto_water, waypoint, device_id, row, col,
+        """INSERT INTO beds (plant, plant_count, auto_water, waypoint, device_id, row, col,
                              garden_id, marker_id, threshold_pct, water_seconds)
            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 30, 40) RETURNING id""",
         (*values, garden_id, tag),

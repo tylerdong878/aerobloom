@@ -55,7 +55,7 @@ export function PlantPanel({
     <Card>
       <CardHeader>
         <CardTitle className="text-lg">
-          {bed.crop}{" "}
+          {bed.plant_name}{" "}
           <span className="text-sm font-normal text-muted-foreground">Bed {bed.id}</span>
         </CardTitle>
         <CardDescription>{details.join(" · ")}</CardDescription>

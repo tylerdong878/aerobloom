@@ -3,15 +3,17 @@
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal, LiteralString
 
+from aerobloom_processing import plant_type
 from fastapi import APIRouter, HTTPException, Query, Response
 from psycopg import sql
 from psycopg.rows import DictRow
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 import storage
 import watering
 from auth import CurrentUser
 from database import Db, connect
+from routers.plants import PlantKey
 from routers.schedule import garden_zone, load_settings, next_flight
 
 router = APIRouter(prefix="/api", tags=["garden"])
@@ -28,7 +30,7 @@ class BedFields(BaseModel):
     # generated TypeScript types say so.
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    crop: str = Field(min_length=1, max_length=40)
+    plant: PlantKey  # what grows here, which decides how its photos are analysed
     planted_on: date | None = None
     plant_count: int = Field(1, ge=1, le=99)
     threshold_pct: int = Field(30, ge=5, le=80)
@@ -43,7 +45,7 @@ class BedFields(BaseModel):
 
 
 class BedUpdate(BaseModel):
-    crop: str | None = Field(None, min_length=1, max_length=40)
+    plant: PlantKey | None = None
     planted_on: date | None = None
     plant_count: int | None = Field(None, ge=1, le=99)
     threshold_pct: int | None = Field(None, ge=5, le=80)
@@ -61,6 +63,12 @@ class Bed(BedFields):
     col: int
     x_m: float | None
     y_m: float | None
+
+    @computed_field
+    @property
+    def plant_name(self) -> str:
+        """The plant type's name, such as "Tomato", for showing the bed."""
+        return plant_type(self.plant).name
 
 
 class BedSnapshot(Bed):
@@ -202,12 +210,12 @@ def create_bed(garden_id: int, fields: BedFields, user: CurrentUser):
         _check_marker(db, garden_id, fields.marker_id, None)
         _check_device(db, garden_id, fields.device_id)
         created = db.execute(
-            """INSERT INTO beds (garden_id, crop, planted_on, plant_count, threshold_pct, water_seconds,
+            """INSERT INTO beds (garden_id, plant, planted_on, plant_count, threshold_pct, water_seconds,
                                  auto_water, waypoint, marker_id, device_id, row, col)
                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
             (
                 garden_id,
-                fields.crop.strip(),
+                fields.plant,
                 fields.planted_on,
                 fields.plant_count,
                 fields.threshold_pct,
@@ -260,8 +268,6 @@ def update_bed(bed_id: int, update: BedUpdate, user: CurrentUser):
     with connect(user) as db:
         bed = bed_or_404(db, bed_id)
         if changes:
-            if changes.get("crop"):
-                changes["crop"] = changes["crop"].strip()
             if "waypoint" in changes:
                 changes["waypoint"] = changes["waypoint"] or None
             if "marker_id" in changes:

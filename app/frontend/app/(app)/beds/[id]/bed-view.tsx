@@ -16,6 +16,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { analysesOf } from "@/lib/analyses";
 import {
   gardenBedReadings,
   gardenBedWatering,
@@ -23,17 +24,22 @@ import {
   gardenListBeds,
   inspectionsBedInspections,
   inspectionsDeleteInspection,
+  plantsListPlantTypes,
 } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
 import { saveLastBed } from "../last-bed";
+import { AnalysisCards } from "./analysis-cards";
 import { BedPicker } from "./bed-picker";
 import { MoistureChart } from "./moisture-chart";
 import { PhotoTimeline } from "./photo-timeline";
-import { PlantCountChart } from "./plant-count-chart";
 import { BED_RANGES, type BedRange, dayAxis } from "./time";
+import { TrendCard } from "./trend-card";
 
-/** One bed over time: its photos with plant outlines, plant count, and moisture against waterings. */
+/**
+ * One bed over time: its photos with plant outlines, plant count, moisture against
+ * waterings, and whatever its plant type's analyses measure in the photos.
+ */
 export function BedView({ bedId, initialRange }: { bedId: number; initialRange: BedRange }) {
   const router = useRouter();
   const { garden, gardens, chooseGarden } = useSession();
@@ -57,6 +63,7 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
   );
   const readings = useFetch(() => gardenBedReadings({ path: { bed_id: bedId }, query: { days } }), [bedId, days]);
   const waterings = useFetch(() => gardenBedWatering({ path: { bed_id: bedId }, query: { days } }), [bedId, days]);
+  const plantTypes = useFetch(() => plantsListPlantTypes(), []);
 
   // So Beds opens on this one next time
   const bedGarden = bed.data?.garden_id;
@@ -130,6 +137,7 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
   }
 
   const current = bed.data;
+  const analyses = analysesOf(plantTypes.data, current.plant);
   const look = statusLook(bedStatus(current));
   const details = [
     `${current.plant_count} ${current.plant_count === 1 ? "plant" : "plants"} planted`,
@@ -189,6 +197,7 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
           inspections={photos.data === undefined ? undefined : newestFirst}
           index={shownIndex}
           onIndexChange={(index) => setSelectedId(newestFirst[index]?.id ?? null)}
+          analyses={analyses}
           uploading={false}
           error={photos.error}
           now={now}
@@ -201,7 +210,18 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
         <div className="flex min-w-0 flex-col gap-4">
           {axis ? (
             <>
-              <PlantCountChart photos={oldestFirst} axis={axis} selectedId={shownId} onSelect={setSelectedId} />
+              <TrendCard
+                title="Plants found"
+                points={oldestFirst.map((photo) => ({
+                  t: Date.parse(photo.ts),
+                  value: photo.plant_count ?? photo.plants.length,
+                  id: photo.id,
+                }))}
+                format={(count) => String(count)}
+                axis={axis}
+                selectedId={shownId}
+                onSelect={setSelectedId}
+              />
               <MoistureChart
                 readings={readings.data ?? []}
                 waterings={waterings.data ?? []}
@@ -214,6 +234,21 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
           )}
         </div>
       </div>
+
+      {axis && analyses.length > 0 && (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {analyses.map((analysis) => (
+            <AnalysisCards
+              key={analysis.key}
+              analysis={analysis}
+              photos={oldestFirst}
+              axis={axis}
+              selectedId={shownId}
+              onSelect={setSelectedId}
+            />
+          ))}
+        </div>
+      )}
 
       {axis && oldestFirst.length > 0 && (
         <Card size="sm">

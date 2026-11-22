@@ -24,6 +24,7 @@ import {
   monitoringListDevices,
 } from "@/lib/client";
 
+import { PlantPicker } from "./plant-picker";
 import { messageOf, useFetch } from "./use-fetch";
 
 // New beds start with the backend's watering defaults; change them in the watering schedule.
@@ -43,7 +44,7 @@ export function BedForm({
   onSaved: (bed: BedSnapshot) => void;
   onDeleted: (id: number) => void;
 }) {
-  const [crop, setCrop] = useState(bed?.crop ?? "");
+  const [plant, setPlant] = useState(bed?.plant ?? "");
   const [plantCount, setPlantCount] = useState(String(bed?.plant_count ?? 3));
   const [plantedOn, setPlantedOn] = useState(bed?.planted_on ?? "");
   const [waypoint, setWaypoint] = useState(bed?.waypoint ?? "");
@@ -62,7 +63,7 @@ export function BedForm({
     setBusy(true);
     setError(null);
     const fields = {
-      crop: crop.trim(),
+      plant,
       plant_count: Number(plantCount),
       planted_on: plantedOn || null,
       waypoint: waypoint.trim() || null,
@@ -112,15 +113,8 @@ export function BedForm({
 
           <div className="flex flex-col gap-4 px-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="bed-crop">Crop</Label>
-              <Input
-                id="bed-crop"
-                value={crop}
-                onChange={(event) => setCrop(event.target.value)}
-                placeholder="Tomato"
-                maxLength={40}
-                required
-              />
+              <Label htmlFor="bed-plant">Plant</Label>
+              <PlantPicker id="bed-plant" value={plant} onChange={setPlant} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1.5">
@@ -206,14 +200,14 @@ export function BedForm({
           </div>
 
           <SheetFooter>
-            <Button type="submit" disabled={busy || !crop.trim()}>
+            <Button type="submit" disabled={busy || !plant}>
               {bed ? "Save changes" : "Add bed"}
             </Button>
             {bed &&
               (confirmingDelete ? (
                 <div className="flex flex-col gap-2 rounded-lg border p-3">
                   <p className="text-sm">
-                    Delete {bed.crop} (bed {bed.id}) with its inspection photos? History
+                    Delete {bed.plant_name} (bed {bed.id}) with its inspection photos? History
                     entries stay.
                   </p>
                   <div className="flex gap-2">

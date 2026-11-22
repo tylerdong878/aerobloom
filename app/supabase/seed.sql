@@ -36,19 +36,19 @@ insert into gardens (name, created_by) values
 insert into garden_members (garden_id, user_id, role)
 select id, '00000000-0000-4000-a000-000000000002', 'member' from gardens where name = 'Demo garden';
 
-insert into beds (garden_id, crop, planted_on, plant_count, threshold_pct, water_seconds, auto_water, waypoint, marker_id, row, col, x_m, y_m)
-select g.id, b.crop, current_date - b.age_days, b.plant_count, 30, b.water_seconds, b.auto_water,
+insert into beds (garden_id, plant, planted_on, plant_count, threshold_pct, water_seconds, auto_water, waypoint, marker_id, row, col, x_m, y_m)
+select g.id, b.plant, current_date - b.age_days, b.plant_count, 30, b.water_seconds, b.auto_water,
        'bed_' || b.n, b.n, (b.n - 1) / 3, (b.n - 1) % 3, b.x_m, b.y_m
 from gardens g, (values
-    (1, 'Tomato', 48, 4, 45, true, 1.0, 1.5),
-    (2, 'Basil', 30, 6, 25, true, 2.5, 1.5),
-    (3, 'Lettuce', 21, 8, 30, false, 4.0, 1.5),
-    (4, 'Pepper', 40, 3, 40, false, 1.0, 3.0)
-) as b (n, crop, age_days, plant_count, water_seconds, auto_water, x_m, y_m)
+    (1, 'tomato', 48, 4, 45, true, 1.0, 1.5),
+    (2, 'basil', 30, 6, 25, true, 2.5, 1.5),
+    (3, 'lettuce', 21, 8, 30, false, 4.0, 1.5),
+    (4, 'pepper', 40, 3, 40, false, 1.0, 3.0)
+) as b (n, plant, age_days, plant_count, water_seconds, auto_water, x_m, y_m)
 where g.name = 'Demo garden';
 
-insert into beds (garden_id, crop, plant_count, threshold_pct, water_seconds, row, col)
-select id, 'Mint', 2, 35, 20, 0, 0 from gardens where name = 'Balcony';
+insert into beds (garden_id, plant, plant_count, threshold_pct, water_seconds, row, col)
+select id, 'mint', 2, 35, 20, 0, 0 from gardens where name = 'Balcony';
 
 update watering_settings set mode = 'smart', max_runs_per_day = 2
 where garden_id = (select id from gardens where name = 'Demo garden');
@@ -134,7 +134,7 @@ from command;
 
 insert into events (garden_id, ts, type, bed_id, actor, detail, result)
 select w.garden_id, w.ts, 'water', w.bed_id, w.requested_by,
-       format('%s for %s s (%s L), %s', b.crop, w.seconds, w.liters, w.trigger), 'Watered'
+       format('%s for %s s (%s L), %s', initcap(b.plant), w.seconds, w.liters, w.trigger), 'Watered'
 from watering_runs w join beds b on b.id = w.bed_id;
 
 
@@ -180,7 +180,7 @@ select garden_id, 'upload', id, format('%s/uploads/%s.jpg', garden_id, gen_rando
        'image/jpeg', 410000, 1600, 1200, 'IMG_2041.jpg', now() - interval '3 hours'
 from beds where waypoint = 'bed_4';
 
--- SAM 3's findings for each photo: one box-shaped outline per plant, spread across the frame
+-- What SAM 3 found in each photo: one box-shaped outline per plant, spread across the frame
 insert into inspections (garden_id, bed_id, flight_id, media_id, ts, model, model_version, plant_count, plants)
 select m.garden_id, m.bed_id, m.flight_id, m.id, m.captured_at + interval '1 second', 'sam3', 'facebook/sam3',
        b.plant_count, plants.list
@@ -197,6 +197,39 @@ join beds b on b.id = m.bed_id,
               lateral (select (i * m.width / b.plant_count + size.w / 4)::int as x, (m.height / 3)::int as y) as pos
      ) as plants
 where m.kind in ('bed_photo', 'upload');
+
+-- A month of weekly photos of the tomato bed, with what its plant type's analyses measured:
+-- the canopy filling out, a little yellowing creeping in, and the fruit ripening. (The
+-- photo from its flight above has no analyses, like one taken before they existed.)
+with week (weeks_ago, canopy_cm2, green_pct, yellow_pct, discoloured_pct, green, ripening, ripe) as (values
+    (5,  820, 95.1, 3.2, 1.7, 2, 0, 0),
+    (4, 1240, 96.0, 2.6, 1.4, 6, 0, 0),
+    (3, 1710, 94.8, 3.9, 1.3, 8, 2, 0),
+    (2, 2050, 92.5, 5.6, 1.9, 7, 3, 1),
+    (1, 2380, 90.3, 7.4, 2.3, 4, 2, 5)
+), photo as (
+    insert into media (garden_id, kind, bed_id, storage_path, content_type, bytes, width, height, source, captured_at)
+    select b.garden_id, 'bed_photo', b.id, format('%s/beds/%s/%s.jpg', b.garden_id, b.id, gen_random_uuid()),
+           'image/jpeg', 240000, 960, 720, format('week-%s.jpg', 6 - w.weeks_ago),
+           now() - make_interval(days => 7 * w.weeks_ago)
+    from beds b, week w where b.waypoint = 'bed_1'
+    returning id, garden_id, bed_id, source, captured_at
+)
+insert into inspections (garden_id, bed_id, media_id, ts, model, model_version, plant_count, plants,
+                         scale_mm_per_px, analyses)
+select p.garden_id, p.bed_id, p.id, p.captured_at + interval '1 second', 'sam3', 'facebook/sam3', 1,
+       '[{"outline": [[[180, 90], [780, 90], [780, 680], [180, 680]]], "confidence": 0.93}]',
+       1.05,
+       jsonb_build_object(
+           'canopy_area', jsonb_build_object('version', 1, 'regions', '[]'::jsonb, 'note', null,
+               'metrics', jsonb_build_object('canopy_cm2', w.canopy_cm2)),
+           'leaf_colour', jsonb_build_object('version', 1, 'regions', '[]'::jsonb, 'note', null,
+               'metrics', jsonb_build_object('green_pct', w.green_pct, 'yellow_pct', w.yellow_pct,
+                                             'discoloured_pct', w.discoloured_pct)),
+           'ripeness', jsonb_build_object('version', 1, 'regions', '[]'::jsonb, 'note', null,
+               'metrics', jsonb_build_object('green', w.green, 'ripening', w.ripening, 'ripe', w.ripe)))
+from photo p
+join week w on p.source = format('week-%s.jpg', 6 - w.weeks_ago);
 
 insert into events (garden_id, ts, type, bed_id, actor, detail, result)
 select i.garden_id, i.ts, 'inspect', i.bed_id, null,

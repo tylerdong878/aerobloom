@@ -10,63 +10,49 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import frames, segment
+from . import frames, masks
 from .frames import Frame
 from .models import BoundingBox, FrameResult, InspectionResult, Plant
-from .segment import DEFAULT_PROMPT, Detection
-
-# How far, in pixels, a simplified outline may stray from the mask edge. Invisible on
-# screen, and cuts the points sent per plant several-fold.
-OUTLINE_TOLERANCE_PX = 1.5
+from .plants import OTHER, PlantType
+from .scene import Scene
+from .segment import Detection
 
 
 def run(
-    inputs: Iterable[Path], frame_interval_s: float = 1.0, prompt: str = DEFAULT_PROMPT
+    inputs: Iterable[Path], plant: PlantType = OTHER, frame_interval_s: float = 1.0
 ) -> InspectionResult:
     """Analyse photos, videos and folders of them."""
-    return InspectionResult(frames=list(iter_results(inputs, frame_interval_s, prompt)))
+    return InspectionResult(frames=list(iter_results(inputs, plant, frame_interval_s)))
 
 
 def iter_results(
-    inputs: Iterable[Path], frame_interval_s: float = 1.0, prompt: str = DEFAULT_PROMPT
+    inputs: Iterable[Path], plant: PlantType = OTHER, frame_interval_s: float = 1.0
 ) -> Iterator[FrameResult]:
     """Like `run`, but yields each frame's result as soon as it's ready."""
     for frame in frames.load(inputs, frame_interval_s):
-        yield analyse_frame(frame, prompt)
+        yield analyse_frame(frame, plant)
 
 
-def analyse_frame(frame: Frame, prompt: str = DEFAULT_PROMPT) -> FrameResult:
-    """Analyse one frame. Use this directly for live frames, such as from ROS or a camera.
-
-    `prompt` is what SAM 3 looks for, such as "plant" or "tomato plant".
-    """
-    detections = segment.find_plants(frame.image, prompt)
+def analyse_frame(frame: Frame, plant: PlantType = OTHER) -> FrameResult:
+    """Find the plants in one frame and run the plant type's analyses on it. Use this
+    directly for live frames, such as from ROS or a camera."""
+    scene = Scene(frame.image, plant.prompt)
     height, width = frame.image.shape[:2]
     return FrameResult(
         meta=frame.meta,
         width=width,
         height=height,
-        plants=[_to_plant(detection) for detection in detections],
+        plants=[_to_plant(detection) for detection in scene.plants],
+        scale_mm_per_px=scene.mm_per_px,
+        analyses={analysis.key: analysis.run(scene) for analysis in plant.analyses},
     )
 
 
 def _to_plant(detection: Detection) -> Plant:
-    mask = detection.mask.astype(np.uint8)
-    x, y, width, height = cv2.boundingRect(mask)
+    x, y, width, height = cv2.boundingRect(detection.mask.astype(np.uint8))
     return Plant(
         bbox=BoundingBox(x=x, y=y, width=width, height=height),
-        outline=_outline(mask),
+        outline=masks.outline(detection.mask),
         area_frac=float(detection.mask.mean()),
         confidence=detection.confidence,
     )
-
-
-def _outline(mask: np.ndarray) -> list[list[tuple[int, int]]]:
-    """The mask's outer edges as simplified polygons, skipping specks too small to draw."""
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    polygons = (cv2.approxPolyDP(c, OUTLINE_TOLERANCE_PX, closed=True) for c in contours)
-    return [
-        [(int(x), int(y)) for x, y in polygon.reshape(-1, 2)]
-        for polygon in polygons
-        if len(polygon) >= 3
-    ]

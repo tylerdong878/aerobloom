@@ -53,7 +53,7 @@ export function DroneView() {
   const list = beds.data ?? [];
   const bedId = (list.find((bed) => bed.id === chosenId) ?? list[0])?.id ?? null;
   const inspection = useInspection(() => {});
-  const crop = new Map(list.map((bed) => [bed.id, bed.crop]));
+  const plantName = new Map(list.map((bed) => [bed.id, bed.plant_name]));
 
   return (
     <div className="flex flex-col gap-4">
@@ -89,7 +89,7 @@ export function DroneView() {
               >
                 {list.map((bed: BedSnapshot) => (
                   <NativeSelectOption key={bed.id} value={String(bed.id)}>
-                    {bed.crop} · Bed {bed.id}
+                    {bed.plant_name} · Bed {bed.id}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
@@ -158,7 +158,7 @@ export function DroneView() {
                         {duration(row) && <span className="block text-xs">{duration(row)}</span>}
                       </TableCell>
                       <TableCell>
-                        {row.bed_id === null ? "–" : (crop.get(row.bed_id) ?? `Bed ${row.bed_id}`)}
+                        {row.bed_id === null ? "–" : (plantName.get(row.bed_id) ?? `Bed ${row.bed_id}`)}
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         {row.trigger === "schedule" ? "Scheduled" : row.trigger === "manual" ? "By hand" : "Soil dry"}

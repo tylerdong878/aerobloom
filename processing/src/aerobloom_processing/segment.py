@@ -1,4 +1,4 @@
-"""Find the plants in a frame with SAM 3.
+"""Find things in a frame by name with SAM 3, such as "plant" or "tomato".
 
 SAM 3 segments every object matching a short text prompt, with no training. Its weights
 are gated on Hugging Face: accept the licence at https://huggingface.co/facebook/sam3,
@@ -14,7 +14,6 @@ import torch
 from transformers import Sam3Model, Sam3Processor
 
 CHECKPOINT = "facebook/sam3"
-DEFAULT_PROMPT = "plant"
 MIN_CONFIDENCE = 0.5  # drop detections SAM 3 is less sure of than this
 MASK_THRESHOLD = 0.5  # per-pixel probability above which a pixel is part of the mask
 
@@ -25,9 +24,9 @@ class Detection:
     confidence: float  # 0-1, how sure SAM 3 is that this matches the prompt
 
 
-def find_plants(image: np.ndarray, prompt: str = DEFAULT_PROMPT) -> list[Detection]:
+def find(image: np.ndarray, prompt: str) -> list[Detection]:
     """Every object in a BGR image that matches `prompt`, a short noun phrase such as
-    "plant" or "tomato plant"."""
+    "plant" or "tomato"."""
     model, processor = load()
     rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
     inputs = processor(images=rgb, text=prompt, return_tensors="pt").to(model.device)

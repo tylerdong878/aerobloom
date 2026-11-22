@@ -200,8 +200,9 @@ the backend, SAM 3 and the dashboard are the real ones. The sim stands in for:
 
 Not there yet, on the sim or the real system:
 
-- **Plant health**: SAM 3 finds and outlines the plants, but nothing judges their health,
-  disease or species (`processing/README.md`).
+- **Analyses beyond tomatoes**: tomatoes get canopy area, leaf colour and ripeness; other
+  plant types get only the first two, and nothing detects disease
+  (`processing/README.md`).
 - **Notifications**: alerts are only in the dashboard's history; nothing goes to a phone
   or email.
 - **Soil nutrients**: no nutrient sensor, real or simulated.

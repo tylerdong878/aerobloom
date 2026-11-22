@@ -1,8 +1,9 @@
-"""Inspection photos: find the plants with SAM 3 and keep the photo with their outlines.
+"""Inspection photos: find the plants with SAM 3, measure them, and keep the photo.
 
 Photos come only from the drone: the photos its ground station uploads after an inspection
 flight, or the live camera's current frame (see drone.py).
-The photo goes to Supabase Storage as a media row; the inspection holds what SAM 3 found.
+The photo goes to Supabase Storage as a media row; the inspection holds the plants SAM 3
+found and what the bed's plant type's analyses measured (see aerobloom_processing.plants).
 """
 
 import threading
@@ -13,11 +14,14 @@ from typing import Annotated, Any
 import cv2
 from aerobloom_processing import (
     CHECKPOINT,
+    AnalysisResult,
     Frame,
     FrameResult,
+    PlantType,
     analyse_frame,
     decode_image,
     load_model,
+    plant_type,
 )
 from fastapi import APIRouter, Form, HTTPException, Query, Response, UploadFile
 from huggingface_hub import get_token
@@ -29,7 +33,7 @@ from auth import CurrentUser, User
 from database import Db, connect
 from devices import CallingDevice, Drone
 from routers.activity import record_event
-from routers.garden import bed_or_404
+from routers.garden import Bed, bed_or_404
 
 router = APIRouter(prefix="/api", tags=["inspections"])
 
@@ -62,6 +66,9 @@ class Inspection(BaseModel):
     height: int | None
     plant_count: int | None
     plants: list[InspectedPlant]
+    scale_mm_per_px: float | None  # from the AprilTag; None when it wasn't in view
+    # What the bed's plant type's analyses measured, by analysis key
+    analyses: dict[str, AnalysisResult]
 
 
 _SELECT = """SELECT i.*, m.storage_path, m.uploaded_at, m.source, m.width, m.height
@@ -111,7 +118,7 @@ def inspect_photo(
         Form(description="When the photo was taken. Defaults to now."),
     ] = None,
 ):
-    """Find the plants in a photo of this bed and save it with their outlines.
+    """Find the plants in a photo of this bed, measure them, and save it all.
 
     The drone's ground station calls this with its device token, after a flight.
     Well under a second on a GPU, tens of seconds on a CPU, and the first photo after a
@@ -129,10 +136,10 @@ def inspect_image(
     name: str,
     taken_at: datetime | None = None,
 ) -> Inspection:
-    """Run SAM 3 on a drone photo of the bed and save it as an inspection: from the ground
+    """Analyse a drone photo of the bed and save it as an inspection: from the ground
     station after a flight, or the live camera's frame when a user asks for one."""
     with _connect(caller) as db:
-        garden_id = _bed_garden(db, caller, bed_id)
+        bed = _callers_bed(db, caller, bed_id)
     try:
         frame = _shrink(decode_image(data, source=name))
     except ValueError as error:
@@ -140,7 +147,7 @@ def inspect_image(
             400, f"{name} isn't an image the backend can read."
         ) from error
 
-    result = _analyse(frame)
+    result = _analyse(frame, plant_type(bed.plant))
     if not result.plants:
         raise HTTPException(
             422, f"No plants found in {name}. Try a closer, brighter photo of the bed."
@@ -153,7 +160,7 @@ def inspect_image(
     if not ok:
         raise HTTPException(500, "Couldn't save the photo.")
     photo = jpeg.tobytes()
-    path = f"{garden_id}/beds/{bed_id}/{uuid.uuid4().hex}.jpg"
+    path = f"{bed.garden_id}/beds/{bed_id}/{uuid.uuid4().hex}.jpg"
     storage.upload(path, photo, "image/jpeg")
 
     plants = [
@@ -167,7 +174,8 @@ def inspect_image(
     ts = taken_at or datetime.now(UTC)
     try:
         with _connect(caller) as db:
-            _ = _bed_garden(db, caller, bed_id)  # it may have been deleted during the analysis
+            # The bed may have been deleted during the analysis
+            _ = _callers_bed(db, caller, bed_id)
             flight_id = _flight_of(db, bed_id, ts)
             media = db.execute(
                 """INSERT INTO media (garden_id, kind, flight_id, bed_id, storage_path, content_type, bytes,
@@ -175,7 +183,7 @@ def inspect_image(
                    VALUES (%s, 'bed_photo', %s, %s, %s, 'image/jpeg', %s, %s, %s, %s, %s, now())
                    RETURNING id""",
                 (
-                    garden_id,
+                    bed.garden_id,
                     flight_id,
                     bed_id,
                     path,
@@ -187,15 +195,28 @@ def inspect_image(
                 ),
             ).fetchone()
             assert media is not None
+            analyses = {key: a.model_dump() for key, a in result.analyses.items()}
             inspection = db.execute(
-                """INSERT INTO inspections (garden_id, bed_id, flight_id, media_id, ts, model, model_version, plant_count, plants)
-                   VALUES (%s, %s, %s, %s, %s, 'sam3', %s, %s, %s) RETURNING id""",
-                (garden_id, bed_id, flight_id, media["id"], ts, CHECKPOINT, count, Jsonb(plants)),
+                """INSERT INTO inspections (garden_id, bed_id, flight_id, media_id, ts, model, model_version,
+                                            plant_count, plants, scale_mm_per_px, analyses)
+                   VALUES (%s, %s, %s, %s, %s, 'sam3', %s, %s, %s, %s, %s) RETURNING id""",
+                (
+                    bed.garden_id,
+                    bed_id,
+                    flight_id,
+                    media["id"],
+                    ts,
+                    CHECKPOINT,
+                    count,
+                    Jsonb(plants),
+                    result.scale_mm_per_px,
+                    Jsonb(analyses),
+                ),
             ).fetchone()
             assert inspection is not None
             record_event(
                 db,
-                garden_id,
+                bed.garden_id,
                 "inspect",
                 f"Photo {name}, {count} {'plant' if count == 1 else 'plants'}",
                 "Inspected",
@@ -241,15 +262,16 @@ def _flight_of(db: Db, bed_id: int, taken_at: datetime) -> int | None:
 
 
 def _connect(caller: User | CallingDevice):
-    # A device runs as the backend, so _bed_garden keeps it to its own garden.
+    # A device runs as the backend, so _callers_bed keeps it to its own garden.
     return connect(caller if isinstance(caller, User) else None)
 
 
-def _bed_garden(db: Db, caller: User | CallingDevice, bed_id: int) -> int:
-    garden_id = bed_or_404(db, bed_id).garden_id
-    if isinstance(caller, CallingDevice) and garden_id != caller.garden_id:
+def _callers_bed(db: Db, caller: User | CallingDevice, bed_id: int) -> Bed:
+    """The bed, if the caller may see it: a user's own garden, or a device's."""
+    bed = bed_or_404(db, bed_id)
+    if isinstance(caller, CallingDevice) and bed.garden_id != caller.garden_id:
         raise HTTPException(404, f"Bed {bed_id} not found")
-    return garden_id
+    return bed
 
 
 def _shrink(frame: Frame) -> Frame:
@@ -263,7 +285,7 @@ def _shrink(frame: Frame) -> Frame:
     )
 
 
-def _analyse(frame: Frame) -> FrameResult:
+def _analyse(frame: Frame, plant: PlantType) -> FrameResult:
     try:
         _ = load_model()
     except OSError as error:  # how transformers reports missing or gated weights
@@ -272,4 +294,4 @@ def _analyse(frame: Frame) -> FrameResult:
         first_line = str(error).strip().splitlines()[0]
         raise HTTPException(503, f"Couldn't load SAM 3: {first_line}") from error
     with _analysis_lock:
-        return analyse_frame(frame)
+        return analyse_frame(frame, plant)

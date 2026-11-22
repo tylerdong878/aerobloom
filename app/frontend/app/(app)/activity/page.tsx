@@ -1,7 +1,6 @@
-import { ActivityIcon } from "lucide-react";
 import type { Metadata } from "next";
 
-import { ComingSoon } from "@/components/coming-soon";
+import { ActivityView } from "./activity-view";
 
 export const metadata: Metadata = {
   title: "Activity",
@@ -9,8 +8,8 @@ export const metadata: Metadata = {
 
 export default function ActivityPage() {
   return (
-    <ComingSoon icon={ActivityIcon} title="Activity">
-      The garden’s whole history, filtered by type and bed, with a CSV download. The latest events are on Overview for now.
-    </ComingSoon>
+    <div className="mx-auto w-full max-w-7xl">
+      <ActivityView />
+    </div>
   );
 }
