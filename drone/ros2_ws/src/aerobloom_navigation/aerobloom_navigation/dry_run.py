@@ -32,8 +32,9 @@ from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 MAPS_DIR = Path(__file__).resolve().parents[3] / "maps"
 PLY_TYPES = {"float": "<f4", "double": "<f8", "uchar": "u1", "uint8": "u1", "int": "<i4"}
-# Tello forward camera: half fields of view, and base_link -> optical frame (x right, y down)
-HALF_FOV = (math.radians(41), math.radians(31))
+# Tello forward camera: half fields of view, and base_link -> optical frame (x right, y down).
+# The 960x720 stream at fx = fy = 933 px (tello_camera.yaml) sees about 54 x 42 deg
+HALF_FOV = (math.atan(480 / 933.0), math.atan(360 / 933.0))
 BODY_TO_OPTICAL = np.array([[0, -1, 0], [0, 0, -1], [1, 0, 0]], float)
 
 

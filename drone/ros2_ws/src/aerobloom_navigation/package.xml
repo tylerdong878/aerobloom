@@ -23,6 +23,8 @@
   <depend>aerobloom_interfaces</depend>
   <depend>python3-yaml</depend>
   <exec_depend>ament_index_python</exec_depend>
+  <!-- The inspector waits for RTAB-Map's localizations (rtabmap_msgs/Info) when navigating -->
+  <exec_depend>rtabmap_msgs</exec_depend>
   <depend>python3-numpy</depend>
   <depend>python3-scipy</depend>
 

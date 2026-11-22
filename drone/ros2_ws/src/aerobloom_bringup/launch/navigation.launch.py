@@ -42,6 +42,12 @@ def feature_args(db):
                       "AND length(parameters) > 0 ORDER BY time_enter DESC LIMIT 1").fetchone()
     con.close()
     stored = dict(p.split(':', 1) for p in (row[0] if row else '').split(';') if ':' in p)
+    # Our tags (AprilTag 36h11 = OpenCV dictionary 20, 0.15 m) when the map doesn't say.
+    # Marker/Length <= 0 would size each tag from depth, which here is only predicted;
+    # with the real size the tag's pose comes from its corners alone
+    stored.setdefault('Marker/Dictionary', '20')
+    if float(stored.get('Marker/Length') or 0) <= 0:
+        stored['Marker/Length'] = '0.15'
     return ' '.join(f'--{k} {stored[k]}' for k in MAP_PARAMS if k in stored)
 
 
@@ -75,11 +81,16 @@ def include_vslam(context):
     # - Mem/GenerateIds=false: live ROS frames have no ids, so every frame would be dropped
     # - RGBD/OptimizeFromGraphEnd=true: moves the whole map on each localization and rebuilds
     #   it (10+ s); localizing should move the drone on a fixed map instead
-    # - Vis/MinInliers=25: stricter than the default 20 matches across two different cameras
+    # - Vis/MinInliers=20: RTAB-Map's default, whatever the map was made with
+    # - Marker/MaxRange=3: a 0.15 m tag further than 3 m is under ~50 px on the Tello, too
+    #   few for a reliable orientation, and one bad tag pose moves the whole localization
     extra = feature_args(maps_dir / name / 'rtabmap.db') + (
         ' --Mem/GenerateIds true --RGBD/OptimizeFromGraphEnd false --Vis/MinInliers 20'
-        ' --Rtabmap/DetectionRate 2')
+        ' --Rtabmap/DetectionRate 2 --Marker/MaxRange 3 '
+        + LaunchConfiguration('rtabmap_args').perform(context))
     vslam = Path(FindPackageShare('aerobloom_bringup').perform(context)) / 'launch' / 'vslam.launch.py'
+    # The navigator and the inspector both turn the Tello's height into map heights
+    takeoff_height = float(LaunchConfiguration('takeoff_height').perform(context))
     return [IncludeLaunchDescription(
         PythonLaunchDescriptionSource(str(vslam)),
         launch_arguments={
@@ -95,12 +106,16 @@ def include_vslam(context):
             'map_topics': '/map_static',
             'rviz_config': 'navigation.rviz',
             'model': LaunchConfiguration('model').perform(context),
+            'takeoff_height': str(takeoff_height),
         }.items(),
     )] + tag_frames(maps_dir / name) + [Node(
         package='aerobloom_navigation', executable='map_publisher', output='screen',
         parameters=[{'map': name, 'maps_dir': str(maps_dir)}]),
     ] + inspection(name, str(maps_dir), camera=True,
-                   backend=LaunchConfiguration('backend').perform(context))
+                   backend=LaunchConfiguration('backend').perform(context),
+                   takeoff_height=takeoff_height,
+                   # Don't fly off until RTAB-Map has matched the camera to the map
+                   localization_topic='/rtabmap/info')
 
 
 def inspection(name, maps_dir, camera, backend=None, **params):
@@ -132,5 +147,13 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'model', default_value='depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf',
             description='Use the same depth model the map was built with.'),
+        DeclareLaunchArgument(
+            'takeoff_height', default_value='0.0',
+            description='m above the floor the drone takes off from, e.g. a dock on a table; '
+                        'sets it on both the navigator and the inspector.'),
+        DeclareLaunchArgument(
+            'rtabmap_args', default_value='',
+            description="More RTAB-Map parameters, last so they win, e.g. "
+                        "'--RGBD/LocalizationPriorError 0.01'."),
         OpaqueFunction(function=include_vslam),
     ])
