@@ -4,7 +4,13 @@ These are the contract between processing and everything that consumes it: the b
 can return them directly as FastAPI response models.
 """
 
+from typing import Literal
+
 from pydantic import BaseModel, computed_field
+
+# A mask traced as polygons of (x, y) pixel points, one polygon per separate piece.
+# Compact enough to send for every frame.
+type Outline = list[list[tuple[int, int]]]
 
 
 class BoundingBox(BaseModel):
@@ -31,18 +37,66 @@ class FrameMeta(BaseModel):
 
 class Plant(BaseModel):
     bbox: BoundingBox
-    # The segmentation mask traced as polygons of (x, y) pixel points; one polygon per
-    # separate piece of the plant. Compact enough to send for every frame.
-    outline: list[list[tuple[int, int]]]
+    outline: Outline
     area_frac: float  # share of the frame the plant covers
     confidence: float  # 0-1, how sure the segmenter is that this is a plant
 
 
+# How the dashboard shows an analysis over time:
+#   trend      each metric as a line, such as canopy area
+#   breakdown  the metrics as parts of one whole, such as fruit per ripeness stage
+type Display = Literal["trend", "breakdown"]
+
+
+class Metric(BaseModel):
+    """One number an analysis reports, described so the dashboard can show it without
+    knowing anything about the analysis."""
+
+    key: str
+    label: str
+    unit: str = ""  # such as "cm²" or "%"; empty for a count
+
+
+class AnalysisInfo(BaseModel):
+    """What an analysis measures, for the dashboard to lay out before any results exist."""
+
+    key: str
+    label: str
+    description: str
+    display: Display
+    metrics: list[Metric]
+
+
+class PlantTypeInfo(BaseModel):
+    """A plant a bed can grow, and the analyses its photos get."""
+
+    key: str
+    name: str
+    analyses: list[AnalysisInfo]
+
+
+class Region(BaseModel):
+    """Part of the photo an analysis measured, such as one tomato."""
+
+    metric: str  # key of the metric it counts towards, such as a ripeness stage
+    outline: Outline
+
+
+class AnalysisResult(BaseModel):
+    version: int  # of the analysis code, so results from older code can be told apart
+    metrics: dict[str, float | None]  # by Metric.key; None when it couldn't be measured
+    regions: list[Region] = []
+    note: str | None = None  # why something couldn't be measured, for the dashboard
+
+
 class FrameResult(BaseModel):
     meta: FrameMeta
-    width: int  # frame size in pixels, the space bbox and outline coordinates are in
+    width: int  # frame size in pixels, the space every outline's coordinates are in
     height: int
     plants: list[Plant]
+    # From the AprilTag in the photo; None when there's no tag to measure against
+    scale_mm_per_px: float | None = None
+    analyses: dict[str, AnalysisResult] = {}  # by AnalysisInfo.key
 
 
 class InspectionResult(BaseModel):

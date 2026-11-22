@@ -7,9 +7,17 @@ import typer
 
 from .models import FrameResult, InspectionResult
 from .pipeline import iter_results
-from .segment import DEFAULT_PROMPT
+from .plants import OTHER, PLANT_TYPES
 
-app = typer.Typer(help="Plant health analysis for drone photos and videos.", no_args_is_help=True)
+app = typer.Typer(
+    help="Plant analysis for drone photos and videos.", no_args_is_help=True
+)
+
+
+def _known_plant(key: str) -> str:
+    if key not in PLANT_TYPES:
+        raise typer.BadParameter(f"{key!r} isn't one of {', '.join(PLANT_TYPES)}.")
+    return key
 
 
 @app.callback()
@@ -21,23 +29,30 @@ def _main() -> None:
 @app.command()
 def analyse(
     inputs: Annotated[
-        list[Path], typer.Argument(exists=True, help="Photos, videos or folders of them.")
+        list[Path],
+        typer.Argument(exists=True, help="Photos, videos or folders of them."),
     ],
+    plant: Annotated[
+        str,
+        typer.Option(
+            callback=_known_plant,
+            help=f"What's growing, which decides the analyses: {', '.join(PLANT_TYPES)}.",
+        ),
+    ] = OTHER.key,
     output: Annotated[
         Path | None,
-        typer.Option("--output", "-o", dir_okay=False, help="Write the full results as JSON."),
+        typer.Option(
+            "--output", "-o", dir_okay=False, help="Write the full results as JSON."
+        ),
     ] = None,
     interval: Annotated[
         float, typer.Option(min=0.01, help="Seconds of video between analysed frames.")
     ] = 1.0,
-    prompt: Annotated[
-        str, typer.Option(help='What to look for, such as "plant" or "tomato plant".')
-    ] = DEFAULT_PROMPT,
 ) -> None:
-    """Find the plants in each frame."""
+    """Find the plants in each frame and measure them."""
     results = []
     try:
-        for result in iter_results(inputs, interval, prompt):
+        for result in iter_results(inputs, PLANT_TYPES[plant], interval):
             results.append(result)
             typer.echo(_describe(result))
     except ValueError as error:
@@ -57,4 +72,12 @@ def _describe(result: FrameResult) -> str:
     if result.meta.time_s is not None:
         where += f" @ {result.meta.time_s:.1f}s"
     count = len(result.plants)
-    return f"{where}: {count} {'plant' if count == 1 else 'plants'}"
+    lines = [f"{where}: {count} {'plant' if count == 1 else 'plants'}"]
+    for key, analysis in result.analyses.items():
+        measured = ", ".join(
+            f"{name} {value:g}"
+            for name, value in analysis.metrics.items()
+            if value is not None
+        )
+        lines.append(f"  {key}: {measured or analysis.note}")
+    return "\n".join(lines)
