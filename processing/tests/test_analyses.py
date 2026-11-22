@@ -1,8 +1,10 @@
 import pytest
 from synthetic import (
+    GLARE,
     GREEN_FRUIT,
     GREEN_LEAF,
     RED_FRUIT,
+    WHITE_FRUIT,
     YELLOW_FRUIT,
     YELLOW_LEAF,
     FakeSegmenter,
@@ -145,6 +147,34 @@ class TestRipeness:
     def test_a_strawberry_is_ripe_three_quarters_red(self, turned, stage):
         assert stage_for(turned, STRAWBERRY_STAGES).key == stage
 
+    def test_a_white_strawberry_with_a_red_tip_isnt_ripe(self):
+        image = blank()
+        image[50:90, 50:100] = WHITE_FRUIT
+        image[90:100, 50:100] = RED_FRUIT  # a fifth of it turned
+        berry = {"strawberry": [rectangle(image.shape, 50, 50, 50, 50)]}
+
+        judged_on_hue = Ripeness("strawberry", STRAWBERRY_STAGES).run(
+            scene(image, berry)
+        )
+        white_counts = Ripeness("strawberry", STRAWBERRY_STAGES, pale_unripe=True).run(
+            scene(image, berry)
+        )
+
+        assert judged_on_hue.metrics["ripe"] == 1  # the white is left out
+        assert white_counts.metrics["ripening"] == 1
+
+    def test_glare_on_a_ripe_strawberry_isnt_white_flesh(self):
+        image = blank()
+        image[50:100, 50:100] = RED_FRUIT
+        image[50:70, 50:100] = GLARE  # two fifths of it
+        berry = {"strawberry": [rectangle(image.shape, 50, 50, 50, 50)]}
+
+        result = Ripeness("strawberry", STRAWBERRY_STAGES, pale_unripe=True).run(
+            scene(image, berry)
+        )
+
+        assert result.metrics["ripe"] == 1
+
     def test_a_yellow_pepper_counts_as_coloured(self):
         image = blank()
         image[50:100, 50:100] = YELLOW_FRUIT
@@ -176,6 +206,19 @@ class TestFruitCount:
         assert result.metrics == {"fruit": 2}
         assert [r.metric for r in result.regions] == ["fruit", "fruit"]
         assert result.note is None
+
+    def test_specks_arent_fruit(self):
+        image = blank()
+        found = [
+            rectangle(image.shape, 50, 50, 40, 80),
+            rectangle(image.shape, 200, 50, 5, 5),
+        ]
+
+        result = FruitCount("cucumber", "Cucumbers").run(
+            scene(image, {"cucumber": found})
+        )
+
+        assert result.metrics == {"fruit": 1}
 
     def test_none_found_is_zero_with_a_note(self):
         result = FruitCount("cucumber", "Cucumbers").run(scene(blank(), {}))

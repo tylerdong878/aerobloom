@@ -19,6 +19,8 @@ from .segment import Detection
 # off shiny leaves and fruit.
 MIN_BRIGHTNESS = 40  # of 255, HSV value
 MIN_SATURATION = 30  # of 255
+# A pixel too pale to have a hue and brighter than this is glare, not a pale surface
+GLARE = 250  # of 255, HSV value
 
 type Segmenter = Callable[[np.ndarray, str], list[Detection]]
 
@@ -71,8 +73,15 @@ class Scene:
         )
         return cv2.cvtColor(balanced, cv2.COLOR_BGR2HSV)
 
-    def colours(self, mask: np.ndarray) -> np.ndarray:
-        """HSV of the pixels in `mask` that have a meaningful colour, one row per pixel."""
+    def colours(self, mask: np.ndarray, pale: bool = False) -> np.ndarray:
+        """HSV of the pixels in `mask` that have a meaningful colour, one row per pixel.
+
+        With `pale`, also the ones too pale to have a hue (but not glare), such as an unripe
+        strawberry's white flesh. Their hue means nothing: check saturation before using it.
+        """
         pixels = self.hsv[mask]
-        usable = (pixels[:, 2] >= MIN_BRIGHTNESS) & (pixels[:, 1] >= MIN_SATURATION)
-        return pixels[usable]
+        value, saturation = pixels[:, 2], pixels[:, 1]
+        usable = saturation >= MIN_SATURATION
+        if pale:
+            usable |= value < GLARE
+        return pixels[(value >= MIN_BRIGHTNESS) & usable]

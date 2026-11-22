@@ -9,6 +9,7 @@ from .. import masks
 from ..models import AnalysisResult, Metric, Region
 from ..scene import Scene
 from .base import Analysis
+from .ripeness import MIN_FRUIT_PIXELS
 
 METRIC = "fruit"
 
@@ -29,9 +30,11 @@ class FruitCount(Analysis):
         return [Metric(key=METRIC, label=self.count_label)]
 
     def run(self, scene: Scene) -> AnalysisResult:
+        # Too small to be fruit: SAM 3's stray hits, and fruit too far off to make out
         regions = [
             Region(metric=METRIC, outline=masks.outline(found.mask))
             for found in scene.find(self.fruit)
+            if found.mask.sum() >= MIN_FRUIT_PIXELS
         ]
         note = None if regions else f"No {self.fruit} found in the photo."
         return self.result({METRIC: len(regions)}, regions, note)

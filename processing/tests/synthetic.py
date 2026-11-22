@@ -13,6 +13,8 @@ YELLOW_LEAF = (40, 200, 220)
 RED_FRUIT = (30, 30, 200)
 GREEN_FRUIT = (60, 190, 120)
 YELLOW_FRUIT = (20, 210, 230)  # a ripe yellow pepper
+WHITE_FRUIT = (215, 220, 235)  # an unripe strawberry, too pale to have a hue
+GLARE = (255, 255, 255)
 BACKGROUND = (120, 120, 120)
 # White paper as a camera exposes it: bright, but short of clipping
 PAPER_WHITE = 210

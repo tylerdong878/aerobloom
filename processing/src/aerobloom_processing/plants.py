@@ -54,7 +54,7 @@ STRAWBERRY = PlantType(
     analyses=(
         CanopyArea(),
         LeafColour(exclude=("strawberry",)),
-        Ripeness(fruit="strawberry", stages=STRAWBERRY_STAGES),
+        Ripeness(fruit="strawberry", stages=STRAWBERRY_STAGES, pale_unripe=True),
     ),
 )
 PEPPER = PlantType(
