@@ -26,3 +26,4 @@ plants:
   plant_8: {tag: 27, bed_id: null}
   plant_9: {tag: 28, bed_id: null}
   plant_10: {tag: 29, bed_id: null}
+  apple: {tag: 1, bed_id: null, aim_cm: [0, -5]}   # checkpoint tag 1, apple 5 cm below it

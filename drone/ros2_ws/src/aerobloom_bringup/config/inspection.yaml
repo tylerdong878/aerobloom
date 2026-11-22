@@ -5,7 +5,7 @@ inspector:
     dock_waypoint: home          # saved with `waypoint save home`; else where it started
     on_failure: home             # home: fly back and land; hover: stay for teleop
     min_battery: 20
-    standoff_distance: 0.8
+    standoff_distance: 1.2        # m in front of the tag; 1.2 kept the real Tello clear of the plants
     standoff_height: 0.1
     verify:
       detections: 5
