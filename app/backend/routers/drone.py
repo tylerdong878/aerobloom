@@ -229,8 +229,15 @@ async def disconnect(device_id: str):
     """Drop the bridge if it's this device, for when its token stops working: a token is
     only checked as the bridge connects. It retries, and is refused without a working one."""
     ws = _link.ws
-    if ws is not None and _link.device_id == device_id:
+    if ws is None or _link.device_id != device_id:
+        return
+    # Let go of it first: the drone counts as gone from now on, and a closing socket
+    # refuses anything sent to it, a second close included
+    _link.ws, _link.device_id = None, None
+    try:
         await ws.close(1008, "The drone's token was revoked or replaced")
+    except RuntimeError:
+        pass  # it was already closing
 
 
 def _battery() -> int | None:

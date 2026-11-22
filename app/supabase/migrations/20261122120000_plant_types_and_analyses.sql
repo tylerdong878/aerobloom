@@ -7,14 +7,18 @@
 alter table beds rename column crop to plant;
 update beds set plant = coalesce(
     (
+        -- The keys as of this migration; the catalog itself lives in code
         select key
         from unnest(array[
             'basil', 'bean', 'cucumber', 'flower', 'kale', 'lettuce', 'mint', 'parsley',
             'pepper', 'spinach', 'strawberry', 'tomato', 'zucchini'
-        ]) as key,
-        lateral (select lower(trim(plant)) as name) as typed
-        -- Plurals such as "Tomatoes" and "Beans" match too
-        where key in (typed.name, regexp_replace(typed.name, 's$', ''), regexp_replace(typed.name, 'es$', ''))
+        ]) as key
+        -- Named as a word, singular or plural: "Cherry tomatoes", "Strawberries",
+        -- "Bell pepper", "Green beans"
+        where lower(plant) ~ ('\m(' || key || '(e?s)?|' || regexp_replace(key, 'y$', 'ies') || ')\M')
+        -- The first one named, for a bed such as "Tomato & basil"
+        order by position(regexp_replace(key, 'y$', '') in lower(plant))
+        limit 1
     ),
     'other'
 );

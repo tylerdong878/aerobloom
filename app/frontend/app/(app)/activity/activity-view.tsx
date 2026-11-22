@@ -62,7 +62,8 @@ export function ActivityView() {
       link.href = url;
       link.download = fileName(filters);
       link.click();
-      URL.revokeObjectURL(url);
+      // Not straight away: some browsers only start reading the file after click() returns
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (error) {
       setDownloadError(messageOf(error));
     } finally {

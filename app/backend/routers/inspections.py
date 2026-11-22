@@ -14,7 +14,6 @@ from typing import Annotated, Any
 import cv2
 from aerobloom_processing import (
     CHECKPOINT,
-    PLANT_TYPES,
     AnalysisResult,
     Frame,
     FrameResult,
@@ -22,6 +21,7 @@ from aerobloom_processing import (
     analyse_frame,
     decode_image,
     load_model,
+    plant_type,
 )
 from fastapi import APIRouter, Form, HTTPException, Query, Response, UploadFile
 from huggingface_hub import get_token
@@ -147,7 +147,7 @@ def inspect_image(
             400, f"{name} isn't an image the backend can read."
         ) from error
 
-    result = _analyse(frame, PLANT_TYPES[bed.plant])
+    result = _analyse(frame, plant_type(bed.plant))
     if not result.plants:
         raise HTTPException(
             422, f"No plants found in {name}. Try a closer, brighter photo of the bed."

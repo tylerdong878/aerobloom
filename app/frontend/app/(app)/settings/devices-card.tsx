@@ -56,7 +56,8 @@ export function DevicesCard() {
   const [issued, setIssued] = useState<IssuedDevice | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
+  // The device whose token is about to be replaced or revoked, waiting on a second click
+  const [confirming, setConfirming] = useState<{ id: string; action: "replace" | "revoke" } | null>(null);
 
   async function pair(body: DevicePairing) {
     setBusy(body.device_id);
@@ -126,41 +127,48 @@ export function DevicesCard() {
                 </div>
                 {device.simulated && <Badge variant="outline">Simulated</Badge>}
                 {!device.paired && <Badge variant="destructive">Revoked</Badge>}
-                {owner && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy !== null}
-                    onClick={() => pair({ device_id: device.id, name: device.name, kind: device.kind })}
-                  >
-                    {device.paired ? "New token" : "Pair again"}
-                  </Button>
-                )}
                 {owner &&
-                  device.paired &&
-                  (confirming === device.id ? (
-                    <span className="flex gap-1">
+                  (confirming?.id === device.id ? (
+                    // Either one stops its current token working, and drops the drone mid-flight
+                    <span className="flex w-full items-center gap-1">
+                      <span className="mr-auto text-xs text-muted-foreground">Its current token stops working.</span>
                       <Button
                         variant="destructive"
                         size="sm"
                         disabled={busy !== null}
-                        onClick={() => revoke(device)}
+                        onClick={() => (confirming.action === "revoke" ? revoke(device) : pair(pairingOf(device)))}
                       >
-                        Revoke
+                        {confirming.action === "revoke" ? "Revoke" : "New token"}
                       </Button>
                       <Button variant="ghost" size="sm" onClick={() => setConfirming(null)}>
                         Cancel
                       </Button>
                     </span>
                   ) : (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy !== null}
-                      onClick={() => setConfirming(device.id)}
-                    >
-                      Revoke
-                    </Button>
+                    <span className="flex gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy !== null}
+                        onClick={() =>
+                          device.paired
+                            ? setConfirming({ id: device.id, action: "replace" })
+                            : pair(pairingOf(device))
+                        }
+                      >
+                        {device.paired ? "New token" : "Pair again"}
+                      </Button>
+                      {device.paired && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy !== null}
+                          onClick={() => setConfirming({ id: device.id, action: "revoke" })}
+                        >
+                          Revoke
+                        </Button>
+                      )}
+                    </span>
                   ))}
               </li>
             ))}
@@ -279,4 +287,9 @@ function IssuedToken({ device, onDone }: { device: IssuedDevice; onDone: () => v
       </AlertDescription>
     </Alert>
   );
+}
+
+/** Pairing an existing device again, which gives it a new token. */
+function pairingOf(device: GardenDevice): DevicePairing {
+  return { device_id: device.id, name: device.name, kind: device.kind };
 }

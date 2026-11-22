@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal, LiteralString
 
-from aerobloom_processing import PLANT_TYPES
+from aerobloom_processing import plant_type
 from fastapi import APIRouter, HTTPException, Query, Response
 from psycopg import sql
 from psycopg.rows import DictRow
@@ -68,7 +68,7 @@ class Bed(BedFields):
     @property
     def plant_name(self) -> str:
         """The plant type's name, such as "Tomato", for showing the bed."""
-        return PLANT_TYPES[self.plant].name
+        return plant_type(self.plant).name
 
 
 class BedSnapshot(Bed):
