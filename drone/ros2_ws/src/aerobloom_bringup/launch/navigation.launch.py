@@ -27,6 +27,7 @@ from launch_ros.substitutions import FindPackageShare
 
 # Resolves into src/ because the workspace is built with --symlink-install
 MAPS_DIR = Path(__file__).resolve().parents[3] / 'maps'
+CONFIG = Path(__file__).resolve().parents[1] / 'config'
 
 # Localizing needs the same features the map was built with. Drone maps and maps from
 # the RTAB-Map iPhone app differ (ORB vs BRIEF), so take them from the database, along
@@ -91,6 +92,9 @@ def include_vslam(context):
     vslam = Path(FindPackageShare('aerobloom_bringup').perform(context)) / 'launch' / 'vslam.launch.py'
     # The navigator and the inspector both turn the Tello's height into map heights
     takeoff_height = float(LaunchConfiguration('takeoff_height').perform(context))
+    arg = lambda name: LaunchConfiguration(name).perform(context)
+    localizer = arg('localizer') == 'true'
+    camera_info = arg('camera_info_file') or str(CONFIG / 'tello_camera.yaml')
     return [IncludeLaunchDescription(
         PythonLaunchDescriptionSource(str(vslam)),
         launch_arguments={
@@ -105,35 +109,49 @@ def include_vslam(context):
             # RTAB-Map rebuilding it on every update
             'map_topics': '/map_static',
             'rviz_config': 'navigation.rviz',
-            'model': LaunchConfiguration('model').perform(context),
+            'model': arg('model'),
             'takeoff_height': str(takeoff_height),
+            'tello': arg('tello'),
+            'camera_info_file': camera_info,
+            'max_depth': arg('max_depth'),
+            'rviz': arg('rviz'),
+            'odometry': arg('odometry'),
+            'camera_pitch': arg('camera_pitch'),
+            # The localizer owns map -> odom, from RTAB-Map's localizations and more
+            'publish_tf_map': 'false' if localizer else 'true',
         }.items(),
     )] + tag_frames(maps_dir / name) + [Node(
         package='aerobloom_navigation', executable='map_publisher', output='screen',
         parameters=[{'map': name, 'maps_dir': str(maps_dir)}]),
-    ] + inspection(name, str(maps_dir), camera=True,
-                   backend=LaunchConfiguration('backend').perform(context),
-                   takeoff_height=takeoff_height,
-                   # Don't fly off until RTAB-Map has matched the camera to the map
-                   localization_topic='/rtabmap/info')
+    ] + ([Node(
+        package='aerobloom_navigation', executable='localizer', output='screen',
+        parameters=[{'start_waypoint': arg('start_at'), 'takeoff_height': takeoff_height,
+                     'waypoints_file': str(maps_dir / name / 'waypoints.yaml')}])]
+         if localizer else []) + inspection(
+        name, str(maps_dir), camera=True, backend=arg('backend'), camera_info=camera_info,
+        tag_roles_file=arg('tag_roles_file'), takeoff_height=takeoff_height,
+        # Don't fly off until the drone has been localized on the map
+        **({'localization_fix_topic': '/localization/fix'} if localizer
+           else {'localization_topic': '/rtabmap/info'}))
 
 
-def inspection(name, maps_dir, camera, backend=None, **params):
+def inspection(name, maps_dir, camera, backend=None, camera_info='', tag_roles_file='',
+               **params):
     """The inspector, set up from config/inspection.yaml, and with a camera the nodes
     that work on its images: tag_detector, video_recorder and video_uploader."""
-    config = Path(FindPackageShare('aerobloom_bringup').find('aerobloom_bringup')) / 'config'
+    roles = {'tag_roles_file': tag_roles_file} if tag_roles_file else {}
     nodes = [Node(
         package='aerobloom_navigation', executable='inspector', output='screen',
-        parameters=[str(config / 'inspection.yaml'),
+        parameters=[str(CONFIG / 'inspection.yaml'),
                     {'map_name': name, 'maps_dir': maps_dir,
-                     'map_topic': '/map_static/octomap_occupied_space', **params}])]
+                     'map_topic': '/map_static/octomap_occupied_space', **roles, **params}])]
     if camera:
         nodes += [
             Node(package='aerobloom_perception', executable='tag_detector', output='screen',
-                 parameters=[{'camera_info_file': str(config / 'tello_camera.yaml')}]),
+                 parameters=[{'camera_info_file': camera_info or str(CONFIG / 'tello_camera.yaml')}]),
             Node(package='aerobloom_drone', executable='video_recorder', output='screen'),
             Node(package='aerobloom_bridge', executable='video_uploader', output='screen',
-                 parameters=[{'backend': backend}]),
+                 parameters=[{'backend': backend, **roles}]),
         ]
     return nodes
 
@@ -155,5 +173,27 @@ def generate_launch_description():
             'rtabmap_args', default_value='',
             description="More RTAB-Map parameters, last so they win, e.g. "
                         "'--RGBD/LocalizationPriorError 0.01'."),
+        DeclareLaunchArgument(
+            'localizer', default_value='true',
+            description='Localize with the localizer (RTAB-Map, tags, 2D Pose Estimate and '
+                        'start_at); false: RTAB-Map alone.'),
+        DeclareLaunchArgument(
+            'start_at', default_value='',
+            description="Waypoint the drone starts on, e.g. home for the dock: it's localized "
+                        "there from the start."),
+        DeclareLaunchArgument('tello', default_value='true',
+                              description='Start the Tello camera node (false: the sim).'),
+        DeclareLaunchArgument('camera_info_file', default_value='',
+                              description="Camera calibration; empty: the Tello's."),
+        DeclareLaunchArgument('max_depth', default_value='6.0'),
+        DeclareLaunchArgument('tag_roles_file', default_value='',
+                              description="Which tag is which plant; empty: config/tag_roles.yaml."),
+        DeclareLaunchArgument('rviz', default_value='true'),
+        DeclareLaunchArgument('camera_pitch', default_value='0.0',
+                              description='How far the camera points down, rad.'),
+        DeclareLaunchArgument(
+            'odometry', default_value='camera',
+            description="How the drone tracks its motion between fixes: camera (RTAB-Map's "
+                        "visual odometry) or tello (the Tello's own speeds and compass)."),
         OpaqueFunction(function=include_vslam),
     ])

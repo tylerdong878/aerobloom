@@ -4,6 +4,7 @@ import rclpy
 from aerobloom_interfaces.msg import TelloState
 from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import Odometry
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.time import Time
 from tf2_ros import TransformBroadcaster
@@ -28,6 +29,9 @@ class TelloOdometry(Node):
         self.declare_parameter("base_frame", "base_link")
         # rgbd_odometry already owns odom -> base_link when VSLAM runs; avoid two parents
         self.declare_parameter("publish_tf", False)
+        # The Tello rounds its speeds down to whole dm/s (0.28 m/s reads 2): add back half a
+        # step on each non-zero reading. Without it, flights came up ~1 m short on 3.5 m
+        self.declare_parameter("speed_offset_dms", 0.5)
         self.odom_frame_ = self.get_parameter("odom_frame").value
         self.base_frame_ = self.get_parameter("base_frame").value
         self.publish_tf_ = self.get_parameter("publish_tf").value
@@ -45,8 +49,11 @@ class TelloOdometry(Node):
         self.last_ = t
 
         # Tello (x, y right, z down, yaw clockwise) -> ROS (x, y left, z up, yaw ccw)
-        wx, wy, vz = s.vgx / 10.0, -s.vgy / 10.0, -s.vgz / 10.0
-        if s.tof <= 10:
+        k = self.get_parameter("speed_offset_dms").value
+        def speed(v):
+            return 0.0 if v == 0 else (v + math.copysign(k, v)) / 10.0
+        wx, wy, vz = speed(s.vgx), -speed(s.vgy), -speed(s.vgz)
+        if s.tof <= 10 or s.tof >= 6553:
             # On the ground (ToF bottoms out at 10 cm); ignore handling after landing
             wx = wy = vz = 0.0
         self.x_ += wx * dt
@@ -89,7 +96,7 @@ def main(args=None):
     node = TelloOdometry()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.destroy_node()

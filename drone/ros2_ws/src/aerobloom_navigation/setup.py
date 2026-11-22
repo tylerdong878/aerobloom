@@ -26,6 +26,8 @@ setup(
             'dry_run = aerobloom_navigation.dry_run:main',
             'map_publisher = aerobloom_navigation.dry_run:map_publisher',
             'drone_marker = aerobloom_navigation.drone_marker:main',
+            'localizer = aerobloom_navigation.localizer:main',
+            'tag = aerobloom_navigation.tag:main',
         ],
     },
 )

@@ -35,8 +35,9 @@ class DronePose:
         if self.cfg_["height_source"] != "tello" or self.floor is None or self.tello_ is None:
             return None
         msg, received = self.tello_
-        # On the ground (ToF reads 10) h is meaningless, and old state is worse than VSLAM
-        if time.monotonic() - received > 0.5 or msg.tof <= 10:
+        # On the ground (ToF reads 10, or 6553 for no reading) h is meaningless, and old
+        # state is worse than VSLAM
+        if time.monotonic() - received > 0.5 or msg.tof <= 10 or msg.tof >= 6553:
             return None
         return self.floor + self.cfg_["takeoff_height"] + msg.h / 100.0
 
