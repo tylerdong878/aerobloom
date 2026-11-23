@@ -45,7 +45,8 @@ class Localizer(Node):
                               ("drift_m_per_s", 0.01), ("takeoff_height", 0.0),
                               ("map_topic", "/map_static/octomap_occupied_space"),
                               ("agree_m", 0.3), ("agree_s", 5.0), ("rate", 30.0),
-                              ("stuck_s", 10.0), ("ignore_tags", [-1]), ("start_trust_m", 2.0)]:
+                              ("stuck_s", 10.0), ("ignore_tags", [-1]), ("start_trust_m", 2.0),
+                              ("tag_priority_s", 2.0)]:
             self.declare_parameter(name, default)
         self.p = lambda name: self.get_parameter(name).value
         self.map_, self.odom_, self.base_ = (self.p(n) for n in ("map_frame", "odom_frame", "base_frame"))
@@ -58,6 +59,7 @@ class Localizer(Node):
         self.fixed_odom_ = None       # odometry's x, y then
         self.floor_ = None            # from the map, as the navigator finds it
         self.assumed_ = False         # only start_waypoint so far, no fix seen
+        self.tag_fixed_at_ = 0.0      # monotonic time of the last accepted tag fix
         self.pending_ = None          # (source, candidate, time) held back by the gate
         self.warned_at_ = 0.0
         self.unknown_tags_ = set()
@@ -113,6 +115,10 @@ class Localizer(Node):
         self.broadcaster_.sendTransform(tf)
 
     def rtabmap_callback(self, msg):
+        # Close to a tag its fixes are far more precise than RTAB-Map's, which would nudge
+        # the drone 20-30 cm while it lines up and films
+        if time.monotonic() - self.tag_fixed_at_ < self.p("tag_priority_s"):
+            return
         self.fix("RTAB-Map", Time.from_msg(msg.header.stamp), from_pose(msg.pose.pose))
 
     def manual_callback(self, msg):
@@ -210,6 +216,8 @@ class Localizer(Node):
         if first or alpha == 1.0 or moved > 0.2:
             self.get_logger().info(f"Localized by {source}" + ("" if first else f" (moved {moved:.2f} m)"))
         self.fixed_at_ = time.monotonic()
+        if source.startswith("tag "):
+            self.tag_fixed_at_ = self.fixed_at_
         self.fixed_odom_ = odom[:2, 3].copy()
         self.pending_ = None
         self.assumed_ = False

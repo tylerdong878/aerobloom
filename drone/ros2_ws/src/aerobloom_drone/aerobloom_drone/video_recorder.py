@@ -30,9 +30,11 @@ class VideoRecorder(Node):
                          JPEG; message is its path
         record/stop    std_srvs/Trigger; message is the video's path
 
-    Writes media_dir/<name>/<time>.mp4 (see video.py), the snapshots as <time>_<n>.jpg,
-    and a <time>.json sidecar next to them with the metadata, timing, frame counts, the
-    photos and "status": "recorded". The bridge's video_uploader picks the photos up from
+    Each recording gets its own folder, media_dir/<name>/<time>/: video.mp4 (see
+    video.py), the snapshots as photo_<n>.jpg, and inspection.json with the metadata,
+    timing, frame counts, the photos and "status": "recorded". inspection.json is written
+    after each photo too ("status": "recording"), so the uploader can send them live; if
+    the video fails, the photos are still kept ("video_error"). The bridge's video_uploader picks the photos up from
     the sidecars. With `bag`, a rosbag of the camera,
     TF and Tello state is recorded alongside. A recording nobody stops ends itself after
     max_duration.
@@ -69,14 +71,14 @@ class VideoRecorder(Node):
             return res
         name = re.sub(r"[^A-Za-z0-9_.-]", "_", req.name) or "video"
         started = datetime.now()
-        folder = Path(self.get_parameter("media_dir").value) / name
+        folder = Path(self.get_parameter("media_dir").value) / name / f"{started:%Y%m%d-%H%M%S}"
         folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{started:%Y%m%d-%H%M%S}.mp4"
+        path = folder / "video.mp4"
         self.rec_ = {"path": path, "name": name, "metadata": metadata, "started": started,
                      "since": time.monotonic(), "writer": None, "bag": None,
                      "jpeg": None, "photos": []}
         if self.get_parameter("bag").value:
-            bag = folder / f"{started:%Y%m%d-%H%M%S}_bag"
+            bag = folder / "bag"
             self.rec_["bag"] = subprocess.Popen(
                 ["ros2", "bag", "record", "-o", str(bag)]
                 + list(self.get_parameter("bag_topics").value),
@@ -111,11 +113,12 @@ class VideoRecorder(Node):
                 "snapshot_max_age").value:
             res.success, res.message = False, "No recent camera frame"
             return res
-        path = rec["path"].with_name(f"{rec['path'].stem}_{len(rec['photos']) + 1}.jpg")
+        path = rec["path"].with_name(f"photo_{len(rec['photos']) + 1}.jpg")
         path.write_bytes(rec["jpeg"][0])
         rec["photos"].append({"file": path.name,
                               "taken_at": datetime.now().astimezone().isoformat(
                                   timespec="milliseconds")})
+        self.write_sidecar(rec, {"status": "recording"})
         self.get_logger().info(f"Photo {path}")
         res.success, res.message = True, str(path)
         return res
@@ -145,17 +148,18 @@ class VideoRecorder(Node):
         writer = rec["writer"]
         if writer is None:
             self.get_logger().error("No camera frames arrived while recording")
+            self.write_sidecar(rec, {"status": "recorded", "video": None,
+                                     "video_error": "no camera frames"})
             return False, "No camera frames arrived while recording"
         error = writer.close()
         if error or writer.written == 0:
             self.get_logger().error(f"Video {rec['path']} failed: {error or 'no frames'}")
+            self.write_sidecar(rec, {"status": "recorded", "video": None,
+                                     "video_error": error or "no frames"})
             return False, f"Encoding failed: {error or 'no frames'}"
         duration = writer.duration()
         sidecar = {
-            **rec["metadata"],
             "video": rec["path"].name,
-            "name": rec["name"],
-            "recorded_at": rec["started"].astimezone().isoformat(timespec="seconds"),
             "duration_s": round(duration, 2),
             "frames": writer.written,
             "dropped_frames": writer.dropped,
@@ -163,16 +167,26 @@ class VideoRecorder(Node):
             "width": writer.size[0],
             "height": writer.size[1],
             "codec": "h264",
-            "photos": rec["photos"],
             "status": "recorded",
         }
         if rec["bag"] is not None:
             sidecar["bag"] = rec["bag_path"].name
-        rec["path"].with_suffix(".json").write_text(json.dumps(sidecar, indent=2))
+        self.write_sidecar(rec, sidecar)
         self.get_logger().info(
             f"Saved {rec['path']} ({duration:.1f} s, {writer.written} frames, "
             f"{writer.dropped} dropped)")
         return True, str(rec["path"])
+
+    @staticmethod
+    def write_sidecar(rec, fields):
+        sidecar = {**rec["metadata"], "name": rec["name"],
+                   "recorded_at": rec["started"].astimezone().isoformat(timespec="seconds"),
+                   **fields, "photos": rec["photos"]}
+        # Replaced in one step: the uploader may be reading it mid-flight
+        path = rec["path"].with_name("inspection.json")
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(sidecar, indent=2))
+        tmp.replace(path)
 
     def destroy_node(self):
         if self.rec_ is not None:

@@ -66,6 +66,16 @@ def test_when_stuck_the_same_source_twice_will_do(node):
     assert where(node)[0, 3] == pytest.approx(6.1)
 
 
+def test_rtabmap_waits_while_a_tag_has_it(node):
+    node.fix("tag 20", None, planar_matrix(3.0, 2.0, 1.0, 0.0))
+    from geometry_msgs.msg import PoseWithCovarianceStamped
+    msg = PoseWithCovarianceStamped()
+    msg.pose.pose.position.x, msg.pose.pose.position.y, msg.pose.pose.position.z = 3.3, 2.0, 1.0
+    msg.pose.pose.orientation.w = 1.0
+    node.rtabmap_callback(msg)
+    assert where(node)[0, 3] == pytest.approx(3.0)
+
+
 def test_a_2d_pose_estimate_is_always_taken(node):
     node.fix("tag 20", None, planar_matrix(3.0, 2.0, 1.0, 0.0))
     node.fix("2D Pose Estimate", None, planar_matrix(-4.0, 1.0, 1.0, math.pi), always=True)

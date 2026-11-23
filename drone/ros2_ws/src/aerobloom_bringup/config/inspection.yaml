@@ -19,8 +19,10 @@ inspector:
       hold: 1.0
     pattern:
       side_cm: 40.0
-      speed_cm_s: 15.0
-      dwell_s: 1.5
+      tolerance_cm: 10.0         # a corner counts as reached this close
+      leg_timeout_s: 4.0         # move on to the next corner after this long
+      speed_cm_s: 30.0
+      dwell_s: 1.0
       sequence: [right, down, left, up]
       centered: true
       # The square comes down side_cm / 2 below the aim, and keeps min_tof_cm over the
