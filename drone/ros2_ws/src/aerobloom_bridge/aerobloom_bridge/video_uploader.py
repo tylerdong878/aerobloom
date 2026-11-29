@@ -23,32 +23,74 @@ TIMEOUT = 300.0      # s for one photo; the backend's first one also waits for S
 class Uploads:
     """Uploads inspection photos to the dashboard backend. No ROS here.
 
-    Finds them from video_recorder's sidecars (<time>.json with "status": "recorded" and
-    a "photos" list) and POSTs each photo to <backend>/api/beds/<bed_id>/inspections, the
-    bed its plant belongs to in tag_roles.yaml, where SAM 3 outlines the plants and the
-    dashboard shows it. Each POST carries the drone's device token. Each photo's inspection id goes into the sidecar as it is
-    accepted, so a restart doesn't upload it twice; once every photo is done the sidecar
-    gets "status": "uploaded". The video stays local (the backend takes photos only).
-    Photos the backend finds no plants in are marked and not retried. Failures are retried
-    with backoff; plants without a bed_id are skipped until they get one.
+    Finds them from video_recorder's inspection.json ("status": "recorded", or with live
+    "recording" too, while the drone is still taking them) and POSTs each photo to
+    <backend>/api/beds/<bed_id>/inspections, the bed its plant belongs to in
+    tag_roles.yaml, where SAM 3 outlines the plants and the dashboard shows it. Each POST
+    carries the drone's device token. What the backend said about each photo goes into
+    upload.json next to it as it's accepted, so a restart doesn't upload it twice (the
+    recorder owns inspection.json; recordings in the older flat layout keep it in their
+    sidecar); once the recording is finished and every photo done it says "status":
+    "uploaded". The video stays local (the backend takes photos only). Photos the backend
+    finds no plants in are marked and not retried. Failures are retried with backoff;
+    plants without a bed_id are skipped until they get one.
     """
 
-    def __init__(self, media_dir, backend, bed_for, log, token=None, post=requests.post):
+    def __init__(self, media_dir, backend, bed_for, log, token=None, post=requests.post,
+                 live=False):
         self.media_dir, self.backend = Path(media_dir), backend.rstrip("/")
-        self.bed_for, self.log, self.post = bed_for, log, post
+        self.bed_for, self.log, self.post, self.live = bed_for, log, post, live
         self.headers = {"Authorization": f"Bearer {token}"} if token else {}
         self.retry_ = {}   # sidecar path -> (failures, next attempt, last problem)
+        self.finished_ = {}  # sidecar path -> its upload summary, once done
 
     def pending(self):
         found = []
-        for sidecar in sorted(self.media_dir.glob("*/*.json")):
+        # A folder per recording (<plant>/<time>/inspection.json), and the older flat
+        # <plant>/<time>.json
+        for sidecar in sorted([*self.media_dir.glob("*/*/inspection.json"),
+                               *self.media_dir.glob("*/*.json")]):
             try:
                 data = json.loads(sidecar.read_text())
             except (OSError, json.JSONDecodeError):
                 continue
-            if data.get("status") == "recorded":
+            wanted = ("recorded", "recording") if self.live else ("recorded",)
+            if data.get("status") in wanted and not self.progress(sidecar, data)[1]:
                 found.append((sidecar, data))
         return found
+
+    @staticmethod
+    def flat(sidecar):
+        return sidecar.name != "inspection.json"
+
+    def progress(self, sidecar, data):
+        """({photo file: what the backend said}, whether the whole recording is done)."""
+        if self.flat(sidecar):
+            marks = {p["file"]: {k: p[k] for k in ("inspection_id", "skipped") if k in p}
+                     for p in data.get("photos") or [] if "inspection_id" in p or "skipped" in p}
+            return marks, data.get("status") == "uploaded"
+        try:
+            up = json.loads(sidecar.with_name("upload.json").read_text())
+        except (OSError, json.JSONDecodeError):
+            up = {}
+        return up.get("photos") or {}, up.get("status") == "uploaded"
+
+    def record(self, sidecar, data, marks, summary=None):
+        if self.flat(sidecar):
+            for photo in data.get("photos") or []:
+                photo.update(marks.get(photo["file"], {}))
+            if summary is not None:
+                data["status"], data["upload"] = "uploaded", summary
+            self.save(sidecar, data)
+            return
+        up = {"photos": marks}
+        if summary is not None:
+            up.update(status="uploaded", upload=summary)
+        self.save(sidecar.with_name("upload.json"), up)
+
+    def label(self, sidecar):
+        return str(sidecar.parent.relative_to(self.media_dir) if sidecar.name == "inspection.json"
+                   else sidecar.relative_to(self.media_dir).with_suffix(""))
 
     def run_once(self, now=None):
         """Try every pending inspection that is due; returns the sidecars finished."""
@@ -68,13 +110,14 @@ class Uploads:
         if bed is None and photos:
             return self.failed(sidecar, now, f"{plant} has no bed_id in tag_roles.yaml", slow=True)
         url = f"{self.backend}/api/beds/{bed}/inspections"
+        marks, _ = self.progress(sidecar, data)
         for photo in photos:
-            if "inspection_id" in photo or "skipped" in photo:
+            if photo["file"] in marks:
                 continue
             path = sidecar.with_name(photo["file"])
             if not path.is_file():
-                photo["skipped"] = "file missing"
-                self.save(sidecar, data)
+                marks[photo["file"]] = {"skipped": "file missing"}
+                self.record(sidecar, data, marks)
                 continue
             try:
                 with open(path, "rb") as f:
@@ -85,26 +128,31 @@ class Uploads:
                 return self.failed(sidecar, now,
                                    f"no backend at {self.backend} ({type(e).__name__})")
             if r.status_code == 422:
-                photo["skipped"] = detail(r)
-                self.log(f"{path.name}: {photo['skipped']}", "warn")
+                marks[photo["file"]] = {"skipped": detail(r)}
+                self.log(f"{path.name}: {detail(r)}", "warn")
             elif r.status_code != 201:
                 return self.failed(sidecar, now, f"{url} answered {r.status_code}: {detail(r)}",
                                    slow=400 <= r.status_code < 500)
             else:
-                photo["inspection_id"] = r.json().get("id")
-            self.save(sidecar, data)
-
-        ids = [p["inspection_id"] for p in photos if "inspection_id" in p]
-        data["status"] = "uploaded"
-        data["upload"] = {"bed_id": bed, "inspection_ids": ids,
-                          "uploaded_at": datetime.now().astimezone().isoformat(timespec="seconds")}
-        self.save(sidecar, data)
+                marks[photo["file"]] = {"inspection_id": r.json().get("id")}
+                if data.get("status") == "recording":
+                    self.log(f"Uploaded {path.name} of {plant} to bed {bed}", "info")
+            self.record(sidecar, data, marks)
         self.retry_.pop(sidecar, None)
+        if data.get("status") == "recording":
+            return False   # more photos may come; finished once the recorder says so
+
+        ids = [marks[p["file"]]["inspection_id"] for p in photos
+               if "inspection_id" in marks.get(p["file"], {})]
+        summary = {"bed_id": bed, "inspection_ids": ids,
+                   "uploaded_at": datetime.now().astimezone().isoformat(timespec="seconds")}
+        self.record(sidecar, data, marks, summary)
+        self.finished_[sidecar] = summary
         if photos:
             self.log(f"Uploaded {len(ids)} of {len(photos)} photos of {plant} to bed {bed}",
                      "info")
         else:
-            self.log(f"{sidecar.parent.name}/{sidecar.stem} has no photos, video kept locally",
+            self.log(f"{self.label(sidecar)} has no photos, video kept locally",
                      "info")
         return True
 
@@ -120,7 +168,7 @@ class Uploads:
         wait = LAST_RETRY if slow else min(LAST_RETRY, FIRST_RETRY * 2 ** (failures - 1))
         self.retry_[sidecar] = (failures, now + wait, problem)
         if problem != last:  # once per distinct problem, not every retry
-            self.log(f"Can't upload {sidecar.parent.name}/{sidecar.stem} yet: {problem}; "
+            self.log(f"Can't upload {self.label(sidecar)} yet: {problem}; "
                      f"retrying every {wait:.0f} s or so", "warn")
         return False
 
@@ -133,11 +181,13 @@ def detail(r):
 
 
 class VideoUploader(Node):
-    """Uploads inspection photos to the dashboard once the drone is done flying (see Uploads).
+    """Uploads inspection photos to the dashboard (see Uploads).
 
-    Waits while inspection/active says an inspection is running, so uploads happen after
-    landing. Each finished inspection is reported on inspection/uploaded (JSON: plant_id,
-    bed_id, inspection_ids, uploaded_at) for anything on the ROS side that cares.
+    With live (default) each photo goes up as soon as it's taken. live:=false waits while
+    inspection/active says an inspection is running, so uploads happen after landing:
+    SAM 3 then doesn't share the GPU with the depth network mid-flight. Each finished
+    inspection is reported on inspection/uploaded (JSON: plant_id, bed_id, inspection_ids,
+    uploaded_at) for anything on the ROS side that cares.
     """
 
     def __init__(self):
@@ -145,7 +195,8 @@ class VideoUploader(Node):
         self.declare_parameter("backend", "http://localhost:8000")
         self.declare_parameter("media_dir", str(MEDIA_DIR))
         self.declare_parameter("tag_roles_file", "")
-        self.declare_parameter("period", 5.0)
+        self.declare_parameter("period", 1.0)
+        self.declare_parameter("live", True)
         roles = self.get_parameter("tag_roles_file").value or str(
             Path(get_package_share_directory("aerobloom_bringup")) / "config" / "tag_roles.yaml")
         self.roles_file_ = Path(roles)
@@ -157,7 +208,7 @@ class VideoUploader(Node):
                 "Get one with issue_device_token.py in app/backend.")
         self.uploads_ = Uploads(self.get_parameter("media_dir").value,
                                 self.get_parameter("backend").value, self.bed_for, self.log,
-                                token=token)
+                                token=token, live=self.get_parameter("live").value)
         self.uploaded_pub_ = self.create_publisher(String, "inspection/uploaded", 10)
         self.inspecting_until_ = 0.0
         self.create_subscription(Bool, "inspection/active", self.active_callback, 10)
@@ -189,13 +240,14 @@ class VideoUploader(Node):
     def run(self):
         period = self.get_parameter("period").value
         while not self.stopping_.wait(period):
-            if time.monotonic() < self.inspecting_until_:
+            if not self.uploads_.live and time.monotonic() < self.inspecting_until_:
                 continue
             try:
                 for sidecar in self.uploads_.run_once():
                     data = json.loads(sidecar.read_text())
                     self.uploaded_pub_.publish(String(data=json.dumps(
-                        {"plant_id": data.get("plant_id"), **data["upload"]})))
+                        {"plant_id": data.get("plant_id"),
+                         **self.uploads_.finished_.pop(sidecar, {})})))
             except Exception as exc:  # keep uploading the rest; this one is retried next time
                 self.get_logger().error(f"Upload pass failed: {exc!r}")
 

@@ -12,7 +12,7 @@ from aerobloom_interfaces.action import GoTo, InspectPlant
 from aerobloom_interfaces.msg import TagDetections, TelloState
 from aerobloom_interfaces.srv import StartRecording
 from ament_index_python.packages import get_package_share_directory
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.executors import ExternalShutdownException
@@ -27,7 +27,7 @@ from std_srvs.srv import Trigger
 
 from .drone_pose import DronePose
 from .navigator import MAPS_DIR, wrap
-from .pattern import aimed, in_map, square
+from .pattern import aimed, in_map, lift, square
 from .planner import DistanceMap
 
 # Every value here can be set in aerobloom_bringup/config/inspection.yaml
@@ -40,6 +40,11 @@ DEFAULTS = {
     "base_frame": "base_link",
     "dock_waypoint": "home",         # without it, returns to where the inspection started
     "takeoff_if_landed": True,
+    "localization_topic": "",        # rtabmap_msgs/Info (/rtabmap/info): before flying off,
+                                     # wait for RTAB-Map to localize on the map; "" skips it
+    "localization_fix_topic": "",    # geometry_msgs/PoseWithCovarianceStamped (the localizer's
+                                     # /localization/fix): any fix counts as localized
+    "localization_max_age": 30.0,    # s since its last localization
     "recorder_required": True,       # false: fly the inspection without video (testing)
     "on_failure": "home",            # home: fly back and land; hover: stay for teleop
     "skip_to": "",                   # testing: VERIFY_TAG or ALIGN (start in front of the
@@ -75,8 +80,9 @@ DEFAULTS = {
     "pattern.tolerance_cm": 6.0,     # a corner counts as reached this close
     "pattern.leg_timeout_s": 10.0,   # move on to the next corner after this long
     "pattern.min_tof_cm": 50.0,      # lowest allowed height over whatever is below
+    "pattern.max_lift_cm": 20.0,     # raise the square up to this much to keep min_tof_cm
     "pattern.clearance": 0.25,       # m from obstacles along the whole square
-    "timeout.takeoff": 25.0,         # s per state
+    "timeout.takeoff": 40.0,         # s per state
     "timeout.navigate": 180.0,
     "timeout.verify_tag": 20.0,
     "timeout.align": 20.0,
@@ -93,6 +99,9 @@ STATES = ("TAKEOFF", "NAVIGATE", "VERIFY_TAG", "ALIGN", "RECORD_START", "PATTERN
 DT = 0.1
 
 
+NO_TOF = 6553   # the Tello's ToF when it has no reading (landed)
+
+
 class Inspector(Node):
     """Inspects one plant: flies to its AprilTag, checks it is the right tag, films the
     plant while flying a small square in front of it, taking a photo head-on and at each
@@ -103,13 +112,19 @@ class Inspector(Node):
         inspect_plant    InspectPlant action; plant_id as in tag_roles.yaml
 
     States, each with a timeout:
-        TAKEOFF          take off if landed, wait for VSLAM to localize
+        TAKEOFF          first check what would otherwise only fail in the air (the Tello,
+                         navigator and recorder are up, the tag is on the map, the square
+                         can keep its height over the floor), then take off if landed and
+                         wait for VSLAM, and for RTAB-Map to have localized on the map
+                         recently (localization_topic); if it doesn't, land back on the
+                         dock (or hover for teleop if teleop took off)
         NAVIGATE         navigator's nav/go_to to a standoff in front of the tag's face
         VERIFY_TAG       N fresh sightings in a row of the right ID; yaw +-30 deg to look
                          for it if it doesn't show up; never films the wrong tag
         ALIGN            servo on the tag: centred, at standoff distance, square to it
-        RECORD_START     check the square is clear of the map and high enough, then
-                         video_recorder's record/start
+        RECORD_START     check the square is clear of the map and high enough (raising it
+                         up to pattern.max_lift_cm if not), then video_recorder's
+                         record/start
         PATTERN          to the plant's centre (aim_cm), then the square around it, closed
                          loop on the VSLAM pose, dwelling at the centre and each corner and
                          taking a record/snapshot halfway through each dwell
@@ -146,7 +161,16 @@ class Inspector(Node):
         self.create_subscription(TelloState, "tello/state", self.state_callback, 10)
         self.create_subscription(TagDetections, "tags/detections", self.tags_callback, 10)
         self.create_subscription(Empty, "nav/cancel", self.cancel_callback, 10)
-        self.cmd_pub_ = self.create_publisher(Twist, "cmd_vel", 10)
+        self.localized_at_ = None        # monotonic time RTAB-Map last localized on the map
+        if self.cfg_["localization_topic"]:
+            # Imported here: the sim and the dry run have no RTAB-Map
+            from rtabmap_msgs.msg import Info
+            self.create_subscription(Info, self.cfg_["localization_topic"],
+                                     self.info_callback, 10)
+        if self.cfg_["localization_fix_topic"]:
+            self.create_subscription(PoseWithCovarianceStamped, self.cfg_["localization_fix_topic"],
+                                     self.fix_callback, 10)
+        self.cmd_pub_ =self.create_publisher(Twist, "cmd_vel", 10)
         self.command_pub_ = self.create_publisher(String, "tello/command", 10)
         self.active_pub_ = self.create_publisher(Bool, "inspection/active", 10)
         self.go_to_ = ActionClient(self, GoTo, "nav/go_to")
@@ -314,6 +338,26 @@ class Inspector(Node):
                 self.get_logger().warn(
                     f"Seeing tag {', '.join(map(str, sorted(others)))}, not {self.tag_}")
 
+    def info_callback(self, msg):
+        # Non-zero only when this update matched the map and RTAB-Map accepted it: a loop
+        # closure or a nearby node. A mapped tag seen again sets landmark_id even when the
+        # localization it gave was then rejected, so it counts only with nothing rejected
+        # (RTAB-Map's own test for resetting Loop/Distance_since_last_loc). Odometry alone
+        # (and after a reset) doesn't count: it drifts from the map.
+        tag = getattr(msg, "landmark_id", 0) and stat(msg, "Loop/RejectedHypothesis/") == 0
+        if msg.loop_closure_id or msg.proximity_detection_id or tag:
+            self.localized_at_ = time.monotonic()
+
+    def fix_callback(self, _msg):
+        self.localized_at_ = time.monotonic()
+
+    def localized(self):
+        """Localized on the map within localization_max_age, or isn't asked."""
+        if not self.cfg("localization_topic") and not self.cfg("localization_fix_topic"):
+            return True
+        return (self.localized_at_ is not None
+                and time.monotonic() - self.localized_at_ < self.cfg("localization_max_age"))
+
     def age(self, stamp):
         return (self.get_clock().now() - Time.from_msg(stamp)).nanoseconds * 1e-9
 
@@ -324,7 +368,9 @@ class Inspector(Node):
         return None
 
     def flying(self):
-        return self.tello_ is not None and self.tello_[0].tof > self.cfg("landed_tof_cm")
+        # Landed, the real Tello's ToF reads 6553 (no reading), the sim's 10
+        return (self.tello_ is not None
+                and self.cfg("landed_tof_cm") < self.tello_[0].tof < NO_TOF)
 
     def pose(self):
         """(position, yaw, age in s) of base_link in map, or None if missing or stale."""
@@ -358,14 +404,40 @@ class Inspector(Node):
             self.get_logger().warn("Couldn't line up exactly, filming from here")
             self.enter("RECORD_START")
             return
+        if self.state_ == "TAKEOFF" and self.flying():
+            # Up but not localized: flying anywhere, even home, would trust a pose that may
+            # be wrong
+            why = "no VSLAM pose" if self.pose() is None else (
+                f"it hasn't localized on the map in {self.cfg('localization_max_age'):.0f} s")
+            if self.takeoff_sent_:
+                # It took off from the dock and only hovered since, so land back on it
+                self.get_logger().error(f"Inspection stopped in TAKEOFF: {why}, landing")
+                self.error_ = f"TAKEOFF: {why}; landed where it took off"
+                self.enter("LAND")
+            else:
+                self.abort(f"{why}: fly it where it sees the map, check RViz, try again",
+                           home=False)
+            return
         self.abort("timed out")
 
     # States
 
     def enter_takeoff(self):
         self.takeoff_sent_ = False
+        self.checked_ = False
+        self.waiting_ = False
 
     def step_takeoff(self):
+        if not self.checked_:
+            if self.flying():
+                self.hover()
+            problem = self.preflight()
+            if problem:
+                # Nodes launched together may take a moment to show up
+                if time.monotonic() - self.since_ > 3.0:
+                    self.abort(problem, home=False)
+                return
+            self.checked_ = True
         if self.tello_ is None or time.monotonic() - self.tello_[1] > 2.0:
             if time.monotonic() - self.since_ > 3.0:
                 self.abort("no tello/state (is camera_feed running?)")
@@ -381,6 +453,12 @@ class Inspector(Node):
         pose = self.pose()
         if pose is None:
             return
+        if not self.localized():
+            if not self.waiting_:
+                self.waiting_ = True
+                self.get_logger().info("Waiting to localize on the map: it needs to see "
+                                       "something mapped or a tag, or a 2D Pose Estimate in RViz")
+            return
         self.dock_ = self.dock_pose(pose)
         skip = self.cfg("skip_to").upper()
         first = {"": "NAVIGATE", "VERIFY_TAG": "VERIFY_TAG", "ALIGN": "ALIGN",
@@ -391,6 +469,55 @@ class Inspector(Node):
         if skip:
             self.get_logger().warn(f"skip_to {skip}: starting at {first}")
         self.enter(first)
+
+    def preflight(self):
+        """Why the inspection can't start, or '': what would otherwise only fail once the
+        drone is in the air, checked before it takes off."""
+        c = self.cfg_
+        if self.tello_ is None or time.monotonic() - self.tello_[1] > 2.0:
+            return "no tello/state (is camera_feed running?)"
+        if not self.go_to_.server_is_ready():
+            return "navigator isn't running (nav/go_to)"
+        if c["recorder_required"] and not self.record_start_.service_is_ready():
+            return "video_recorder isn't running (record/start)"
+        if c["skip_to"]:
+            return ""
+        if self.pose_.floor is None:
+            return f"no map on {c['map_topic']} yet"
+        try:
+            tf = self.pose_.tf_.lookup_transform(c["map_frame"], f"tag_{self.tag_}", Time())
+        except Exception:
+            return (f"tag {self.tag_} isn't on map '{c['map_name']}' (its tag_poses.yaml): "
+                    "scan it in and run export_map again")
+        return self.too_low(tf.transform.translation.z)
+
+    def too_low(self, tag_z):
+        """'' if the square in front of the tag can keep pattern.min_tof_cm above the floor
+        (raised by up to pattern.max_lift_cm), else what to change. An estimate from the
+        tag's height on the map, since ALIGN levels the camera with the tag; RECORD_START
+        checks again with the ToF."""
+        floor = self.pose_.floor
+        lowest = tag_z + min(offset[1] for offset, _ in self.pattern_offsets())
+        min_h = self.cfg("pattern.min_tof_cm") / 100.0
+        up = lift(lowest, floor, min_h, self.cfg("pattern.max_lift_cm") / 100.0)
+        if up is None:
+            # The aim that needs no lift at all
+            need = math.ceil((self.aim_[1] + min_h - (lowest - floor)) * 100.0 - 1e-6)
+            return (f"tag {self.tag_} is {(tag_z - floor) * 100:.0f} cm above the floor, so the "
+                    f"square would come down to {(lowest - floor) * 100:.0f} cm, and it keeps "
+                    f"{min_h * 100:.0f} cm (pattern.min_tof_cm). Mount the tag higher, or set "
+                    f"aim_cm: [{self.aim_[0] * 100:.0f}, {need}] on {self.plant_} in "
+                    "tag_roles.yaml")
+        if up > 0:
+            self.get_logger().info(f"The square will fly {up * 100:.0f} cm higher than aimed, "
+                                   f"to keep {min_h * 100:.0f} cm above the floor")
+        return ""
+
+    def pattern_offsets(self):
+        """The square as (right, up) offsets from where ALIGN leaves the drone."""
+        c = self.cfg_
+        return aimed(square(c["pattern.side_cm"] / 100.0, list(c["pattern.sequence"]),
+                            c["pattern.centered"]), self.aim_)
 
     def enter_navigate(self):
         try:
@@ -514,9 +641,25 @@ class Inspector(Node):
             self.abort("no pose to place the pattern")
             return
         c = self.cfg_
-        offsets = aimed(square(c["pattern.side_cm"] / 100.0, list(c["pattern.sequence"]),
-                               c["pattern.centered"]), self.aim_)
+        offsets = self.pattern_offsets()
         points = in_map([o for o, _ in offsets], pose[0], pose[1])
+        self.lift_ = 0.0
+        tof = self.tello_[0].tof if self.tello_ else None
+        if tof is not None and tof < NO_TOF:
+            # Keep min_tof_cm above the ground under the drone, as its ToF measures it
+            up = lift(points[:, 2].min(), pose[0][2] - tof / 100.0,
+                      c["pattern.min_tof_cm"] / 100.0, c["pattern.max_lift_cm"] / 100.0)
+            if up is None:
+                drop = pose[0][2] - points[:, 2].min()
+                self.abort(f"too low for the pattern: ToF {tof} cm, it goes {drop * 100:.0f} cm "
+                           f"down, minimum {c['pattern.min_tof_cm']:.0f} cm (raise aim_cm in "
+                           "tag_roles.yaml)")
+                return
+            if up > 0:
+                self.get_logger().warn(f"Raising the square {up * 100:.0f} cm to keep "
+                                       f"{c['pattern.min_tof_cm']:.0f} cm above the ground")
+                points[:, 2] += up
+                self.lift_ = up
         self.pattern_ = [(p, dwell) for p, (_, dwell) in zip(points, offsets)]
         # One photo at the centre and per corner: a closed square ends on the corner it
         # started from
@@ -524,13 +667,7 @@ class Inspector(Node):
             np.allclose(p, q, atol=0.01) for q, _ in self.pattern_[:i])}
         self.pattern_yaw_ = pose[1]
 
-        drop = pose[0][2] - points[:, 2].min()
-        tof = self.tello_[0].tof if self.tello_ else None
-        if tof is not None and tof - drop * 100.0 < c["pattern.min_tof_cm"]:
-            self.abort(f"too low for the pattern: ToF {tof} cm, it goes {drop * 100:.0f} cm "
-                       f"down, minimum {c['pattern.min_tof_cm']:.0f} cm")
-            return
-        blocked = self.pattern_blocked(np.vstack([pose[0], points]))
+        blocked =self.pattern_blocked(np.vstack([pose[0], points]))
         if blocked:
             self.abort(blocked)
             return
@@ -545,6 +682,7 @@ class Inspector(Node):
         metadata = {"plant_id": self.plant_, "tag": self.tag_, "map": c["map_name"],
                     "started": self.started_.isoformat(timespec="seconds"),
                     "aim_cm": [v * 100.0 for v in self.aim_],
+                    "lift_cm": round(self.lift_ * 100.0, 1),
                     "pattern": {k.split(".", 1)[1]: (list(v) if k.endswith("sequence") else v)
                                 for k, v in c.items() if k.startswith("pattern.")}}
         token = self.token_
@@ -777,6 +915,15 @@ class Inspector(Node):
 
 def clip(v, limit):
     return float(np.clip(v, -limit, limit))
+
+
+def stat(info, name):
+    """A statistic from an rtabmap_msgs/Info (Rtabmap/PublishStats, on by default), or
+    None if it isn't there."""
+    for key, value in zip(getattr(info, "stats_keys", ()), getattr(info, "stats_values", ())):
+        if key == name:
+            return value
+    return None
 
 
 def main(args=None):

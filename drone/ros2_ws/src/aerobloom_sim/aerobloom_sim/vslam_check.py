@@ -1,6 +1,8 @@
 import math
+from pathlib import Path
 
 import rclpy
+import yaml
 from geometry_msgs.msg import PoseStamped
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -20,8 +22,10 @@ def wrap(angle):
 class VslamCheck(Node):
     """How far VSLAM's pose is from where the sim drone really is.
 
-    RTAB-Map's map starts wherever mapping began, so the first pose pair fixes the offset
-    and rotation between its map and the sim's; after that, every pose is compared:
+    RTAB-Map's map starts wherever mapping began. Given the map's tag_poses.yaml
+    (map_tags_file) and the sim's (world_tags_file), the tags both have fix the offset and
+    rotation between the two; otherwise the first pose pair does. Then every pose is
+    compared:
 
         sim/vslam_error/position   std_msgs/Float32, horizontal error, m
         sim/vslam_error/height     std_msgs/Float32, m (VSLAM above truth is positive)
@@ -35,12 +39,14 @@ class VslamCheck(Node):
         self.declare_parameter("map_frame", "map")
         self.declare_parameter("base_frame", "base_link")
         self.declare_parameter("log_every", 5.0)
+        self.declare_parameter("map_tags_file", "")
+        self.declare_parameter("world_tags_file", "")
         self.map_ = self.get_parameter("map_frame").value
         self.base_ = self.get_parameter("base_frame").value
         self.tf_ = Buffer()
         self.listener_ = TransformListener(self.tf_, self)
         self.truth_ = None
-        self.align_ = None  # (dx, dy, dz, dyaw): sim pose -> VSLAM map
+        self.align_ = self.align_on_tags()  # (dx, dy, dz, dyaw): sim pose -> VSLAM map
         self.worst_ = 0.0
         self.pubs_ = {name: self.create_publisher(Float32, f"sim/vslam_error/{name}", 10)
                       for name in ("position", "height", "yaw")}
@@ -48,6 +54,33 @@ class VslamCheck(Node):
         self.create_timer(0.1, self.compare)
         self.create_timer(self.get_parameter("log_every").value, self.log)
         self.last_ = None
+
+    def align_on_tags(self):
+        files = [self.get_parameter(n).value for n in ("map_tags_file", "world_tags_file")]
+        if not all(files) or not all(Path(f).exists() for f in files):
+            return None
+        vslam, world = ({tid: t["position"] for tid, t in
+                         ((yaml.safe_load(Path(f).read_text()) or {}).get("tags") or {}).items()}
+                        for f in files)
+        common = sorted(set(vslam) & set(world))
+        if len(common) < 2:
+            self.get_logger().warn(f"Only {len(common)} tag(s) in both maps; aligning on the first pose")
+            return None
+        # 2D rigid fit (Kabsch) of the sim's tag positions onto the map's
+        a = [world[t] for t in common]
+        b = [vslam[t] for t in common]
+        ca = [sum(p[i] for p in a) / len(a) for i in range(3)]
+        cb = [sum(p[i] for p in b) / len(b) for i in range(3)]
+        sxx = sum((p[0] - ca[0]) * (q[0] - cb[0]) + (p[1] - ca[1]) * (q[1] - cb[1]) for p, q in zip(a, b))
+        sxy = sum((p[0] - ca[0]) * (q[1] - cb[1]) - (p[1] - ca[1]) * (q[0] - cb[0]) for p, q in zip(a, b))
+        dyaw = math.atan2(sxy, sxx)
+        c, s = math.cos(dyaw), math.sin(dyaw)
+        align = (cb[0] - (c * ca[0] - s * ca[1]), cb[1] - (s * ca[0] + c * ca[1]), cb[2] - ca[2], dyaw)
+        worst = max(math.hypot(c * p[0] - s * p[1] + align[0] - q[0], s * p[0] + c * p[1] + align[1] - q[1])
+                    for p, q in zip(a, b))
+        self.get_logger().info(f"Aligned VSLAM's map with the sim on tags {common} "
+                               f"(worst tag {worst:.2f} m off)")
+        return align
 
     def truth_callback(self, msg):
         p = msg.pose.position

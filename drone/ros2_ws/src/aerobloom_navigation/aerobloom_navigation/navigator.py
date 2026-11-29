@@ -54,6 +54,9 @@ DEFAULTS = {
     "goal_tolerance": 0.2,
     "yaw_tolerance": 0.17,
     "turn_before_move": 1.0,     # rad of heading error above which it turns in place
+    "face_target_within": 3.5,   # m: closer than this to what it's going to look at (a
+                                 # tag), it faces that instead of the way it flies, so the
+                                 # localizer keeps seeing the tag (0: never)
     "replan_deviation": 0.8,
     "pose_timeout": 1.0,
     "lost_abort": 8.0,
@@ -530,6 +533,13 @@ class Navigator(Node):
         horizontal = math.hypot(to_carrot[0], to_carrot[1])
 
         yaw_target = math.atan2(to_carrot[1], to_carrot[0]) if horizontal > 0.15 else yaw
+        facing_target = False
+        if self.target_ is not None and c["face_target_within"] > 0:
+            to_target = self.target_ - pos
+            if math.hypot(to_target[0], to_target[1]) < c["face_target_within"]:
+                facing_target = True
+                travel = yaw_target
+                yaw_target = math.atan2(to_target[1], to_target[0])
         yaw_err = wrap(yaw_target - yaw)
 
         # Brake for the goal, slow for corners, and only move while roughly facing forward
@@ -542,7 +552,12 @@ class Navigator(Node):
         direction = to_carrot / max(np.linalg.norm(to_carrot), 1e-6)
         v = direction * speed
         v[2] = np.clip(to_carrot[2], -c["max_vertical_speed"], c["max_vertical_speed"])
-        heading = 0.0 if abs(yaw_err) > c["turn_before_move"] else max(0.0, math.cos(yaw_err)) ** 2
+        if facing_target:
+            # Slide along the path while facing the target; slower the more sideways
+            heading = 0.0 if abs(yaw_err) > c["turn_before_move"] else max(
+                0.4, math.cos(wrap(travel - yaw)))
+        else:
+            heading = 0.0 if abs(yaw_err) > c["turn_before_move"] else max(0.0, math.cos(yaw_err)) ** 2
         v[:2] *= heading
         self.send(v, self.yaw_rate(yaw_err), yaw)
 

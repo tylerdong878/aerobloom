@@ -70,6 +70,17 @@ def generate_launch_description():
         DeclareLaunchArgument('rviz_config', default_value='vslam.rviz'),
         DeclareLaunchArgument('nav', default_value='true',
                               description='Start the navigator (idle until it gets a goal).'),
+        DeclareLaunchArgument('takeoff_height', default_value='0.0',
+                              description='m above the floor the drone takes off from (a dock on a table).'),
+        DeclareLaunchArgument(
+            'odometry', default_value='camera',
+            description="camera: RTAB-Map's visual odometry on the camera and predicted depth; "
+                        "tello: the Tello's own speeds, compass and height (tello_odometry); "
+                        "external: odom -> base_link from elsewhere (the sim's true pose)."),
+        DeclareLaunchArgument('camera_pitch', default_value='0.0',
+                              description='How far the camera points down, rad.'),
+        DeclareLaunchArgument('publish_tf_map', default_value='true',
+                              description='RTAB-Map publishes map -> odom (false: the localizer does).'),
     ]
 
     camera = IncludeLaunchDescription(
@@ -83,7 +94,8 @@ def generate_launch_description():
     camera_tf = Node(
         package='tf2_ros',
         executable='static_transform_publisher',
-        arguments=['--x', '0.05', '--roll', '-1.5708', '--yaw', '-1.5708',
+        arguments=['--x', '0.05', '--roll', PythonExpression(['-1.5708 - ', LaunchConfiguration('camera_pitch')]),
+                   '--yaw', '-1.5708',
                    '--frame-id', 'base_link', '--child-frame-id', 'tello_camera_forward'],
     )
 
@@ -122,9 +134,21 @@ def generate_launch_description():
             # Mono depth is noisy, so odometry gets lost; start a new segment
             # straight away and let loop closure stitch it back into the map
             'odom_args': '--Odom/ResetCountdown 1',
+            'visual_odometry': PythonExpression(
+                ["'true' if '", LaunchConfiguration('odometry'), "' == 'camera' else 'false'"]),
+            'odom_frame_id': PythonExpression(
+                ["'' if '", LaunchConfiguration('odometry'), "' == 'camera' else 'odom'"]),
+            'publish_tf_map': LaunchConfiguration('publish_tf_map'),
             'rtabmap_viz': LaunchConfiguration('rtabmap_viz'),
             'rviz': 'false',
         }.items(),
+    )
+
+    # odom -> base_link from the Tello's speeds, compass and height, instead of the camera
+    tello_odom = Node(
+        package='aerobloom_drone', executable='tello_odometry',
+        parameters=[{'publish_tf': True, 'odom_frame': 'odom'}],
+        condition=IfCondition(PythonExpression(["'", LaunchConfiguration('odometry'), "' == 'tello'"])),
     )
 
     drone_marker = Node(package='aerobloom_navigation', executable='drone_marker')
@@ -138,6 +162,9 @@ def generate_launch_description():
             'maps_dir': LaunchConfiguration('maps_dir'),
             'map_topic': [LaunchConfiguration('map_topics'), '/octomap_occupied_space'],
             'free_topic': [LaunchConfiguration('map_topics'), '/octomap_empty_space'],
+            # Always a float, so takeoff_height:=1 doesn't clash with the double parameter
+            'takeoff_height': PythonExpression(
+                ['float(', LaunchConfiguration('takeoff_height'), ')']),
         }],
         condition=IfCondition(LaunchConfiguration('nav')),
     )
@@ -154,5 +181,5 @@ def generate_launch_description():
     )
 
     return LaunchDescription(
-        args + [OpaqueFunction(function=make_map_dir), camera, camera_tf, depth, rtabmap,
-                navigator, drone_marker, rviz])
+        args + [OpaqueFunction(function=make_map_dir), camera, camera_tf, depth, tello_odom,
+                rtabmap, navigator, drone_marker, rviz])

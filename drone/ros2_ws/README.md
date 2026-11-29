@@ -22,11 +22,15 @@ CMake even in an otherwise all-Python workspace.
 ```bash
 source /opt/ros/jazzy/setup.bash
 cd drone/ros2_ws
-bash ../setup_box.sh                                 # first time only: djitellopy, av, pip for the nodes
-rosdep install --from-paths src --ignore-src -r -y   # first time only
+bash ../setup_box.sh                                 # djitellopy, av, pip for the nodes
+rosdep install --from-paths src --ignore-src -r -y
 colcon build --symlink-install
 source install/setup.bash
 ```
+
+Run all four the first time, and again after pulling changes to `setup_box.sh` or a
+`package.xml` (new dependencies, e.g. `python3-requests` for `video_uploader`). They skip
+what's already installed.
 
 The nodes run with the system `/usr/bin/python3`, not `.venv-ros`, so `setup_box.sh`
 installs `djitellopy` for the system Python too. It has no rosdep key, so it's installed
@@ -196,6 +200,81 @@ To check localization before flying, carry the drone (motors off) from where the
 started, facing a tag; it is localized once `ros2 run tf2_ros tf2_echo map base_link`
 prints a pose and `base_link` shows up in the right place in RViz.
 
+If it won't localize, `ros2 topic echo /rtabmap/info --field loop_closure_id` (also
+`proximity_detection_id`, `landmark_id`) shows each match with the map as a non-zero id.
+RTAB-Map holds back the first match after it starts or after tracking was lost, so it
+takes two. Tags count from up to 3 m (`Marker/MaxRange`); their pose comes from their
+corners and the 0.15 m size, not from the predicted depth.
+- Tags seen (`landmark_id`) but it still won't localize: RTAB-Map's author suggests
+  `navigation.launch.py map:=lab rtabmap_args:='--RGBD/LocalizationPriorError 0.01'`.
+  `rtabmap_args` adds any RTAB-Map parameter, last, so it wins.
+- The Tello's camera is very different from the phone. For that, he suggests SIFT, which
+  copes better with a different resolution and field of view: reprocess as above into a
+  new folder with `--Kp/DetectorStrategy 1 --Vis/FeatureType 1` (no `GFTT/QualityLevel`),
+  copy over `waypoints.yaml`, run `export_map`, and compare. Odometry then uses SIFT too,
+  so check it keeps up.
+
+#### Telling the drone where it is
+
+`navigation.launch.py` runs the `localizer`, which decides where the drone is on the map
+(it owns `map -> odom`) from every source that can say so:
+
+| Source | When |
+|---|---|
+| **2D Pose Estimate** (RViz toolbar) | Click where the drone is and drag the way it faces. Always taken. |
+| **`start_at:=home`** | It starts localized on that waypoint, e.g. the dock (save `home` hovering over it). |
+| **Tags** | Any tag on the map (`tag_poses.yaml`) seen within 3 m: checkpoint tags and plant tags. |
+| **RTAB-Map** | Each time it matches the camera to the map (`/rtabmap/localization_pose`). |
+
+Between fixes the drone moves with odometry. A fix that puts the drone further from where
+odometry has it than 0.5 m (plus 5 cm for every second since the last fix) is ignored
+until a different source agrees with it, so one bad tag pose or a wrong match can't
+throw it across the map; the log says when that happens. Height always comes from the
+Tello's height sensor. Each accepted fix is published on `/localization/fix`, and the
+inspector takes off once one is recent. `localizer:=false` goes back to RTAB-Map alone.
+
+Odometry, how the drone tracks its motion between fixes, is `odometry:=camera` (RTAB-Map's
+visual odometry) or `odometry:=tello` (the Tello's own speeds and compass). Use `tello`:
+on the same route in the sim, camera odometry drifted 3-4 m on average, while `tello`
+with the localizer stayed within 0.12 m on average (0.33 m worst), with the sim Tello's
+speeds and compass given realistic errors. It also flew the first real inspection.
+
+```bash
+ros2 launch aerobloom_bringup navigation.launch.py map:=lab odometry:=tello start_at:=home
+```
+
+A tag that moved, or one the scan placed badly, can be saved again from the drone, once
+it is localized some other way (home, 2D Pose Estimate, other tags): hover 1-2 m in front
+of it, facing it, then
+
+```bash
+ros2 run aerobloom_navigation tag save 1     # writes maps/<map>/tag_poses.yaml (old: .bak)
+ros2 run aerobloom_navigation tag list
+```
+
+and restart `navigation.launch.py`. In the sim it put a tag within 0.22 m (0.04 m in
+height). `camera_pitch:=` (rad, down) is for a camera that isn't level; the sim's is 0.1.
+
+What the first real inspections taught (lab map, tag 1, `odometry:=tello start_at:=home`):
+
+- A `home` saved while the drone was mislocalized sent every flight off by the same 1.4 m.
+  `start_at` is now only an assumption: the first RTAB-Map or tag fix within 2 m replaces
+  it, with a warning to save `home` again.
+- The Tello rounds its speeds down to whole dm/s, so odometry came up ~1 m short over 3.5 m
+  and the drone flew past the plant. `tello_odometry` adds half a step back
+  (`speed_offset_dms`, 0.5; `ros2 param set /tello_odometry speed_offset_dms 1.0` if it
+  still overshoots).
+- What fixed it for good: within 3.5 m of the tag it's flying to, the navigator faces the
+  tag (`face_target_within`) and slides along the path, so the localizer corrects it from
+  the tag all the way in. The inspector stands 1.2 m from the tag (`standoff_distance`),
+  clear of the plants below it.
+- Landed, the real Tello's ToF reads 6553 (no reading), not 10 like the sim's; the
+  inspector took it for flying and never took off.
+- RTAB-Map nudged the drone 20-30 cm at a time while it filmed, so the photo square chased
+  moving corners for 48 s. Within `tag_priority_s` (2 s) of a tag fix, RTAB-Map's fixes now
+  wait, and the square flies at 30 cm/s with 1 s per photo, 10 cm corners and 4 s at most per
+  corner: about 30 s for the square instead of 48 on the first real flight.
+
 #### Tello state and odometry
 
 `camera_feed_publisher` publishes the raw state packet on `tello/state`
@@ -279,13 +358,20 @@ trajectory optimization; its own controller handles attitude and thrust.
 Height comes from the Tello's own sensor (`h`, measured from takeoff with its downward ToF
 and barometer), not VSLAM, whose heights from monocular depth drift by a metre or more;
 x, y and heading still come from VSLAM (`aerobloom_navigation/drone_pose.py`). That
-assumes it took off from the floor; from a dock on a table, set `takeoff_height` to the
-dock's height on both `/navigator` and `/inspector`. RViz still draws VSLAM's height.
+assumes it took off from the floor; from a dock on a table, launch with
+`takeoff_height:=<dock height in m>`, which sets it on both the navigator and the
+inspector. RViz still draws VSLAM's height. The floor is estimated from the map: check the
+navigator's `Floor at z=` log line against the floor in RViz, since every height is
+measured from it.
 
 Safety:
 - Teleop shows `AUTO` while the navigator flies. Any movement key cancels the goal and
   gives you control back, as do `L`, `Backspace` and `Esc`.
 - If VSLAM stops tracking the drone hovers, and gives up the goal after 8 s.
+- When tracking comes back, odometry carries on from its last good pose
+  (`Odom/ResetCountdown 1`), so the drone's place on the map is off by however far it
+  moved while lost, until RTAB-Map next matches the camera to the map. Fly slowly and keep
+  mapped things or checkpoint tags in view.
 - Unseen space costs 4x (`unseen_cost`; 0 forbids it). Maps made before ray tracing have
   no free-space layer, so there everything not occupied counts as seen.
 
@@ -316,11 +402,29 @@ What each tag marks (dock 0, checkpoints 1-10, plants 20-29 and their dashboard 
 move order, every state's timeout, ...) are in `aerobloom_bringup/config/inspection.yaml`
 and can be changed live with `ros2 param set /inspector ...`.
 
+Before taking off, the inspector checks what would otherwise only fail in the air: the
+Tello's state is coming in, the navigator and video_recorder are up, there's a map, the
+plant's tag is on it, and the square can keep `pattern.min_tof_cm` (50 cm) over the floor.
+The square comes down 20 cm below the aim, so aim at least 70 cm up; for a tag 30 cm up,
+`aim_cm: [0, 40]`. A little short, it flies the square up to `pattern.max_lift_cm` (20 cm)
+higher; far too low, it refuses and says which `aim_cm` would work. These checks fail as
+`TAKEOFF: ...` with the drone still on the ground.
+
+Once up, it waits to have been localized in the last 30 s (`localization_max_age`): a
+fix from the localizer on `/localization/fix` (see "Telling the drone where it is"), or
+with `localizer:=false`, RTAB-Map matching the camera to the map (a loop closure, a nearby
+node or a tag on `/rtabmap/info`, each only if RTAB-Map accepted it), since odometry
+alone drifts from the map. If that doesn't happen within `timeout.takeoff`
+(40 s), it lands back where it took off, or, if teleop took it off, hovers for you. On the
+dry run and the sim there's no RTAB-Map, so it doesn't wait;
+`ros2 param set /inspector localization_fix_topic ""` (or `localization_topic` with
+`localizer:=false`) turns the wait off on the real drone.
+
 States: TAKEOFF (if landed) -> NAVIGATE (`nav/go_to` to a standoff facing the tag) ->
 VERIFY_TAG (5 sightings in a row of the right ID; looks 30° each way if it can't see it;
 never films another tag) -> ALIGN (centres the tag at the standoff distance, square to
 it) -> RECORD_START (checks the square keeps `pattern.clearance` from the map and enough
-height over the floor, starts the recorder) -> PATTERN (closed loop on the drone's pose,
+height over the ground by the ToF, raising it if needed, starts the recorder) -> PATTERN (closed loop on the drone's pose,
 dwelling at each corner) -> RECORD_STOP -> RETURN_TO_DOCK -> LAND -> DELIVER.
 
 - Teleop shows `AUTO` while it runs; any movement key or cancelling the action stops it
@@ -330,18 +434,20 @@ dwelling at each corner) -> RECORD_STOP -> RETURN_TO_DOCK -> LAND -> DELIVER.
   does a battery under `min_battery` (20%). The result says which state failed and why.
 - The navigator ignores other goals while an inspection runs.
 
-Photos and video: `video_recorder` (`aerobloom_drone`) films only the square, to
-`media/inspections/<plant>/<time>.mp4` (H.264, real timing even when the WiFi stream
-stutters, playable in a browser), saves the inspector's snapshots next to it as
-`<time>_<n>.jpg` (5 per plant: head-on, then the 4 corners), and writes a `<time>.json`
-sidecar: plant, tag, map, the square's settings, duration, frame counts and the photos.
-`bag:=true` on it also records a rosbag of the camera, TF, Tello state and tag
-detections. After landing, `video_uploader` (`aerobloom_bridge`) posts each photo to the
-dashboard backend (`POST /api/beds/<bed_id>/inspections`, `backend:=` on the launch,
+Photos and video: `video_recorder` (`aerobloom_drone`) films only the square. Each
+inspection gets its own folder, `media/inspections/<plant>/<time>/`, with `video.mp4`
+(H.264, real timing even when the WiFi stream stutters, playable in a browser), the
+inspector's snapshots as `photo_1.jpg` to `photo_5.jpg` (head-on, then the 4 corners), and
+`inspection.json`: plant, tag, map, the square's settings, duration, frame counts and the
+photos. `bag:=true` on it also records a rosbag of the camera, TF, Tello state and tag
+detections. `video_uploader` (`aerobloom_bridge`) posts each photo, as soon as it's
+taken (`live:=false` on it waits until the drone has landed, so SAM 3 doesn't share the
+GPU with the depth network mid-flight), to the dashboard backend (`POST /api/beds/<bed_id>/inspections`, `backend:=` on the launch,
 default `http://localhost:8000`, signed in with `AEROBLOOM_DEVICE_TOKEN` as in Dashboard
 above), to the bed set for that plant in `tag_roles.yaml`;
 SAM 3 outlines the plants and the photos show up under that bed. It retries until the
-backend answers, marks the sidecar `uploaded`, and keeps the local files. Photos with no
+backend answers, notes each photo it sent in `upload.json` next to them (so nothing goes up
+twice), and keeps the local files. If the video fails, the photos still go up. Photos with no
 plants found are skipped; the video stays on the laptop (the backend takes photos only).
 Plants with `bed_id: null` stay on the laptop; set `bed_id` to the bed's id in the
 dashboard. Without the recorder (the dry run), set
@@ -363,6 +469,68 @@ ros2 param set /inspector skip_to PATTERN    # just the square, right where it i
   reports no height.
 - `skip_to`: `VERIFY_TAG` or `ALIGN` start in front of the tag, `PATTERN` flies only the
   square where the drone is (still checked against the map). Set it back with `""`.
+
+#### Checklist for a real inspection
+
+Once per laptop, and again when something changes:
+
+1. Build as in [Build](#build), again after pulls.
+2. The dashboard (`app/backend/README.md`): `supabase start` in `app/`, `.env` in
+   `app/backend`, `uv run fastapi dev main.py`, and `pnpm dev` in `app/frontend`. Export
+   the drone's token where you launch ROS: `export AEROBLOOM_DEVICE_TOKEN=abd_...` (the
+   local seed's is `abd_local_drone`, for its Demo garden).
+   On Fedora, outside the distrobox: the Supabase CLI, 2.112 or newer (older ones fail
+   under SELinux on Fedora), from the `.rpm` on its GitHub releases or `npx supabase`, on
+   the Podman that distrobox already uses:
+
+   ```bash
+   systemctl --user enable --now podman.socket          # once
+   export DOCKER_HOST=unix:///run/user/$UID/podman/podman.sock
+   export SUPABASE_TELEMETRY_DISABLED=1 SUPABASE_NO_UPDATE_NOTIFIER=1
+   supabase start -x edge-runtime,logflare,vector       # in app/
+   ```
+
+   The app has no edge functions, and the other two only feed Studio's Logs page; leaving
+   them out saves memory (every service wants about 7 GB of RAM) and the Podman socket
+   mount that SELinux can trip on. The first start downloads the images, on real
+   internet; after that it starts offline. Podman's networking takes the laptop's
+   addresses when it starts; that only breaks containers calling the laptop, which
+   this app doesn't do, so the dashboard should keep working when the WiFi changes to the
+   Tello's. Check it does; if not, `supabase stop && supabase start` (the data is kept).
+3. SAM 3, while online: accept the licence at https://huggingface.co/facebook/sam3 (it can
+   take a while to be approved), `uv run hf auth login` in `app/backend`, then inspect one
+   photo with the `curl` in `app/backend/README.md` so the ~3.5 GB download is done before
+   flying. The Tello's WiFi has no internet, so then `export HF_HUB_OFFLINE=1` in the
+   backend's shell and in the ROS shell: both load models with transformers, which
+   otherwise checks every file online first and, with no internet, takes minutes. (The
+   depth model downloaded the first time VSLAM ran.) SAM 3 runs in full precision and
+   needs roughly 6-9 GB of GPU memory next to the depth model; check `nvidia-smi`. Short
+   of that the photos fail to process, and the uploader keeps retrying them.
+4. The map: the plant's tag in `maps/<map>/tag_poses.yaml` (scan it in, then `export_map`),
+   and `waypoint save home` hovering over the dock.
+5. `tag_roles.yaml`: the plant's `bed_id` is a bed in the drone's garden, and `aim_cm` puts
+   the aim 70+ cm above the floor (see above). With `--symlink-install` edits apply on the
+   next launch.
+6. With a second network adapter for internet, stop the Tello's WiFi taking the default
+   route: `nmcli con mod <tello connection> ipv4.never-default yes ipv6.never-default yes`,
+   reconnect, and check `ip route` shows the default route on the other adapter.
+
+Each flight:
+
+1. On the Schedule page, turn off inspection flights you don't want: scheduled flights fly
+   the real drone, and the local seed has an active daily one at 07:30.
+2. Start the dashboard, then `navigation.launch.py map:=<map>` (`takeoff_height:=` for a
+   raised dock) and `keyboard_teleop` in another shell. Power the Tello on last: left
+   idle, it overheats and shuts off within a couple of minutes.
+3. Take off with teleop facing something you mapped, wait until the drone shows up in the
+   right place in RViz, then fly to the bed from the dashboard (or `send_goal`). Keep a
+   hand on teleop: any movement key takes over, and some failures leave it hovering.
+   Flying straight from the dock works too if it faces something mapped: it waits up to
+   40 s for RTAB-Map to localize, else lands again.
+4. Plan on 6-8 minutes of flying per battery: `min_battery` sends it home at 20% and the
+   Tello lands itself at about 10%.
+5. Light it brightly and evenly, like during the scan, and fly over a textured floor:
+   the Tello's own position hold drifts over plain or shiny floors.
 
 Tests (the mission tests fly whole inspections on the pretend drone, about a minute):
 
@@ -414,16 +582,22 @@ weather. The whole setup, every way to send the drone and what's not done yet ar
 The real VSLAM on the sim, instead of the true pose:
 
 ```bash
-ros2 launch aerobloom_sim sim_vslam.launch.py                   # map the garden (maps/sim_vslam)
-ros2 launch aerobloom_sim sim_vslam.launch.py localize:=true    # navigate on that map
+ros2 launch aerobloom_sim sim_vslam.launch.py map:=sim_truth odometry:=truth   # map it, like an iPhone scan
+ros2 run aerobloom_perception export_map sim_truth                             # after stopping it
+cp maps/sim_garden/waypoints.yaml maps/sim_truth/                              # home on the pad
+ros2 launch aerobloom_sim sim_vslam.launch.py localize:=true map:=sim_truth odometry:=tello start_at:=home
 ```
 
-It runs `vslam.launch.py` (Outdoor depth model, the sim camera's calibration) on the sim
-camera, and `vslam_check` compares RTAB-Map's pose with the true one, logging the error
-every 5 s and publishing it on `sim/vslam_error/{position,height,yaw}` (`rqt_plot`).
-A first scripted flight lost odometry at takeoff and drifted 1-2 m, with up to 1.5 m
-of height error: the same trouble as on the real drone, now measurable. Publish Point, 2D Goal Pose,
-waypoints and `keyboard_teleop` work as usual. The sim camera matches the real one's focal
+Mapping runs `vslam.launch.py` (Outdoor depth model, the sim camera's calibration) and
+records the tags as landmarks. `odometry:=truth` builds the map on the true pose, so it is
+accurate like the iPhone's LiDAR scans; `camera` and `tello` map on that odometry instead.
+`localize:=true` runs `navigation.launch.py` as for the Tello (the localizer, the
+inspector and the rest), so whole inspections fly on it. The sim Tello's speeds and
+compass err like a real one's (`odom_error:=`, 0 for exact). `vslam_check` compares the
+pose with the true one, logging the error every 5 s and publishing it on
+`sim/vslam_error/{position,height,yaw}` (`rqt_plot`); with the map's `tag_poses.yaml` it
+lines the two up on the tags. Publish Point, 2D Goal Pose, waypoints and `keyboard_teleop`
+work as usual. The sim camera matches the real one's focal
 length (`aerobloom_sim/config/sim_camera.yaml`), and `sim/pose` always has the true pose.
 
 ### Camera calibration

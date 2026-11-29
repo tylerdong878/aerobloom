@@ -31,6 +31,15 @@ def aimed(pattern, aim):
     return [(aim, True)] + [(offset + aim, dwell) for offset, dwell in pattern]
 
 
+def lift(lowest, ground, min_height, max_lift):
+    """How far to raise the square so its lowest point stays min_height above the ground
+    under it: 0 if it already does, None if that would take more than max_lift. Metres."""
+    short = min_height - (lowest - ground)
+    if short <= 0:
+        return 0.0
+    return short if short <= max_lift + 1e-9 else None
+
+
 def in_map(offsets, centre, yaw):
     """(right, up) offsets around centre to map points, for a drone facing yaw."""
     right = np.array([math.sin(yaw), -math.cos(yaw), 0.0])

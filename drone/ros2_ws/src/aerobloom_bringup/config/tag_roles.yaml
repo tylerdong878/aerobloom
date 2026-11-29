@@ -7,10 +7,16 @@
 #                 sees it facing the tag; the photos and the square go there (default
 #                 [0, 0]: centred on the tag). E.g. a tag on the pot, the plant's middle
 #                 25 cm above it: aim_cm: [0, 25]
+#                 The square dips 20 cm below the aim and keeps 50 cm over the floor
+#                 (inspection.yaml), so aim 70+ cm up: for a tag 30 cm up, aim_cm:
+#                 [0, 40]. A little short, it flies the square higher (up to 20 cm); far
+#                 too low, the inspector refuses before taking off.
+#                 bed_id: the bed's id in the dashboard, in the garden whose token the
+#                 drone has (AEROBLOOM_DEVICE_TOKEN; the local seed's bed 1 is Tomato)
 dock: 0
 checkpoints: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 plants:
-  plant_1: {tag: 20, bed_id: 1}
+  plant_1: {tag: 20, bed_id: null}
   plant_2: {tag: 21, bed_id: null}
   plant_3: {tag: 22, bed_id: null}
   plant_4: {tag: 23, bed_id: null}
@@ -20,3 +26,4 @@ plants:
   plant_8: {tag: 27, bed_id: null}
   plant_9: {tag: 28, bed_id: null}
   plant_10: {tag: 29, bed_id: null}
+  apple: {tag: 1, bed_id: 1, aim_cm: [0, -5]}   # checkpoint tag 1, apple 5 cm below it
