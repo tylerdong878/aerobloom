@@ -23,6 +23,9 @@
 
 Adafruit_AS7341 lightSensor;
 Adafruit_BME280 bme;
+// A sensor that didn't start is left out of the readings; the rest keep working
+bool lightOK = false;
+bool bmeOK = false;
 
 #define READING_EVERY_MS 5000
 #define WIFI_RETRY_MS 60000
@@ -38,48 +41,51 @@ void initializeSensors() {
   Wire.begin(SDA_PIN, SCL_PIN);
 
   // Initialize AS7341
-  if (!lightSensor.begin()) {
-    Serial.println("AS7341 not detected!");
-    while (true) delay(1000);
+  lightOK = lightSensor.begin();
+  if (lightOK) {
+    lightSensor.setATIME(100);
+    lightSensor.setASTEP(999);
+    lightSensor.setGain(AS7341_GAIN_64X);
+    Serial.println("AS7341 connected!");
+  } else {
+    Serial.println("AS7341 not detected! Sending readings without light.");
   }
-
-  lightSensor.setATIME(100);
-  lightSensor.setASTEP(999);
-  lightSensor.setGain(AS7341_GAIN_64X);
-
-  Serial.println("AS7341 connected!");
 
   // Initialize BME280
-  bool bmeFound = bme.begin(0x76, &Wire);
-
-  if (!bmeFound) {
-    bmeFound = bme.begin(0x77, &Wire);
+  bmeOK = bme.begin(0x76, &Wire) || bme.begin(0x77, &Wire);
+  if (bmeOK) {
+    Serial.println("BME280 connected!");
+  } else {
+    Serial.println("BME280 not detected! Sending readings without air.");
   }
 
-  if (!bmeFound) {
-    Serial.println("BME280 not detected!");
-    while (true) delay(1000);
-  }
-
-  Serial.println("BME280 connected!");
+  pinMode(SOIL_PIN, INPUT);
+  analogReadResolution(12);  // SOIL_DRY_RAW and SOIL_WET_RAW are 12-bit
 }
 
 // ====================================
 // SOIL MOISTURE
 // ====================================
 
-// 0-100 %, from the raw probe value between SOIL_DRY_RAW and SOIL_WET_RAW
+// 0-100 %, from the raw probe value between SOIL_DRY_RAW and SOIL_WET_RAW. NAN when the
+// raw value says the probe is unplugged or shorted.
 float readSoilMoisture() {
   long total = 0;
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < 20; i++) {
     total += analogRead(SOIL_PIN);
     delay(2);
   }
-  float raw = total / 8.0F;
-  float percent = (SOIL_DRY_RAW - raw) / float(SOIL_DRY_RAW - SOIL_WET_RAW) * 100.0F;
+  int raw = total / 20;
+
+  if (raw <= SOIL_RAW_MIN || raw >= SOIL_RAW_MAX) {
+    Serial.printf("Soil sensor error! raw %d\n", raw);
+    return NAN;
+  }
+
+  float percent = (SOIL_DRY_RAW - raw) * 100.0F / (SOIL_DRY_RAW - SOIL_WET_RAW);
   percent = constrain(percent, 0.0F, 100.0F);
 
-  Serial.printf("Soil: raw %.0f, %.1f%%\n", raw, percent);
+  Serial.printf("Soil: raw %d, %.1f%%\n", raw, percent);
   return percent;
 }
 
@@ -87,28 +93,8 @@ float readSoilMoisture() {
 // COLLECT SENSOR DATA
 // ====================================
 
-bool collectSensorData(JsonDocument &doc, float soilMoisture) {
-
-  if (!lightSensor.readAllChannels()) {
-    Serial.println("AS7341 reading failed!");
-    return false;
-  }
-
-  float temperature = bme.readTemperature();
-  float humidity = bme.readHumidity();
-  float pressure = bme.readPressure() / 100.0F;
-
-  if (isnan(temperature) ||
-      isnan(humidity) ||
-      isnan(pressure)) {
-    Serial.println("BME280 reading failed!");
-    return false;
-  }
-
-  doc["uptime_ms"] = millis();
-
-  // AS7341 spectral measurements
-  // Values are raw spectral counts
+// AS7341 spectral measurements, raw counts
+void addLight(JsonDocument &doc) {
   doc["light_415nm"] =
     lightSensor.getChannel(AS7341_CHANNEL_415nm_F1);
 
@@ -138,17 +124,37 @@ bool collectSensorData(JsonDocument &doc, float soilMoisture) {
 
   doc["light_nir"] =
     lightSensor.getChannel(AS7341_CHANNEL_NIR);
+}
 
-  // BME280 environmental measurements
-  doc["air_temperature_c"] = temperature;
-  doc["air_humidity_percent"] = humidity;
-  doc["air_pressure_hpa"] = pressure;
+// Fills in what the sensors read; a sensor that's missing or failed is left out
+void collectSensorData(JsonDocument &doc, float soilMoisture) {
+  doc["uptime_ms"] = millis();
+
+  if (lightOK && lightSensor.readAllChannels()) {
+    addLight(doc);
+  } else if (lightOK) {
+    Serial.println("AS7341 reading failed!");
+  }
+
+  if (bmeOK) {
+    float temperature = bme.readTemperature();
+    float humidity = bme.readHumidity();
+    float pressure = bme.readPressure() / 100.0F;
+
+    if (isnan(temperature) || isnan(humidity) || isnan(pressure)) {
+      Serial.println("BME280 reading failed!");
+    } else {
+      doc["air_temperature_c"] = temperature;
+      doc["air_humidity_percent"] = humidity;
+      doc["air_pressure_hpa"] = pressure;
+    }
+  }
 
   // Soil probe and pump: the backend waters this board's beds through the reply
-  doc["soil_moisture_pct"] = round(soilMoisture * 10) / 10.0;
+  if (!isnan(soilMoisture)) {
+    doc["soil_moisture_pct"] = round(soilMoisture * 10) / 10.0;
+  }
   doc["pump"] = true;
-
-  return true;
 }
 
 // ====================================
@@ -233,37 +239,92 @@ struct WateringWindow {
 const WateringWindow windows[] = LOCAL_WINDOWS;
 const int windowCount = sizeof(windows) / sizeof(windows[0]);
 
-// The local day and window of the last offline run, so each window waters once
-int lastRunDay = -1;
-int lastRunWindow = -1;
+// The window of the day it is, or -1 outside them
+int currentWindow(const struct tm &local) {
+  for (int i = 0; i < windowCount; i++) {
+    if (local.tm_hour >= windows[i].startHour && local.tm_hour < windows[i].endHour) return i;
+  }
+  return -1;
+}
 
-// When the backend hasn't answered for OFFLINE_AFTER_MS, water dry soil once per window
+// IDLE: waiting for dry soil. SOAKING: a pulse ran; wait, then check again.
+// LOCKOUT: too many pulses or a soil sensor error; nothing until the next window.
+enum LocalState { IDLE, SOAKING, LOCKOUT };
+LocalState localState = IDLE;
+int pulses = 0;
+unsigned long soakFromMs = 0;  // millis() the last pulse ends
+
+void startPulse() {
+  if (pulses >= LOCAL_MAX_PULSES) {
+    localState = LOCKOUT;
+    Serial.printf("SAFETY: %d pulses and the soil is still below %d%%. "
+                  "No more offline watering until the next window.\n",
+                  LOCAL_MAX_PULSES, LOCAL_TARGET_PCT);
+    return;
+  }
+  pulses++;
+  Serial.printf("Pump: ON for %d s (offline, pulse %d of %d)\n",
+                LOCAL_PULSE_SECONDS, pulses, LOCAL_MAX_PULSES);
+  pumpRun(LOCAL_PULSE_SECONDS);
+  localState = SOAKING;
+  soakFromMs = millis() + LOCAL_PULSE_SECONDS * 1000UL;
+}
+
+// When the backend hasn't answered for OFFLINE_AFTER_MS, water dry soil inside the windows:
+// short pulses with a soak after each, until LOCAL_TARGET_PCT or LOCAL_MAX_PULSES.
 void waterOffline(float soilMoisture) {
   unsigned long silentMs = millis() - lastBackendOkMs;
-  if (silentMs < OFFLINE_AFTER_MS) return;
-  if (soilMoisture >= LOCAL_THRESHOLD_PCT || pumpRunning()) return;
-
-  Serial.printf("No backend for %lu min and soil below %d%%: ",
-                silentMs / 60000, LOCAL_THRESHOLD_PCT);
-
+  bool offline = silentMs >= OFFLINE_AFTER_MS;
   struct tm local;
-  if (!clockLocal(local)) {
-    Serial.println("clock not set, so not watering.");
-    return;
-  }
-  for (int i = 0; i < windowCount; i++) {
-    if (local.tm_hour < windows[i].startHour || local.tm_hour >= windows[i].endHour) continue;
-    if (lastRunDay == local.tm_yday && lastRunWindow == i) {
-      Serial.println("already watered in this window.");
-      return;
+  bool clockSet = clockLocal(local);
+  int window = clockSet ? currentWindow(local) : -1;
+
+  // The backend is back or the window is over: a cycle in progress ends, and a lockout too
+  if (!offline || window < 0) {
+    if (localState != IDLE) {
+      Serial.println(offline ? "Watering window over: offline watering stopped."
+                             : "Backend is back: offline watering stopped.");
     }
-    lastRunDay = local.tm_yday;
-    lastRunWindow = i;
-    Serial.printf("Pump: ON for %d s (offline)\n", LOCAL_WATER_SECONDS);
-    pumpRun(LOCAL_WATER_SECONDS);
+    localState = IDLE;
+    pulses = 0;
+    if (offline && soilMoisture < LOCAL_DRY_PCT) {
+      Serial.printf("No backend for %lu min and soil below %d%%, but %s\n", silentMs / 60000,
+                    LOCAL_DRY_PCT, clockSet ? "outside watering hours." : "the clock isn't set.");
+    }
     return;
   }
-  Serial.println("outside watering hours.");
+
+  if (isnan(soilMoisture)) {
+    if (localState != LOCKOUT) {
+      Serial.println("Soil sensor error: no offline watering until the next window.");
+    }
+    localState = LOCKOUT;
+    return;
+  }
+
+  if (soilMoisture >= LOCAL_TARGET_PCT) {
+    if (localState != IDLE) Serial.println("Target moisture reached!");
+    localState = IDLE;
+    pulses = 0;
+    return;
+  }
+
+  switch (localState) {
+  case IDLE:
+    if (soilMoisture < LOCAL_DRY_PCT && !pumpRunning()) {
+      Serial.printf("No backend for %lu min and soil below %d%%: watering on our own.\n",
+                    silentMs / 60000, LOCAL_DRY_PCT);
+      startPulse();
+    }
+    break;
+  case SOAKING:
+    // Signed, since soakFromMs is in the future while the pulse runs
+    if (long(millis() - soakFromMs) >= long(LOCAL_SOAK_MS)) startPulse();
+    break;
+  case LOCKOUT:
+    Serial.println("Offline watering locked out until the next window.");
+    break;
+  }
 }
 
 // ====================================
@@ -284,7 +345,6 @@ void setup() {
 
   initializeSensors();
   clockBegin(GARDEN_TZ);
-  analogReadResolution(10);  // SOIL_DRY_RAW and SOIL_WET_RAW are 10-bit
 
   if (!connectWiFi(WIFI_SSID, WIFI_USERNAME, WIFI_PASSWORD)) {
     Serial.println("Starting without Wi-Fi. Will keep trying.");
@@ -321,18 +381,14 @@ void loop() {
   Serial.println();
   Serial.println("---- Sensor Readings ----");
 
-  // The soil goes first and on its own, so a failed light or air reading can't stop watering
   float soilMoisture = readSoilMoisture();
 
   JsonDocument doc;
-  if (collectSensorData(doc, soilMoisture)) {
-    serializeJson(doc, Serial);
-    Serial.println();
+  collectSensorData(doc, soilMoisture);
+  serializeJson(doc, Serial);
+  Serial.println();
 
-    if (sendData(doc)) lastBackendOkMs = millis();
-  } else {
-    Serial.println("Measurement failed.");
-  }
+  if (sendData(doc)) lastBackendOkMs = millis();
 
   waterOffline(soilMoisture);
   if (pumpRunning()) Serial.println("Pump: running");

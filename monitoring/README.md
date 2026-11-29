@@ -18,8 +18,8 @@ own schedule, using the DS3231 clock.
 | Part | ESP32-S3 pin |
 | --- | --- |
 | AS7341, BME280 and DS3231 (all share I2C) | SDA to 8, SCL to 9 |
-| Soil moisture probe, analog out | A0 (GPIO1) |
-| Pump relay, input | 7 (the relay is active LOW) |
+| Soil moisture probe, analog out | 4 |
+| Pump relay, input | 7 (the relay is active HIGH) |
 
 ## Setup (once)
 
@@ -132,8 +132,10 @@ need to upload again if you change the code or `secrets.h`.
 
 ## Soil moisture and the pump
 
-The backend already takes these, all optional, next to the BME280 and AS7341 values
-(`Measurements` in `app/backend/routers/monitoring.py`):
+The backend takes these next to the BME280 and AS7341 values (`Measurements` in
+`app/backend/routers/monitoring.py`). All of them are optional, and so are the BME280 and
+AS7341 values: a board with a sensor missing or failing leaves its values out, and the
+rest still get saved.
 
 | Field | What |
 | --- | --- |
@@ -149,25 +151,36 @@ the board by its `DEVICE_TOKEN`, so any `device_id` in the JSON is ignored. `sim
 is a working example of the whole exchange.
 
 The firmware sends `soil_moisture_pct` and `pump: true`, but not `measured_at`, so the
-backend goes by its own clock in the garden's timezone. The pump runs on a timer, so
-readings keep going every 5 seconds while it waters. One run is never longer than
-`PUMP_MAX_SECONDS` (120).
+backend goes by its own clock in the garden's timezone. It leaves `soil_moisture_pct` out
+when the probe reads as unplugged or shorted. The pump runs on a timer, so readings keep
+going every 5 seconds while it waters. One run is never longer than `PUMP_MAX_SECONDS`
+(120).
 
 The backend only waters a bed when two things are set in the dashboard: this board is the
 bed's Caretaker (Edit bed), and Auto watering is on for the bed (Schedule). The Water
-button works whenever the board is the bed's Caretaker.
+button works whenever the board is the bed's Caretaker. Each run lasts the bed's watering
+time, set on the Schedule page (5 s at the least, 40 s for a new bed). Set it to suit the
+pump.
 
-**Calibrating the probe.** Each reading prints a line like `Soil: raw 380, 22.2%`. Hold the
+**Calibrating the probe.** Each reading prints a line like `Soil: raw 1850, 45.0%`. Hold the
 probe in dry air and note the raw value, then hold it in a glass of water and note that
 one. Put them in `SOIL_DRY_RAW` and `SOIL_WET_RAW` in `include/caretaker.h`, then upload
 again.
 
 **Without the backend.** If the backend hasn't answered for 5 minutes, whether because
-WiFi is down, the laptop is off or the token is wrong, the ESP32 waters on its own. When
-the soil is below 30%, it runs the pump for 40 s, once in each watering window
-(6:00–9:00 and 18:00–21:00 local time). All of these numbers are in `caretaker.h`. It goes
-back to the backend's decisions as soon as a reading gets a `201` again. The backend
-doesn't hear about these runs, so they don't show up in Activity.
+WiFi is down, the laptop is off or the token is wrong, the ESP32 waters on its own, but
+only inside a watering window (6:00–9:00 and 18:00–21:00 local time):
+
+1. When the soil is below 30%, it runs the pump for a 2 s pulse.
+2. It waits 10 s for the water to soak in, then checks again. It keeps pulsing until the
+   soil reaches 70%.
+3. After 5 pulses with the soil still below 70%, it stops. That usually means the pump or
+   the water supply is broken. It's locked out until the next window.
+4. A soil sensor error also locks it out until the next window.
+
+All of these numbers are in `caretaker.h`. It goes back to the backend's decisions as soon
+as a reading gets a `201` again. The backend doesn't hear about these runs, so they don't
+show up in Activity.
 
 The windows go by the DS3231. It keeps UTC, and `GARDEN_TZ` in `caretaker.h` turns that
 into local time. The ESP32 sets the DS3231 from the internet (NTP) whenever it has WiFi.
@@ -187,12 +200,14 @@ there, and check that it still builds and runs.
 | --- | --- |
 | `include/secrets.h is missing` | Copy `include/secrets.h.example` to `include/secrets.h` |
 | `... is empty in include/secrets.h` | Fill in that value |
-| `not detected!` | Check the sensor wires (SDA to pin 8, SCL to pin 9) |
+| `AS7341 not detected!` or `BME280 not detected!` | Check the sensor wires (SDA to pin 8, SCL to pin 9). The board keeps running without that sensor, and the dashboard shows – for its values |
 | `DS3231 not detected!` | Check its wires. Everything works except watering without the backend, until NTP sets the clock over WiFi |
 | `clock not set, so not watering` | No DS3231 and no NTP time yet. Watering without the backend needs one of them |
+| `Soil sensor error!` | The probe reads as unplugged or shorted. Check its wire to pin 4. Until it's fixed, readings go without soil moisture and the board won't water on its own |
 | Soil always 0% or 100% | Calibrate the probe (see "Soil moisture and the pump") |
 | The pump never runs | Check the bed's Caretaker (Edit bed) and that Auto watering is on (Schedule). Or try the Water button |
-| The pump runs when it shouldn't | Check the relay wiring. The firmware expects an active-LOW relay; for active-HIGH, swap `RELAY_ON` and `RELAY_OFF` in `caretaker.h` |
+| The pump runs when it shouldn't | Check the relay wiring. The firmware expects an active-HIGH relay; for active-LOW, swap `RELAY_ON` and `RELAY_OFF` in `caretaker.h` |
+| `SAFETY: 5 pulses and the soil is still below 70%` | Offline watering gave up for this window. Check the pump, the tubing and the water |
 | `Failed, status 5` over and over | Wrong WiFi login. Check `secrets.h` and upload again |
 | `Disconnected, reason 201` | Network not found. Check `WIFI_SSID`, and that it's 2.4 GHz |
 | `Connection error` | Check `API_URL` and that the backend is running with `--host 0.0.0.0`. If still stuck, put both on a phone hotspot |

@@ -139,7 +139,9 @@ function AirAndLight({ sensors }: { sensors: LatestReading }) {
   const status = sensorStatus(sensors);
   const reading = sensors.latest?.reading;
   const air = reading && airReadingValid(reading) ? reading : undefined;
-  const counts = SPECTRUM.map(([, key]) => (reading ? Number(reading[key]) : 0));
+  // The AS7341's values, if this Caretaker has one
+  const light = reading?.light_clear != null ? reading : undefined;
+  const counts = SPECTRUM.map(([, key]) => (light ? Number(light[key] ?? 0) : 0));
   const max = Math.max(1, ...counts);
 
   return (
@@ -162,12 +164,12 @@ function AirAndLight({ sensors }: { sensors: LatestReading }) {
         <Stat label="Humidity" value={air ? `${air.air_humidity_percent.toFixed(0)}%` : "–"} />
         <Stat
           label="Light"
-          value={reading ? reading.light_clear.toLocaleString() : "–"}
-          hint={reading ? `clear · NIR ${reading.light_nir.toLocaleString()}` : undefined}
+          value={light?.light_clear != null ? light.light_clear.toLocaleString() : "–"}
+          hint={light ? `clear · NIR ${light.light_nir?.toLocaleString() ?? "–"}` : undefined}
         />
       </dl>
 
-      {reading && (
+      {light && (
         <div className="flex flex-col gap-1">
           <div className="flex h-8 items-end gap-1" aria-label="Light spectrum, raw sensor counts">
             {SPECTRUM.map(([nm, , colour], index) => (

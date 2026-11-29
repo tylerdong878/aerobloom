@@ -6,22 +6,25 @@
 // WIRING
 // ====================================
 
-// Soil moisture probe, analog. A0 is GPIO1 on the ESP32-S3.
-#define SOIL_PIN A0
-// Pump relay. The relay board is active LOW: LOW switches the pump on.
+// Soil moisture probe, analog
+#define SOIL_PIN 4
+// Pump relay. The relay board is active HIGH: HIGH switches the pump on.
 #define PUMP_PIN 7
-#define RELAY_ON LOW
-#define RELAY_OFF HIGH
+#define RELAY_ON HIGH
+#define RELAY_OFF LOW
 // The DS3231 clock shares the I2C bus with the AS7341 and BME280 (SDA 8, SCL 9).
 
 // ====================================
 // SOIL CALIBRATION
 // ====================================
 
-// Raw 10-bit readings from the probe in dry air (0 %) and in water (100 %). The serial
+// Raw 12-bit readings from the probe in dry air (0 %) and in water (100 %). The serial
 // output prints the raw value with every reading; hold the probe in each and copy them here.
-#define SOIL_DRY_RAW 417
-#define SOIL_WET_RAW 250
+#define SOIL_DRY_RAW 2560
+#define SOIL_WET_RAW 978
+// A raw value at or outside these means the probe is unplugged or shorted, not dry or wet
+#define SOIL_RAW_MIN 50
+#define SOIL_RAW_MAX 4045
 
 // ====================================
 // CLOCK
@@ -43,10 +46,14 @@
 // answered for this long, the Caretaker waters on its own by the rules below, so the garden
 // still gets water when the WiFi or the laptop is down.
 #define OFFLINE_AFTER_MS (5UL * 60 * 1000)
-// Water when the soil is below this...
-#define LOCAL_THRESHOLD_PCT 30
-// ...for this long...
-#define LOCAL_WATER_SECONDS 40
-// ...once in each of these windows of the day, as local {start hour, end hour}: 6:00-9:00
-// and 18:00-21:00.
+// Start when the soil is below this, and only inside one of the windows of the day below,
+// as local {start hour, end hour}: 6:00-9:00 and 18:00-21:00.
+#define LOCAL_DRY_PCT 30
 #define LOCAL_WINDOWS {{6, 9}, {18, 21}}
+// Water in short pulses, letting each soak in, until the soil reaches this...
+#define LOCAL_TARGET_PCT 70
+#define LOCAL_PULSE_SECONDS 2
+#define LOCAL_SOAK_MS 10000
+// ...but never more than this many pulses in a row. If the soil still isn't wet then, the
+// pump or the water supply is likely broken: stop until the next window.
+#define LOCAL_MAX_PULSES 5
