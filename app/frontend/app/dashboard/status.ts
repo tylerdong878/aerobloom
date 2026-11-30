@@ -38,9 +38,20 @@ export function sensorStatus({ latest, stale, error }: LatestReading) {
   return { label: `Live from ${latest.reading.device_id}`, dot: "bg-emerald-500" };
 }
 
-/** False when the BME280 values are outside what the sensor can measure, usually a failed read. */
-export function airReadingValid(reading: Reading) {
+/** A reading whose BME280 values are all there. */
+export type AirReading = Reading & {
+  air_temperature_c: number;
+  air_humidity_percent: number;
+  air_pressure_hpa: number;
+};
+
+/** False when the Caretaker has no BME280, or its values are outside what the sensor can
+ * measure, usually a failed read. */
+export function airReadingValid(reading: Reading): reading is AirReading {
   return (
+    reading.air_temperature_c != null &&
+    reading.air_humidity_percent != null &&
+    reading.air_pressure_hpa != null &&
     reading.air_temperature_c >= -40 &&
     reading.air_temperature_c <= 85 &&
     reading.air_pressure_hpa >= 300 &&

@@ -872,55 +872,55 @@ export type Measurements = {
     /**
      * Light 415Nm
      */
-    light_415nm: number;
+    light_415nm?: number | null;
     /**
      * Light 445Nm
      */
-    light_445nm: number;
+    light_445nm?: number | null;
     /**
      * Light 480Nm
      */
-    light_480nm: number;
+    light_480nm?: number | null;
     /**
      * Light 515Nm
      */
-    light_515nm: number;
+    light_515nm?: number | null;
     /**
      * Light 555Nm
      */
-    light_555nm: number;
+    light_555nm?: number | null;
     /**
      * Light 590Nm
      */
-    light_590nm: number;
+    light_590nm?: number | null;
     /**
      * Light 630Nm
      */
-    light_630nm: number;
+    light_630nm?: number | null;
     /**
      * Light 680Nm
      */
-    light_680nm: number;
+    light_680nm?: number | null;
     /**
      * Light Clear
      */
-    light_clear: number;
+    light_clear?: number | null;
     /**
      * Light Nir
      */
-    light_nir: number;
+    light_nir?: number | null;
     /**
      * Air Temperature C
      */
-    air_temperature_c: number;
+    air_temperature_c?: number | null;
     /**
      * Air Humidity Percent
      */
-    air_humidity_percent: number;
+    air_humidity_percent?: number | null;
     /**
      * Air Pressure Hpa
      */
-    air_pressure_hpa: number;
+    air_pressure_hpa?: number | null;
     /**
      * Soil Moisture Pct
      */
@@ -1092,55 +1092,55 @@ export type Reading = {
     /**
      * Light 415Nm
      */
-    light_415nm: number;
+    light_415nm?: number | null;
     /**
      * Light 445Nm
      */
-    light_445nm: number;
+    light_445nm?: number | null;
     /**
      * Light 480Nm
      */
-    light_480nm: number;
+    light_480nm?: number | null;
     /**
      * Light 515Nm
      */
-    light_515nm: number;
+    light_515nm?: number | null;
     /**
      * Light 555Nm
      */
-    light_555nm: number;
+    light_555nm?: number | null;
     /**
      * Light 590Nm
      */
-    light_590nm: number;
+    light_590nm?: number | null;
     /**
      * Light 630Nm
      */
-    light_630nm: number;
+    light_630nm?: number | null;
     /**
      * Light 680Nm
      */
-    light_680nm: number;
+    light_680nm?: number | null;
     /**
      * Light Clear
      */
-    light_clear: number;
+    light_clear?: number | null;
     /**
      * Light Nir
      */
-    light_nir: number;
+    light_nir?: number | null;
     /**
      * Air Temperature C
      */
-    air_temperature_c: number;
+    air_temperature_c?: number | null;
     /**
      * Air Humidity Percent
      */
-    air_humidity_percent: number;
+    air_humidity_percent?: number | null;
     /**
      * Air Pressure Hpa
      */
-    air_pressure_hpa: number;
+    air_pressure_hpa?: number | null;
     /**
      * Soil Moisture Pct
      */

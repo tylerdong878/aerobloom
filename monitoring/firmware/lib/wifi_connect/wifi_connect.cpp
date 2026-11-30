@@ -30,7 +30,7 @@ static bool tryConnect(const char *ssid, const char *username, const char *passw
   return true;
 }
 
-void connectWiFi(const char *ssid, const char *username, const char *password) {
+bool connectWiFi(const char *ssid, const char *username, const char *password) {
   static bool firstCall = true;
   if (firstCall) {
     firstCall = false;
@@ -42,5 +42,10 @@ void connectWiFi(const char *ssid, const char *username, const char *password) {
       Serial.printf("\nDisconnected, reason %d\n", info.wifi_sta_disconnected.reason);
     }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   }
-  while (!tryConnect(ssid, username, password)) delay(5000);
+  return tryConnect(ssid, username, password);
+}
+
+void reconnectWiFi() {
+  Serial.println("Wi-Fi offline. Trying again...");
+  WiFi.reconnect();
 }

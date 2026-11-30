@@ -23,21 +23,22 @@ class Measurements(BaseModel):
     Each field is a column of the readings table, under the same name."""
 
     uptime_ms: int
-    # AS7341 spectral channels, raw counts
-    light_415nm: int
-    light_445nm: int
-    light_480nm: int
-    light_515nm: int
-    light_555nm: int
-    light_590nm: int
-    light_630nm: int
-    light_680nm: int
-    light_clear: int
-    light_nir: int
+    # AS7341 spectral channels, raw counts. Each sensor's values are left out (null) when
+    # the Caretaker has no such sensor, or it failed, so the soil and pump keep working.
+    light_415nm: int | None = None
+    light_445nm: int | None = None
+    light_480nm: int | None = None
+    light_515nm: int | None = None
+    light_555nm: int | None = None
+    light_590nm: int | None = None
+    light_630nm: int | None = None
+    light_680nm: int | None = None
+    light_clear: int | None = None
+    light_nir: int | None = None
     # BME280
-    air_temperature_c: float
-    air_humidity_percent: float
-    air_pressure_hpa: float
+    air_temperature_c: float | None = None
+    air_humidity_percent: float | None = None
+    air_pressure_hpa: float | None = None
     # From a Caretaker with a soil probe, a calibrated light sensor or a pump
     soil_moisture_pct: float | None = Field(None, ge=0, le=100)
     light_lux: float | None = None
@@ -190,8 +191,11 @@ WITH binned AS (
            avg(air_pressure_hpa) FILTER (WHERE air_ok) AS pressure_hpa,
            avg(light_clear) AS light_clear,
            avg(light_nir) AS light_nir,
-           ARRAY[avg(light_415nm), avg(light_445nm), avg(light_480nm), avg(light_515nm),
-                 avg(light_555nm), avg(light_590nm), avg(light_630nm), avg(light_680nm)] AS spectrum
+           -- null, not a list of nulls, when no reading in the stretch had the light sensor
+           CASE WHEN count(light_415nm) > 0 THEN
+               ARRAY[avg(light_415nm), avg(light_445nm), avg(light_480nm), avg(light_515nm),
+                     avg(light_555nm), avg(light_590nm), avg(light_630nm), avg(light_680nm)]
+           END AS spectrum
     FROM binned
     GROUP BY bin
 )
