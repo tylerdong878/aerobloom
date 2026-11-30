@@ -67,6 +67,7 @@ class Ripeness(Analysis):
     label = "Ripeness"
     description = "Fruit counted by ripeness stage, judged by how much of each has turned from green."
     display = "breakdown"
+    version = 2  # 2: fruit counts if it touches a plant, not if its centre is in the plant's box
 
     def __init__(
         self,

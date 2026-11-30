@@ -33,10 +33,13 @@ def iter_results(
         yield analyse_frame(frame, plant)
 
 
-def analyse_frame(frame: Frame, plant: PlantType = OTHER) -> FrameResult:
+def analyse_frame(
+    frame: Frame, plant: PlantType = OTHER, fruit_anywhere: bool = False
+) -> FrameResult:
     """Find the plants in one frame and run the plant type's analyses on it. Use this
-    directly for live frames, such as from ROS or a camera."""
-    scene = Scene(frame.image, plant.prompt)
+    directly for live frames, such as from ROS or a camera. `fruit_anywhere`: count fruit
+    even with no plant in the photo, for demos with props (see Scene)."""
+    scene = Scene(frame.image, plant.prompt, fruit_anywhere=fruit_anywhere)
     height, width = frame.image.shape[:2]
     return FrameResult(
         meta=frame.meta,

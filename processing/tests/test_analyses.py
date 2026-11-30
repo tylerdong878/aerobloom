@@ -112,6 +112,39 @@ class TestRipeness:
         assert result.metrics == {"green": 2, "ripening": 0, "ripe": 1}
         assert sorted(r.metric for r in result.regions) == ["green", "green", "ripe"]
 
+    def test_fruit_with_no_plant_counts_only_with_fruit_anywhere(self):
+        # A demo prop: a tomato on soil, no plant
+        image = blank()
+        image[50:100, 50:100] = RED_FRUIT
+        found = {"tomato": [rectangle(image.shape, 50, 50, 50, 50)]}
+        ripeness = Ripeness("tomato", TOMATO_STAGES)
+
+        normal = ripeness.run(scene(image, found))
+        demo = ripeness.run(
+            Scene(image, "plant", FakeSegmenter(found), fruit_anywhere=True)
+        )
+
+        assert normal.metrics == {"green": 0, "ripening": 0, "ripe": 0}
+        assert demo.metrics == {"green": 0, "ripening": 0, "ripe": 1}
+
+    def test_fruit_anywhere_still_keeps_to_plants_when_there_are_some(self):
+        image = blank()
+        image[50:100, 50:100] = RED_FRUIT
+        image[50:100, 300:350] = RED_FRUIT
+        found = {
+            "plant": [rectangle(image.shape, 40, 40, 70, 70)],
+            "tomato": [
+                rectangle(image.shape, 50, 50, 50, 50),  # on the plant
+                rectangle(image.shape, 300, 50, 50, 50),  # off it
+            ],
+        }
+
+        result = Ripeness("tomato", TOMATO_STAGES).run(
+            Scene(image, "plant", FakeSegmenter(found), fruit_anywhere=True)
+        )
+
+        assert result.metrics["ripe"] == 1
+
     def test_half_turned_fruit_is_ripening(self):
         image = blank()
         image[50:100, 50:75] = RED_FRUIT
@@ -208,6 +241,33 @@ class TestRipeness:
         result = Ripeness("tomato", TOMATO_STAGES).run(scene(image, found))
 
         assert result.metrics["ripe"] == 1
+
+    def test_fruit_hanging_below_the_leaves_counts(self):
+        # SAM 3 found the vine above but left the tomato and its stalk out of it, so the
+        # tomato is wholly below the plant, a few pixels short of touching it
+        image = blank()
+        image[105:155, 100:150] = RED_FRUIT
+        found = {
+            "plant": [rectangle(image.shape, 80, 20, 90, 80)],  # down to y = 100
+            "tomato": [rectangle(image.shape, 100, 105, 50, 50)],
+        }
+
+        result = Ripeness("tomato", TOMATO_STAGES).run(scene(image, found))
+
+        assert result.metrics["ripe"] == 1
+
+    def test_fruit_near_but_not_touching_a_plant_doesnt_count(self):
+        # A tomato fallen on the soil, well below the leaves
+        image = blank()
+        image[200:250, 200:250] = RED_FRUIT
+        found = {
+            "plant": [rectangle(image.shape, 100, 20, 250, 60)],  # down to y = 80
+            "tomato": [rectangle(image.shape, 200, 200, 50, 50)],
+        }
+
+        result = Ripeness("tomato", TOMATO_STAGES).run(scene(image, found))
+
+        assert result.metrics["ripe"] == 0
 
 
 class TestFruitCount:

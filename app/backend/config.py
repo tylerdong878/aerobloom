@@ -19,3 +19,6 @@ SUPABASE_SECRET_KEY = os.environ.get("SUPABASE_SECRET_KEY", "")
 # Where browsers reach Supabase, for the signed photo URLs the API hands out. The default is
 # the frontend's proxy (app/frontend/next.config.ts), which also works from a phone.
 SUPABASE_PUBLIC_URL = os.environ.get("SUPABASE_PUBLIC_URL", "/supabase").rstrip("/")
+# Demos only: accept a photo with no plant in it when the bed's fruit is in it, such as a
+# tomato prop on a box of soil, and count that fruit anywhere in the photo. Off unless "1".
+DEMO_PROPS = os.environ.get("AEROBLOOM_DEMO_PROPS") == "1"

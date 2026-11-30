@@ -21,6 +21,10 @@ MIN_BRIGHTNESS = 40  # of 255, HSV value
 MIN_SATURATION = 30  # of 255
 # A pixel too pale to have a hue and brighter than this is glare, not a pale surface
 GLARE = 250  # of 255, HSV value
+# How close a fruit has to come to a plant to count as on it, as a share of the photo's
+# longer side (about 3 cm in the drone's photos): enough to bridge a stalk SAM 3 left out
+# of both, too little to reach fruit on a table or another bed.
+TOUCH_MARGIN = 0.03
 
 type Segmenter = Callable[[np.ndarray, str], list[Detection]]
 
@@ -31,11 +35,15 @@ class Scene:
         image: np.ndarray,
         plant_prompt: str,
         segmenter: Segmenter = segment.find,
+        fruit_anywhere: bool = False,
     ):
-        """`image` is BGR. `plant_prompt` is what SAM 3 looks for as the whole plant."""
+        """`image` is BGR. `plant_prompt` is what SAM 3 looks for as the whole plant.
+        `fruit_anywhere`: for demos with fruit props and no plant, `on_plants` returns
+        everything found when there's no plant in the photo."""
         self.image = image
         self._plant_prompt = plant_prompt
         self._segmenter = segmenter
+        self._fruit_anywhere = fruit_anywhere
         self._found: dict[str, list[Detection]] = {}
 
     def find(self, prompt: str) -> list[Detection]:
@@ -50,19 +58,20 @@ class Scene:
 
     def on_plants(self, prompt: str) -> list[Detection]:
         """What `find` finds for `prompt`, such as "tomato", that's on one of the plants:
-        its centre is inside a plant's bounding box. That leaves out a basket of picked
-        fruit, or anything else in the background. A box rather than the plant's mask,
-        as SAM 3 can leave the fruit out of the plant."""
-        boxes = [box for p in self.plants if (box := masks.bounding_box(p.mask))]
+        it touches a plant, give or take TOUCH_MARGIN. That keeps fruit hanging below the
+        leaves or among them, as SAM 3 can leave the fruit and its stalk out of the plant,
+        and leaves out a basket of picked fruit, or anything else in the background. With
+        `fruit_anywhere` and no plant, everything found."""
+        if not self.plants:
+            return self.find(prompt) if self._fruit_anywhere else []
+        near = self._near_plants
+        return [found for found in self.find(prompt) if (found.mask & near).any()]
 
-        def on_a_plant(found: Detection) -> bool:
-            point = masks.centre(found.mask)
-            return point is not None and any(
-                left <= point[0] <= right and top <= point[1] <= bottom
-                for left, top, right, bottom in boxes
-            )
-
-        return [found for found in self.find(prompt) if on_a_plant(found)]
+    @cached_property
+    def _near_plants(self) -> np.ndarray:
+        """The plants, grown by TOUCH_MARGIN: whatever overlaps this touches a plant."""
+        margin = round(TOUCH_MARGIN * max(self.image.shape[:2]))
+        return masks.grow(self.plant_mask, margin)
 
     @property
     def plants(self) -> list[Detection]:
