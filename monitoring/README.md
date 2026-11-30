@@ -4,13 +4,13 @@ ESP32-S3 firmware, sensor drivers, and pump control. The Caretaker.
 
 The ESP32 reads the light sensor, the temperature/humidity sensor and the soil moisture
 probe every 5 seconds and sends the readings over WiFi to the AeroBloom backend
-(`app/backend`), which saves them. The web app shows them at `/monitoring`. The backend's
-reply says when to run the pump. If the backend can't be reached, the ESP32 waters on its
-own schedule, using the DS3231 clock.
+(`app/backend`), which saves them. The web app shows them on its Sensors page and on each
+bed in the Overview. The backend's reply says when to run the pump. If the backend can't
+be reached, the ESP32 waters on its own schedule, using the DS3231 clock.
 
 - `firmware/` is the C++ code that goes on the ESP32, built with [PlatformIO](https://platformio.org)
-- `firmware/include/caretaker.h` holds the pins, the soil calibration, the timezone and the
-  offline watering rules
+- `firmware/include/caretaker.h` holds the soil probe and pump pins, the soil calibration,
+  the timezone and the offline watering rules. The I2C pins are in `firmware/src/main.cpp`
 - The receiving end is `app/backend/routers/monitoring.py`
 
 ## Wiring
@@ -66,8 +66,9 @@ reach the ESP32's USB port.
   readings in the terminal, leave the placeholder in; uploads will just fail.
 
 - `DEVICE_TOKEN` tells the backend which Caretaker this is and which garden its readings
-  belong to. Get one in `app/backend` with `uv run issue_device_token.py <garden_id> <name>`
-  (for example `uv run issue_device_token.py 1 caretaker-1`); it's shown only once. Running it
+  belong to. Get one on the dashboard's Settings page (as the garden's owner, **Pair a
+  device**) or in `app/backend` with `uv run issue_device_token.py <garden_id> <device_id>`
+  (for example `uv run issue_device_token.py 1 caretaker-1`); it's shown only once. Pairing it
   again gives a new token and the old one stops working. With the local seed you can use
   `abd_local_caretaker`.
 
@@ -96,7 +97,8 @@ so clangd understands the ESP32 compiler:
 
 ## Running
 
-**1. Start the backend** and leave it running:
+**1. Start the backend** and leave it running. It needs the local Supabase stack and its
+`.env` first (see "Running" in `app/backend/README.md`):
 
 ```
 cd app/backend
@@ -107,9 +109,9 @@ uv run fastapi dev main.py --host 0.0.0.0
 from the laptop itself. If Windows asks about the firewall, click Allow and check both
 boxes.
 
-To see the readings, start the web app too (`cd app/frontend && pnpm dev`) and open
-http://localhost:3000/monitoring. Or check the raw data at
-http://localhost:8000/api/monitoring/readings/latest.
+To see the readings, start the web app too (`cd app/frontend && pnpm dev`), sign in and
+open http://localhost:3000/sensors with the Caretaker's garden chosen. The ESP32's own
+output (step 2) also prints each reading's JSON.
 
 **2. Plug in the ESP32, then build, upload and watch its output:**
 
@@ -158,8 +160,9 @@ going every 5 seconds while it waters. One run is never longer than `PUMP_MAX_SE
 
 The backend only waters a bed when two things are set in the dashboard: this board is the
 bed's Caretaker (Edit bed), and Auto watering is on for the bed (Schedule). The Water
-button works whenever the board is the bed's Caretaker. Each run lasts the bed's watering
-time, set on the Schedule page (1 s at the least, 40 s for a new bed). Set it to suit the
+button works whenever the board is the bed's Caretaker and has sent a reading in the last
+30 s. Each run lasts the bed's watering time, set on the Schedule page (1 s at the least,
+40 s for a new bed), or for the seconds typed next to the Water button. Set it to suit the
 pump.
 
 **Calibrating the probe.** Each reading prints a line like `Soil: raw 1850, 45.0%`. Hold the
@@ -202,7 +205,7 @@ there, and check that it still builds and runs.
 | `... is empty in include/secrets.h` | Fill in that value |
 | `AS7341 not detected!` or `BME280 not detected!` | Check the sensor wires (SDA to pin 8, SCL to pin 9). The board keeps running without that sensor, and the dashboard shows – for its values |
 | `DS3231 not detected!` | Check its wires. Everything works except watering without the backend, until NTP sets the clock over WiFi |
-| `clock not set, so not watering` | No DS3231 and no NTP time yet. Watering without the backend needs one of them |
+| `...but the clock isn't set.` | No DS3231 and no NTP time yet. Watering without the backend needs one of them |
 | `Soil sensor error!` | The probe reads as unplugged or shorted. Check its wire to pin 4. Until it's fixed, readings go without soil moisture and the board won't water on its own |
 | Soil always 0% or 100% | Calibrate the probe (see "Soil moisture and the pump") |
 | The pump never runs | Check the bed's Caretaker (Edit bed) and that Auto watering is on (Schedule). Or try the Water button |

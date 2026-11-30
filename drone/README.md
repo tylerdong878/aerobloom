@@ -2,6 +2,15 @@
 
 Flight control, perception, and ground station. Everything that talks to the Tello.
 
+## The flight stack
+
+The drone's autonomy is the ROS 2 workspace in [`ros2_ws/`](ros2_ws/README.md): localizing
+on a saved map, 3D path planning, AprilTag detection, plant inspection, and the bridge to
+the dashboard. Start there to fly the drone on its own. It uses the setup below.
+
+The scripts further down came first. They fly the Tello by hand or from simple scripts,
+without ROS, and are still handy for checking the drone, its camera and its sensors.
+
 ## Setup
 
 Everything runs inside an Ubuntu 24.04 distrobox with ROS 2 Jazzy (ROS needs Ubuntu's Python 3.12).
@@ -39,6 +48,7 @@ python scripts/fly_fullcontrol_drone.py
 | `scripts/hover_camera.py` | Takeoff and hover with camera until `q`, then land |
 | `scripts/fly_fullcontrol_drone.py` | Keyboard control with photo and video (saved to `media/`), `B` swaps front and bottom camera (sim and Tello EDU only), `I` shows sensors, `G` logs them to CSV. `H` shows the controls. Box or Windows only: pip's OpenCV hangs on Fedora |
 | `scripts/fly.py` | Keyboard control, pygame window: `T` takeoff, `L` land, `WASD` move, arrows up/down/rotate, `Esc` land + quit, `Backspace` emergency motor stop |
+| `main.py` | The very first test: camera window, takes off, `WASD`/`QE`/`RF` move or turn in 30 cm or 30° steps, `Esc` lands |
 
 ## Simulator
 
