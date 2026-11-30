@@ -1,4 +1,4 @@
-"""Helpers for boolean masks: combining them, locating them, and tracing their outlines."""
+"""Helpers for boolean masks: combining them, growing them, and tracing their outlines."""
 
 from collections.abc import Iterable
 
@@ -20,23 +20,12 @@ def union(masks: Iterable[np.ndarray], shape: tuple[int, ...]) -> np.ndarray:
     return combined
 
 
-type Box = tuple[int, int, int, int]  # left, top, right, bottom, in pixels, inclusive
-
-
-def bounding_box(mask: np.ndarray) -> Box | None:
-    """The smallest box around the mask, or None for an empty one."""
-    ys, xs = np.nonzero(mask)
-    if xs.size == 0:
-        return None
-    return int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
-
-
-def centre(mask: np.ndarray) -> tuple[float, float] | None:
-    """The mask's centre of mass (x, y), or None for an empty one."""
-    ys, xs = np.nonzero(mask)
-    if xs.size == 0:
-        return None
-    return float(xs.mean()), float(ys.mean())
+def grow(mask: np.ndarray, px: int) -> np.ndarray:
+    """The mask grown outward by `px` pixels in every direction."""
+    if px <= 0:
+        return mask.copy()
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * px + 1, 2 * px + 1))
+    return cv2.dilate(mask.astype(np.uint8), kernel).astype(bool)
 
 
 def outline(mask: np.ndarray) -> Outline:

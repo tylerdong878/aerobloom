@@ -329,9 +329,9 @@ export function ScheduleView() {
                         label="Run pump"
                         value={watering.water_seconds}
                         shown={`${watering.water_seconds} s`}
-                        min={5}
+                        min={1}
                         max={120}
-                        step={5}
+                        step={1}
                         disabled={!watering.auto_water}
                         onChange={(water_seconds) => changeBed(bed, { water_seconds })}
                         aria={`Pump run time for bed ${bed.id}`}

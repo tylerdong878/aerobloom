@@ -20,6 +20,8 @@ class Analysis(ABC):
     display: ClassVar[Display]
     # Bump when a change makes results differ from earlier ones
     version: ClassVar[int] = 1
+    # Whether every metric is a count of fruit found, so any above zero means fruit
+    counts_fruit: ClassVar[bool] = False
 
     @abstractmethod
     def metrics(self) -> list[Metric]:

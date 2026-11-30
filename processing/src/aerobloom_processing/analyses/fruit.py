@@ -19,6 +19,8 @@ class FruitCount(Analysis):
     label = "Fruit"
     description = "Fruit visible in the photo, counted one by one."
     display = "trend"
+    version = 2  # 2: fruit counts if it touches a plant, not if its centre is in the plant's box
+    counts_fruit = True
 
     def __init__(self, fruit: str, label: str):
         """`fruit`: what SAM 3 looks for, such as "cucumber". `label`: what the count

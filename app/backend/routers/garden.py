@@ -34,7 +34,7 @@ class BedFields(BaseModel):
     planted_on: date | None = None
     plant_count: int = Field(1, ge=1, le=99)
     threshold_pct: int = Field(30, ge=5, le=80)
-    water_seconds: int = Field(40, ge=5, le=120)
+    water_seconds: int = Field(40, ge=1, le=120)
     auto_water: bool = False
     # The drone waypoint saved next to this bed, e.g. "bed_1"
     waypoint: str | None = Field(None, max_length=40)
@@ -49,7 +49,7 @@ class BedUpdate(BaseModel):
     planted_on: date | None = None
     plant_count: int | None = Field(None, ge=1, le=99)
     threshold_pct: int | None = Field(None, ge=5, le=80)
-    water_seconds: int | None = Field(None, ge=5, le=120)
+    water_seconds: int | None = Field(None, ge=1, le=120)
     auto_water: bool | None = None
     waypoint: str | None = Field(None, max_length=40)
     marker_id: int | None = Field(None, ge=0, le=999)
@@ -104,7 +104,7 @@ class WateringRun(BaseModel):
 
 class WaterRequest(BaseModel):
     bed_id: int
-    seconds: int = Field(ge=5, le=120)
+    seconds: int = Field(ge=1, le=120)
 
 
 class NextFlight(BaseModel):
@@ -301,23 +301,39 @@ def delete_bed(bed_id: int, user: CurrentUser):
 
 
 @router.get("/beds/{bed_id}/readings", response_model=list[BedReading])
-def bed_readings(bed_id: int, user: CurrentUser, days: int = Query(7, ge=1, le=90)):
-    """Hourly averages. Air comes from the garden's Caretaker, so every bed in it shares it."""
-    since = datetime.now(UTC) - timedelta(days=days)
+def bed_readings(
+    bed_id: int,
+    user: CurrentUser,
+    days: int = Query(7, ge=1, le=90),
+    hours: int | None = Query(None, ge=1, le=24),
+):
+    """Averages: hourly over days, or, with hours instead of days, a minute each over an hour
+    and 15 minutes over more, so a short range still has points to draw. Air comes from the
+    garden's Caretaker, so every bed in it shares it."""
+    span = timedelta(hours=hours) if hours else timedelta(days=days)
+    step = timedelta(hours=1) if not hours else timedelta(minutes=1 if hours == 1 else 15)
+    since = datetime.now(UTC) - span
     with connect(user) as db:
         bed = bed_or_404(db, bed_id)
         rows = db.execute(
             """WITH air AS (
-                   SELECT date_trunc('hour', ts) AS hour, avg(light_lux) AS light_lux,
+                   SELECT date_bin(%(step)s, ts, %(origin)s) AS bin, avg(light_lux) AS light_lux,
                           avg(air_temperature_c) AS temp_c, avg(air_humidity_percent) AS humidity_pct
                    FROM readings WHERE garden_id = %(garden)s AND ts >= %(since)s GROUP BY 1
                ), soil AS (
-                   SELECT date_trunc('hour', ts) AS hour, avg(moisture_pct) AS moisture_pct
+                   SELECT date_bin(%(step)s, ts, %(origin)s) AS bin, avg(moisture_pct) AS moisture_pct
                    FROM soil_readings WHERE bed_id = %(bed)s AND ts >= %(since)s GROUP BY 1
                )
-               SELECT hour AS ts, soil.moisture_pct, air.light_lux, air.temp_c, air.humidity_pct
-               FROM air FULL JOIN soil USING (hour) ORDER BY hour""",
-            {"garden": bed.garden_id, "bed": bed_id, "since": since},
+               SELECT bin AS ts, soil.moisture_pct, air.light_lux, air.temp_c, air.humidity_pct
+               FROM air FULL JOIN soil USING (bin) ORDER BY bin""",
+            {
+                "garden": bed.garden_id,
+                "bed": bed_id,
+                "since": since,
+                "step": step,
+                # On the hour, as date_trunc('hour') had it
+                "origin": datetime(2000, 1, 1, tzinfo=UTC),
+            },
         ).fetchall()
     return [BedReading.model_validate(row) for row in rows]
 

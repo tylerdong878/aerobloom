@@ -2,6 +2,7 @@
 
 import { Area, CartesianGrid, ComposedChart, Line, Tooltip, XAxis, YAxis } from "recharts";
 
+import { LoneDot } from "@/components/lone-dot";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { type ChartConfig, ChartContainer } from "@/components/ui/chart";
 
@@ -113,7 +114,7 @@ export function HistoryChart({
               dataKey={value}
               stroke="var(--color-value)"
               strokeWidth={2}
-              dot={false}
+              dot={LoneDot}
               // 8px across, ringed in the card's color so it stands off the line
               activeDot={{ r: 4, stroke: "var(--card)", strokeWidth: 2 }}
               isAnimationActive={false}

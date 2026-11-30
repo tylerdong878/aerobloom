@@ -92,8 +92,8 @@ the devices new tokens; restart the sim after.
 the garden's time zone. At a flight's time the garden's drone inspects the beds one after
 another, in garden-map order: every bed (scope `all`) or only the ones the dashboard shows
 as Watch or Needs water (`flagged`: soil below its threshold + 5 %). Each bed is one
-inspection, a row in `flights`; the next starts 15 s after one lands, so its photos upload
-first, and they're linked to that flight. Cancelling stops the rest. A flight that can't go
+inspection, a row in `flights`; the next starts 15 s after one lands, so its last photos
+finish uploading, and they're linked to that flight. Cancelling stops the rest. A flight that can't go
 (the drone isn't connected or is already flying, or no bed is flagged) is skipped and noted
 in the history, never made up later; a backend restarted within 10 minutes of a flight's
 time still flies it, once (`flight_schedules.last_flown_on`). One drone bridge connects at a
@@ -130,6 +130,11 @@ command line, use the local seed's drone token:
 ```
 curl -H "Authorization: Bearer abd_local_drone" -F image=@bed_1.jpg http://localhost:8000/api/beds/1/inspections
 ```
+
+A photo with no plant found is refused. For a demo with fruit props and no plant (a tomato on
+a box of soil), set `AEROBLOOM_DEMO_PROPS=1` in `.env`: for a plant type with fruit, a photo
+is then kept when its fruit is found, and fruit counts anywhere in the photo, not only on a
+plant. Leave it off otherwise.
 
 SAM 3's weights are gated. Once per machine, accept the licence at
 https://huggingface.co/facebook/sam3, then run `uv run hf auth login` here with a read

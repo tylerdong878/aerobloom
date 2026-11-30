@@ -60,6 +60,13 @@ yellow, and are "coloured" once nearly all of them has turned. Only the side fac
 camera is seen, so a stage is "as seen from the drone". The same goes for `FruitCount`:
 leaves hide some fruit, so it's a count to compare between flights, not the plant's total.
 
+Fruit only counts when it touches a plant, give or take 3 % of the photo's longer side
+(about 3 cm in the drone's photos), since SAM 3 can leave a fruit and its stalk out of the
+plant. That keeps fruit hanging below the leaves and leaves out a basket of picked fruit or
+another bed in the background. For demos with fruit props and no plant,
+`analyse_frame(frame, plant, fruit_anywhere=True)` counts fruit anywhere in the photo (the
+backend's `AEROBLOOM_DEMO_PROPS=1`).
+
 The results on a bed's page in the dashboard, right after a real drone flight: the
 drone's photo with 2 ripe fruit found, next to the bed's soil moisture and analysis history.
 

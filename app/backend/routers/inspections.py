@@ -30,6 +30,7 @@ from pydantic import BaseModel
 
 import storage
 from auth import CurrentUser, User
+from config import DEMO_PROPS
 from database import Db, connect
 from devices import CallingDevice, Drone
 from routers.activity import record_event
@@ -147,8 +148,9 @@ def inspect_image(
             400, f"{name} isn't an image the backend can read."
         ) from error
 
-    result = _analyse(frame, plant_type(bed.plant))
-    if not result.plants:
+    kind = plant_type(bed.plant)
+    result = _analyse(frame, kind)
+    if not result.plants and not (DEMO_PROPS and kind.found_fruit(result)):
         raise HTTPException(
             422, f"No plants found in {name}. Try a closer, brighter photo of the bed."
         )
@@ -294,4 +296,4 @@ def _analyse(frame: Frame, plant: PlantType) -> FrameResult:
         first_line = str(error).strip().splitlines()[0]
         raise HTTPException(503, f"Couldn't load SAM 3: {first_line}") from error
     with _analysis_lock:
-        return analyse_frame(frame, plant)
+        return analyse_frame(frame, plant, fruit_anywhere=DEMO_PROPS)

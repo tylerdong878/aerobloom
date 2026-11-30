@@ -33,9 +33,9 @@ photo URLs also work from a phone.
 | Route | What it shows |
 | --- | --- |
 | `/login` | Sign in or create an account (the shadcn login-03 block) |
-| `/` Overview | Garden map (add, edit, delete beds; the home pad says where the drone is), the selected bed's soil moisture, last inspection and the Caretaker's air and light readings, watering it by hand once its Caretaker reports a pump, the drone camera with flying to it, inspection photos with SAM 3 plant outlines, the schedule in a line (opens Schedule), recent activity |
-| `/sensors` | The Caretaker's air and light over 24 h, 7 days or 30 days: temperature and humidity (average with the low-to-high band), pressure, light, a spectrum heatmap, and a table view. `/monitoring` redirects here |
-| `/beds/[id]?range=7d\|30d\|90d` | One bed over the range: its inspection photos with plant outlines and a photo timeline, plants found per inspection (click a point to open its photo), soil moisture against its threshold with each watering marked, and a card per analysis of the bed's plant type (for tomatoes: canopy area, leaf colour and ripeness, with each tomato outlined in the photo by stage; cucumbers get a fruit count instead of ripeness). The cards are drawn from how the backend describes each analysis, so a new one needs no frontend change. The bed's name is a menu for switching beds or adding one. `/beds` opens the bed looked at last |
+| `/` Overview | Garden map (add, edit, delete beds; the home pad says where the drone is), the selected bed's soil moisture, last inspection and the Caretaker's air and light readings, watering it by hand for its pump time or the seconds typed in (1 to 120) once its Caretaker reports a pump, the drone camera with flying to it, inspection photos with SAM 3 plant outlines, the schedule in a line (opens Schedule), recent activity |
+| `/sensors` | The Caretaker's air and light over 1 h (where it opens, refreshed every 15 s to watch readings come in), 24 h, 7 days or 30 days: temperature and humidity (average with the low-to-high band), pressure, light, a spectrum heatmap, and a table view. `/monitoring` redirects here |
+| `/beds/[id]?range=1h\|24h\|7d\|30d\|90d` | One bed over the range (30 days unless the link says): its inspection photos with plant outlines and a photo timeline, plants found per inspection (click a point to open its photo), soil moisture against its threshold with each watering marked, and a card per analysis of the bed's plant type (for tomatoes: canopy area, leaf colour and ripeness, with each tomato outlined in the photo by stage; cucumbers get a fruit count instead of ripeness). The cards are drawn from how the backend describes each analysis, so a new one needs no frontend change. The bed's name is a menu for switching beds or adding one. `/beds` opens the bed looked at last |
 | `/schedule` | When to water (when soil is dry, or at set times on chosen days), quiet hours and runs a day, each bed's auto watering, threshold and pump time, inspection flights, and this week's waterings, done and planned. Saved together from a bar that shows while there are changes. Members change only the beds' watering |
 | `/drone` | The garden's drone: live camera, flying to a bed to inspect it (with each step's progress), a photo from where it is, and its last 50 flights. Overview has the same camera card for the selected bed |
 | `/activity` | The garden's whole history, newest first: inspections, watering, flights and alerts, filtered by type and bed, with a CSV download of what's shown |
@@ -81,14 +81,14 @@ all were validated the same way.
 | `GET/POST /api/gardens/{id}/devices`, `DELETE /api/gardens/{id}/devices/{device_id}/token` | Done. Settings' devices: members see them, owners pair one (its token shows once) or revoke it |
 | `GET /api/processing/status` | Done. Whether SAM 3 is ready, on Settings |
 | `GET/POST /api/gardens/{id}/beds`, `GET/PATCH/DELETE /api/beds/{id}` | Done |
-| `GET /api/beds/{id}/readings`, `GET /api/beds/{id}/watering` | Done. A bed's hourly soil, air and light, and its waterings, for its page |
+| `GET /api/beds/{id}/readings`, `GET /api/beds/{id}/watering` | Done. A bed's soil, air and light (`?days=` hourly; `?hours=1` by the minute, `?hours=24` every 15 minutes), and its waterings, for its page |
 | `GET /api/gardens/{id}/summary` | Done. The next flight, for the Overview's schedule line |
 | `GET /api/plants` | Done. The plant types for the bed form's picker, and the analyses each one's photos get |
 | `GET /api/beds/{id}/inspections`, `DELETE /api/inspections/{id}` | Done. Photos come from the drone (its ground station posts them) and go through SAM 3 on the backend; needs the Hugging Face setup in `app/backend/README.md` |
 | `GET/PUT /api/gardens/{id}/schedule`, `GET /api/gardens/{id}/events` and `events.csv` | Done. The backend runs it: watering (`watering.py`) and scheduled inspection flights (`flights.py`) |
 | `GET /api/gardens/{id}/readings/latest` | Done. Soil moisture, BME280 and AS7341 readings from the Caretaker; values a board doesn't have are left out |
-| `GET /api/gardens/{id}/readings?range=24h\|7d\|30d` | Done. Readings averaged into 5 min, 1 h or 6 h stretches for the Sensors charts |
-| `POST /api/water` | Done. The bed's Caretaker runs its pump with its next reading; refused while it reports no pump |
+| `GET /api/gardens/{id}/readings?range=1h\|24h\|7d\|30d` | Done. Readings averaged into 1 min, 5 min, 1 h or 6 h stretches for the Sensors charts |
+| `POST /api/water` | Done. The bed's Caretaker runs its pump for `seconds` (1 to 120) with its next reading; refused while it reports no pump |
 | `GET /api/drone/status`, `POST /api/drone/inspect`, `POST /api/drone/cancel`, `GET /api/drone/flights` | Done. Inspection flights over the drone bridge, one row per bed in `flights` |
 | `GET /api/drone/stream`, `POST /api/drone/photo` | Done. The live camera as MJPEG (signed in with `?access_token=`), and a photo of a bed from it through SAM 3 |
 
