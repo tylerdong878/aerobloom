@@ -18,7 +18,7 @@ from .analyses import (
     LeafColour,
     Ripeness,
 )
-from .models import PlantTypeInfo
+from .models import FrameResult, PlantTypeInfo
 
 # What any plant gets unless it says otherwise
 GENERIC_ANALYSES: tuple[Analysis, ...] = (CanopyArea(), LeafColour())
@@ -36,6 +36,15 @@ class PlantType:
     def info(self) -> PlantTypeInfo:
         return PlantTypeInfo(
             key=self.key, name=self.name, analyses=[a.info() for a in self.analyses]
+        )
+
+    def found_fruit(self, result: FrameResult) -> bool:
+        """Whether this plant's fruit analyses (Ripeness, FruitCount) counted any fruit in
+        a photo's result."""
+        return any(
+            any(result.analyses[a.key].metrics.values())
+            for a in self.analyses
+            if a.counts_fruit and a.key in result.analyses
         )
 
 

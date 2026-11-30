@@ -38,7 +38,7 @@ def analyse_frame(
 ) -> FrameResult:
     """Find the plants in one frame and run the plant type's analyses on it. Use this
     directly for live frames, such as from ROS or a camera. `fruit_anywhere`: count fruit
-    even with no plant in the photo, for demos with props (see Scene)."""
+    anywhere in the photo, on a plant or not, for demos with props (see Scene)."""
     scene = Scene(frame.image, plant.prompt, fruit_anywhere=fruit_anywhere)
     height, width = frame.image.shape[:2]
     return FrameResult(

@@ -39,7 +39,8 @@ class Scene:
     ):
         """`image` is BGR. `plant_prompt` is what SAM 3 looks for as the whole plant.
         `fruit_anywhere`: for demos with fruit props and no plant, `on_plants` returns
-        everything found when there's no plant in the photo."""
+        everything found, plant or not, so a stray "plant" (the box's edge, a weed) can't
+        filter the props out."""
         self.image = image
         self._plant_prompt = plant_prompt
         self._segmenter = segmenter
@@ -61,9 +62,11 @@ class Scene:
         it touches a plant, give or take TOUCH_MARGIN. That keeps fruit hanging below the
         leaves or among them, as SAM 3 can leave the fruit and its stalk out of the plant,
         and leaves out a basket of picked fruit, or anything else in the background. With
-        `fruit_anywhere` and no plant, everything found."""
+        `fruit_anywhere`, everything found."""
+        if self._fruit_anywhere:
+            return self.find(prompt)
         if not self.plants:
-            return self.find(prompt) if self._fruit_anywhere else []
+            return []
         near = self._near_plants
         return [found for found in self.find(prompt) if (found.mask & near).any()]
 

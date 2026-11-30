@@ -127,16 +127,13 @@ class TestRipeness:
         assert normal.metrics == {"green": 0, "ripening": 0, "ripe": 0}
         assert demo.metrics == {"green": 0, "ripening": 0, "ripe": 1}
 
-    def test_fruit_anywhere_still_keeps_to_plants_when_there_are_some(self):
+    def test_fruit_anywhere_ignores_a_stray_plant(self):
+        # SAM 3 took the prop box's edge for a plant, well away from the tomato prop
         image = blank()
-        image[50:100, 50:100] = RED_FRUIT
-        image[50:100, 300:350] = RED_FRUIT
+        image[200:250, 300:350] = RED_FRUIT
         found = {
-            "plant": [rectangle(image.shape, 40, 40, 70, 70)],
-            "tomato": [
-                rectangle(image.shape, 50, 50, 50, 50),  # on the plant
-                rectangle(image.shape, 300, 50, 50, 50),  # off it
-            ],
+            "plant": [rectangle(image.shape, 20, 20, 40, 40)],
+            "tomato": [rectangle(image.shape, 300, 200, 50, 50)],
         }
 
         result = Ripeness("tomato", TOMATO_STAGES).run(

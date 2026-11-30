@@ -17,6 +17,7 @@ from huggingface_hub import get_token, try_to_load_from_cache
 from pydantic import BaseModel
 
 from auth import current_user
+from config import DEMO_PROPS
 from routers.plants import PlantKey
 
 router = APIRouter(
@@ -57,4 +58,4 @@ def analyse_uploaded_frame(
         frame = decode_image(image.file.read(), source=image.filename or "upload")
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    return analyse_frame(frame, PLANT_TYPES[plant])
+    return analyse_frame(frame, PLANT_TYPES[plant], fruit_anywhere=DEMO_PROPS)

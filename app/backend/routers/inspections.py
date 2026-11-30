@@ -148,8 +148,9 @@ def inspect_image(
             400, f"{name} isn't an image the backend can read."
         ) from error
 
-    result = _analyse(frame, plant_type(bed.plant))
-    if not result.plants and not (DEMO_PROPS and _found_fruit(result)):
+    kind = plant_type(bed.plant)
+    result = _analyse(frame, kind)
+    if not result.plants and not (DEMO_PROPS and kind.found_fruit(result)):
         raise HTTPException(
             422, f"No plants found in {name}. Try a closer, brighter photo of the bed."
         )
@@ -296,8 +297,3 @@ def _analyse(frame: Frame, plant: PlantType) -> FrameResult:
         raise HTTPException(503, f"Couldn't load SAM 3: {first_line}") from error
     with _analysis_lock:
         return analyse_frame(frame, plant, fruit_anywhere=DEMO_PROPS)
-
-
-def _found_fruit(result: FrameResult) -> bool:
-    """Whether a fruit analysis (Ripeness, FruitCount) outlined any fruit; only they have regions."""
-    return any(analysis.regions for analysis in result.analyses.values())
