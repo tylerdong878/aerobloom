@@ -122,6 +122,12 @@ enabled = true
 # The maximum file size allowed (e.g. "5MB", "500KB").
 file_size_limit = "50MiB"
 
+# The media bucket itself is made by the init migration; this uploads seed-media/ into it
+# on a reset, for the bed photo in seed.sql
+[storage.buckets.media]
+public = false
+objects_path = "./seed-media"
+
 # Uncomment to configure local storage buckets
 # [storage.buckets.images]
 # public = false

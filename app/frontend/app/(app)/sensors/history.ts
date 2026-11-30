@@ -3,6 +3,7 @@ import type { ReadingBucket, ReadingHistory } from "@/lib/client";
 export type HistoryRange = ReadingHistory["range"];
 
 export const RANGES: { value: HistoryRange; label: string; long: string }[] = [
+  { value: "1h", label: "1 h", long: "the last hour" },
   { value: "24h", label: "24 h", long: "the last 24 hours" },
   { value: "7d", label: "7 days", long: "the last 7 days" },
   { value: "30d", label: "30 days", long: "the last 30 days" },
@@ -28,6 +29,7 @@ export function toRows(history: ReadingHistory): Row[] {
 const band = (min: number | null, max: number | null): [number, number] | null =>
   min === null || max === null ? null : [min, max];
 
+const FIVE_MINUTES = 5 * 60_000;
 const QUARTER_HOUR = 15 * 60_000;
 
 /** How the charts write times, in the garden's time zone (the stretches start on its midnight). */
@@ -57,9 +59,11 @@ export function timeFormat(range: HistoryRange, bucketSeconds: number, timeZone:
     const values = Object.fromEntries(parts.formatToParts(t).map((part) => [part.type, part.value]));
     return { hour: Number(values.hour), minute: Number(values.minute), day: Number(values.day) };
   };
-  // Every 4 hours over a day, each midnight over a week, every fifth day over a month
+  // Every 10 minutes over an hour, every 4 hours over a day, each midnight over a week,
+  // every fifth day over a month
   const isTick = (t: number) => {
     const { hour, minute, day: date } = local(t);
+    if (range === "1h") return minute % 10 === 0;
     if (minute !== 0) return false;
     if (range === "24h") return hour % 4 === 0;
     if (range === "7d") return hour === 0;
@@ -70,7 +74,8 @@ export function timeFormat(range: HistoryRange, bucketSeconds: number, timeZone:
   let cache: { rows: Row[]; ticks: number[] } | null = null;
 
   return {
-    tick: (t) => (range === "24h" ? clock.format(t) : range === "7d" ? weekday.format(t) : day.format(t)),
+    tick: (t) =>
+      range === "1h" || range === "24h" ? clock.format(t) : range === "7d" ? weekday.format(t) : day.format(t),
     stretch: (t) => `${day.format(t)}, ${clock.format(t)}–${clock.format(t + bucketSeconds * 1000)}`,
     ticks: (rows) => {
       if (cache?.rows === rows) return cache.ticks;
@@ -78,8 +83,10 @@ export function timeFormat(range: HistoryRange, bucketSeconds: number, timeZone:
       const last = rows.at(-1)?.t;
       if (first === undefined || last === undefined) return [];
       // Every quarter hour, so zones a half or quarter hour off UTC get their round hours too
+      // (every 5 minutes over an hour, for its 10-minute ticks)
+      const step = range === "1h" ? FIVE_MINUTES : QUARTER_HOUR;
       const found: number[] = [];
-      for (let t = Math.ceil(first / QUARTER_HOUR) * QUARTER_HOUR; t <= last; t += QUARTER_HOUR) {
+      for (let t = Math.ceil(first / step) * step; t <= last; t += step) {
         if (isTick(t)) found.push(t);
       }
       cache = { rows, ticks: found };
