@@ -231,8 +231,8 @@ export const monitoringLatestReading = <ThrowOnError extends boolean = true>(opt
  * Reading History
  *
  * The garden's air and light over the range, averaged into evenly spaced stretches
- * (5 minutes for 24h, an hour for 7d, 6 hours for 30d) that start on the garden's
- * local midnight. Stretches with no readings are still listed, so charts show gaps.
+ * (a minute for 1h, 5 minutes for 24h, an hour for 7d, 6 hours for 30d) that start on the
+ * garden's local midnight. Stretches with no readings are still listed, so charts show gaps.
  */
 export const monitoringReadingHistory = <ThrowOnError extends boolean = true>(options: Options<MonitoringReadingHistoryData, ThrowOnError>): RequestResult<MonitoringReadingHistoryResponses, MonitoringReadingHistoryErrors, ThrowOnError> => (options.client ?? client).get<MonitoringReadingHistoryResponses, MonitoringReadingHistoryErrors, ThrowOnError>({
     security: [{
@@ -377,7 +377,9 @@ export const gardenUpdateBed = <ThrowOnError extends boolean = true>(options: Op
 /**
  * Bed Readings
  *
- * Hourly averages. Air comes from the garden's Caretaker, so every bed in it shares it.
+ * Averages: hourly over days, or, with hours instead of days, a minute each over an hour
+ * and 15 minutes over more, so a short range still has points to draw. Air comes from the
+ * garden's Caretaker, so every bed in it shares it.
  */
 export const gardenBedReadings = <ThrowOnError extends boolean = true>(options: Options<GardenBedReadingsData, ThrowOnError>): RequestResult<GardenBedReadingsResponses, GardenBedReadingsErrors, ThrowOnError> => (options.client ?? client).get<GardenBedReadingsResponses, GardenBedReadingsErrors, ThrowOnError>({
     security: [{

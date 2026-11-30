@@ -2,6 +2,7 @@
 
 import { CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 
+import { LoneDot } from "@/components/lone-dot";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { type ChartConfig, ChartContainer } from "@/components/ui/chart";
 import type { BedReading, WateringRun } from "@/lib/client";
@@ -22,7 +23,7 @@ const TRIGGER: Record<WateringRun["trigger"], string> = {
 };
 
 /**
- * Soil moisture, hourly, against the bed's watering threshold, with each watering as a
+ * Soil moisture, averaged (by the minute up to hourly, with the range), against the bed's watering threshold, with each watering as a
  * thin vertical mark: it shows why the bed was watered and what that did.
  */
 export function MoistureChart({
@@ -78,7 +79,7 @@ export function MoistureChart({
                 scale="time"
                 domain={axis.domain}
                 ticks={axis.ticks}
-                tickFormatter={axis.day}
+                tickFormatter={axis.tick}
                 tickLine={false}
                 axisLine={false}
                 tickMargin={8}
@@ -122,7 +123,7 @@ export function MoistureChart({
                       <span className="flex items-center gap-2">
                         <span className="h-0.5 w-3 rounded-full bg-(--color-moisture)" />
                         <span className="font-mono font-medium tabular-nums">{point.moisture.toFixed(0)}%</span>
-                        <span className="text-muted-foreground">hourly average</span>
+                        <span className="text-muted-foreground">{axis.average}</span>
                       </span>
                       <span className="text-muted-foreground">{axis.moment(point.t)}</span>
                     </div>
@@ -133,7 +134,7 @@ export function MoistureChart({
                 dataKey="moisture"
                 stroke="var(--color-moisture)"
                 strokeWidth={2}
-                dot={false}
+                dot={LoneDot}
                 activeDot={{ r: 4, stroke: "var(--card)", strokeWidth: 2 }}
                 isAnimationActive={false}
               />
