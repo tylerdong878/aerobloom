@@ -33,7 +33,7 @@ import { AnalysisCards } from "./analysis-cards";
 import { BedPicker } from "./bed-picker";
 import { MoistureChart } from "./moisture-chart";
 import { PhotoTimeline } from "./photo-timeline";
-import { BED_RANGES, type BedRange, dayAxis } from "./time";
+import { BED_RANGES, type BedRange, bedRange, dayAxis } from "./time";
 import { TrendCard } from "./trend-card";
 
 /**
@@ -50,7 +50,13 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
     // In the URL too, without a navigation, so switching beds and shared links keep it
     window.history.replaceState(null, "", `?range=${next}`);
   }
-  const days = BED_RANGES.find((option) => option.value === range)!.days;
+  const { hours, long } = bedRange(range);
+  // Photos and waterings come by the day, then get trimmed to the range; the soil comes in
+  // finer stretches over an hour or a day
+  const days = Math.ceil(hours / 24);
+  const since = now > 0 ? now - hours * 3_600_000 : -Infinity;
+  const inRange = <T extends { ts: string }>(rows: T[] | undefined) =>
+    (rows ?? []).filter((row) => Date.parse(row.ts) >= since);
 
   // Bumped after any change, so everything that could have changed reloads.
   const [version, setVersion] = useState(0);
@@ -61,8 +67,20 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
     () => inspectionsBedInspections({ path: { bed_id: bedId }, query: { days } }),
     [bedId, days, version],
   );
-  const readings = useFetch(() => gardenBedReadings({ path: { bed_id: bedId }, query: { days } }), [bedId, days]);
-  const waterings = useFetch(() => gardenBedWatering({ path: { bed_id: bedId }, query: { days } }), [bedId, days]);
+  // The soil and waterings also reload every minute, so the chart keeps up with the Caretaker
+  const [minutes, setMinutes] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setMinutes((count) => count + 1), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const readings = useFetch(
+    () => gardenBedReadings({ path: { bed_id: bedId }, query: hours <= 24 ? { hours } : { days } }),
+    [bedId, hours, minutes],
+  );
+  const waterings = useFetch(
+    () => gardenBedWatering({ path: { bed_id: bedId }, query: { days } }),
+    [bedId, days, minutes],
+  );
   const plantTypes = useFetch(() => plantsListPlantTypes(), []);
 
   // So Beds opens on this one next time
@@ -72,7 +90,7 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
   }, [bedGarden, garden.id, bedId]);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const oldestFirst = photos.data ?? [];
+  const oldestFirst = inRange(photos.data);
   const newestFirst = [...oldestFirst].reverse();
   const shownIndex = Math.max(0, newestFirst.findIndex((photo) => photo.id === selectedId));
   const shownId = newestFirst[shownIndex]?.id ?? null;
@@ -224,7 +242,7 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
               />
               <MoistureChart
                 readings={readings.data ?? []}
-                waterings={waterings.data ?? []}
+                waterings={inRange(waterings.data)}
                 threshold={current.threshold_pct}
                 axis={axis}
               />
@@ -255,7 +273,7 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
           <CardHeader>
             <CardTitle>Photos</CardTitle>
             <CardDescription>
-              {oldestFirst.length} in the last {days} days, oldest on the left. Pick one to see it above.
+              {oldestFirst.length} in {long}, oldest on the left. Pick one to see it above.
             </CardDescription>
           </CardHeader>
           <CardContent>

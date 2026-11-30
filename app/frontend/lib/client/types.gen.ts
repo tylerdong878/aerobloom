@@ -1227,7 +1227,7 @@ export type ReadingHistory = {
     /**
      * Range
      */
-    range: '24h' | '7d' | '30d';
+    range: '1h' | '24h' | '7d' | '30d';
     /**
      * Bucket Seconds
      */
@@ -1906,7 +1906,7 @@ export type MonitoringReadingHistoryData = {
         /**
          * Range
          */
-        range?: '24h' | '7d' | '30d';
+        range?: '1h' | '24h' | '7d' | '30d';
     };
     url: '/api/gardens/{garden_id}/readings';
 };
@@ -2190,6 +2190,10 @@ export type GardenBedReadingsData = {
          * Days
          */
         days?: number;
+        /**
+         * Hours
+         */
+        hours?: number | null;
     };
     url: '/api/beds/{bed_id}/readings';
 };

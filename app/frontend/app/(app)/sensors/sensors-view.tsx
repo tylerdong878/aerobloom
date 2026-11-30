@@ -19,20 +19,21 @@ import { HistoryChart } from "./history-chart";
 import { HistoryTable } from "./history-table";
 import { SpectrumHeatmap } from "./spectrum-heatmap";
 
-// The shortest stretch is 5 minutes, so once a minute keeps the newest one current.
-const REFRESH_MS = 60_000;
+// Often enough to keep the newest stretch current: the hour's are a minute long, the
+// others 5 minutes or more.
+const refreshMs = (range: HistoryRange) => (range === "1h" ? 15_000 : 60_000);
 
 /** The Caretaker's air and light: the latest reading, and how they changed over a range. */
 export function SensorsView() {
   const { garden } = useSession();
   const sensors = useLatestReading(garden.id);
-  const [range, setRange] = useState<HistoryRange>("24h");
+  const [range, setRange] = useState<HistoryRange>("1h");
 
   const [refreshes, setRefreshes] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => setRefreshes((count) => count + 1), REFRESH_MS);
+    const timer = setInterval(() => setRefreshes((count) => count + 1), refreshMs(range));
     return () => clearInterval(timer);
-  }, []);
+  }, [range]);
 
   const history = useFetch(
     () => monitoringReadingHistory({ path: { garden_id: garden.id }, query: { range } }),

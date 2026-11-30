@@ -123,11 +123,13 @@ def latest_reading(garden_id: int, user: CurrentUser):
     )
 
 
-HistoryRange = Literal["24h", "7d", "30d"]
+HistoryRange = Literal["1h", "24h", "7d", "30d"]
 
 # How far back each range looks, and how long a stretch one point on its charts averages:
-# 288, 168 and 120 points, so a chart never pulls the raw 5-second readings.
+# 60, 288, 168 and 120 points, so a chart never pulls the raw 5-second readings. The hour,
+# a minute a point, is for watching a Caretaker's readings come in.
 RANGES: dict[HistoryRange, tuple[timedelta, timedelta]] = {
+    "1h": (timedelta(hours=1), timedelta(minutes=1)),
     "24h": (timedelta(hours=24), timedelta(minutes=5)),
     "7d": (timedelta(days=7), timedelta(hours=1)),
     "30d": (timedelta(days=30), timedelta(hours=6)),
@@ -212,8 +214,8 @@ ORDER BY bins.ts
 @router.get("/gardens/{garden_id}/readings", response_model=ReadingHistory)
 def reading_history(garden_id: int, user: CurrentUser, range: HistoryRange = "24h"):
     """The garden's air and light over the range, averaged into evenly spaced stretches
-    (5 minutes for 24h, an hour for 7d, 6 hours for 30d) that start on the garden's
-    local midnight. Stretches with no readings are still listed, so charts show gaps."""
+    (a minute for 1h, 5 minutes for 24h, an hour for 7d, 6 hours for 30d) that start on the
+    garden's local midnight. Stretches with no readings are still listed, so charts show gaps."""
     span, step = RANGES[range]
     with connect(user) as db:
         garden = garden_or_404(db, garden_id)

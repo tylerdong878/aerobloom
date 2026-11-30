@@ -62,7 +62,7 @@ export function TrendCard({
                 scale="time"
                 domain={axis.domain}
                 ticks={axis.ticks}
-                tickFormatter={axis.day}
+                tickFormatter={axis.tick}
                 tickLine={false}
                 axisLine={false}
                 tickMargin={8}
