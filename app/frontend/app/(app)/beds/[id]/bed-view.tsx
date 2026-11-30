@@ -51,12 +51,15 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
     window.history.replaceState(null, "", `?range=${next}`);
   }
   const { hours, long } = bedRange(range);
-  // Photos and waterings come by the day, then get trimmed to the range; the soil comes in
-  // finer stretches over an hour or a day
+  // Photos and waterings come by the day, then get trimmed to the range as they load (not
+  // as the clock moves, so a photo doesn't drop out while it's being looked at); the soil
+  // comes in finer stretches over an hour or a day
   const days = Math.ceil(hours / 24);
-  const since = now > 0 ? now - hours * 3_600_000 : -Infinity;
-  const inRange = <T extends { ts: string }>(rows: T[] | undefined) =>
-    (rows ?? []).filter((row) => Date.parse(row.ts) >= since);
+  const inRange = async <T extends { ts: string }>(load: Promise<{ data: T[] }>) => {
+    const since = Date.now() - hours * 3_600_000;
+    const { data } = await load;
+    return { data: data.filter((row) => Date.parse(row.ts) >= since) };
+  };
 
   // Bumped after any change, so everything that could have changed reloads.
   const [version, setVersion] = useState(0);
@@ -64,22 +67,26 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
   const bed = useFetch(() => gardenGetBed({ path: { bed_id: bedId } }), [bedId, version]);
   const beds = useFetch(() => gardenListBeds({ path: { garden_id: garden.id } }), [garden.id, version]);
   const photos = useFetch(
-    () => inspectionsBedInspections({ path: { bed_id: bedId }, query: { days } }),
-    [bedId, days, version],
+    () => inRange(inspectionsBedInspections({ path: { bed_id: bedId }, query: { days } })),
+    [bedId, hours, version],
   );
-  // The soil and waterings also reload every minute, so the chart keeps up with the Caretaker
-  const [minutes, setMinutes] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => setMinutes((count) => count + 1), 60_000);
-    return () => clearInterval(timer);
-  }, []);
+  // The bed's latest photos, for the big photo when an hour or a day has none of its own
+  const latest = useFetch(
+    () =>
+      hours <= 24
+        ? inspectionsBedInspections({ path: { bed_id: bedId }, query: { limit: 8 } })
+        : Promise.resolve({ data: [] }),
+    [bedId, hours <= 24, version],
+  );
+  // The soil and waterings also reload with the page's clock, every minute, so the chart
+  // keeps up with the Caretaker and its right edge moves with the newest point
   const readings = useFetch(
     () => gardenBedReadings({ path: { bed_id: bedId }, query: hours <= 24 ? { hours } : { days } }),
-    [bedId, hours, minutes],
+    [bedId, hours, now],
   );
   const waterings = useFetch(
-    () => gardenBedWatering({ path: { bed_id: bedId }, query: { days } }),
-    [bedId, days, minutes],
+    () => inRange(gardenBedWatering({ path: { bed_id: bedId }, query: { days } })),
+    [bedId, hours, now],
   );
   const plantTypes = useFetch(() => plantsListPlantTypes(), []);
 
@@ -90,8 +97,9 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
   }, [bedGarden, garden.id, bedId]);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const oldestFirst = inRange(photos.data);
-  const newestFirst = [...oldestFirst].reverse();
+  const oldestFirst = photos.data ?? [];
+  // The big photo: the range's photos, or with none in the range, the bed's latest
+  const newestFirst = oldestFirst.length > 0 ? [...oldestFirst].reverse() : (latest.data ?? []);
   const shownIndex = Math.max(0, newestFirst.findIndex((photo) => photo.id === selectedId));
   const shownId = newestFirst[shownIndex]?.id ?? null;
 
@@ -212,7 +220,11 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <InspectionPhoto
-          inspections={photos.data === undefined ? undefined : newestFirst}
+          inspections={
+            photos.data === undefined || (oldestFirst.length === 0 && latest.data === undefined)
+              ? undefined
+              : newestFirst
+          }
           index={shownIndex}
           onIndexChange={(index) => setSelectedId(newestFirst[index]?.id ?? null)}
           analyses={analyses}
@@ -242,7 +254,7 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
               />
               <MoistureChart
                 readings={readings.data ?? []}
-                waterings={inRange(waterings.data)}
+                waterings={waterings.data ?? []}
                 threshold={current.threshold_pct}
                 axis={axis}
               />

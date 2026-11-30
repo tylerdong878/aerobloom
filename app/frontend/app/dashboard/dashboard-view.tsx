@@ -112,6 +112,8 @@ export function DashboardView() {
     try {
       await gardenWater({ body: { bed_id: bed.id, seconds } });
       setWatering({ busy: false, error: null });
+      // The next watering starts from the bed's own pump time again
+      setTyped(null);
       refresh();
     } catch (error) {
       setWatering({ busy: false, error: messageOf(error) });
@@ -205,7 +207,7 @@ export function DashboardView() {
                   step={1}
                   value={secondsText}
                   disabled={!selected?.pump_ready}
-                  aria-invalid={!secondsValid}
+                  aria-invalid={selected ? !secondsValid : undefined}
                   aria-label={selected ? `Seconds to water Bed ${selected.id}` : "Seconds to water"}
                   title="1 to 120 s"
                   onChange={(event) => selected && setTyped({ bedId: selected.id, text: event.target.value })}
