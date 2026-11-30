@@ -6,7 +6,9 @@ import { useEffect, useState } from "react";
 import { useSession } from "@/components/session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Card, CardContent } from "@/components/ui/card";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { analysesOf } from "@/lib/analyses";
 import {
   activityListEvents,
@@ -98,12 +100,17 @@ export function DashboardView() {
     [selectedId, version, watchingPhotos ? tick : 0],
   );
 
-  // Watering the selected bed by hand, with its pump time
+  // Watering the selected bed by hand, for its own pump time unless someone types another
   const [watering, setWatering] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
-  async function water(bed: BedSnapshot) {
+  const [typed, setTyped] = useState<{ bedId: number; text: string } | null>(null);
+  const secondsText = selected && typed?.bedId === selected.id ? typed.text : String(selected?.water_seconds ?? "");
+  const seconds = Number(secondsText);
+  // The backend takes 1 to 120 s
+  const secondsValid = secondsText !== "" && Number.isInteger(seconds) && seconds >= 1 && seconds <= 120;
+  async function water(bed: BedSnapshot, seconds: number) {
     setWatering({ busy: true, error: null });
     try {
-      await gardenWater({ body: { bed_id: bed.id, seconds: bed.water_seconds } });
+      await gardenWater({ body: { bed_id: bed.id, seconds } });
       setWatering({ busy: false, error: null });
       refresh();
     } catch (error) {
@@ -188,17 +195,38 @@ export function DashboardView() {
             drone={droneWhere}
           />
           <div className="grid gap-3 sm:grid-cols-2">
-            <Button
-              size="lg"
-              variant="outline"
-              className="h-11"
-              disabled={!selected?.pump_ready || watering.busy}
-              title={selected?.pump_ready ? undefined : "This bed's Caretaker has no pump connected, or isn't reporting"}
-              onClick={() => selected && void water(selected)}
-            >
-              <DropletsIcon />
-              {selected?.pump_ready ? `Water Bed ${selected.id} · ${selected.water_seconds} s` : "Pump not connected"}
-            </Button>
+            <ButtonGroup className="w-full">
+              <InputGroup className="h-11 w-20 shrink-0">
+                <InputGroupInput
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={120}
+                  step={1}
+                  value={secondsText}
+                  disabled={!selected?.pump_ready}
+                  aria-invalid={!secondsValid}
+                  aria-label={selected ? `Seconds to water Bed ${selected.id}` : "Seconds to water"}
+                  title="1 to 120 s"
+                  onChange={(event) => selected && setTyped({ bedId: selected.id, text: event.target.value })}
+                  className="tabular-nums"
+                />
+                <InputGroupAddon align="inline-end">
+                  <InputGroupText>s</InputGroupText>
+                </InputGroupAddon>
+              </InputGroup>
+              <Button
+                size="lg"
+                variant="outline"
+                className="h-11 flex-1"
+                disabled={!selected?.pump_ready || watering.busy || !secondsValid}
+                title={selected?.pump_ready ? undefined : "This bed's Caretaker has no pump connected, or isn't reporting"}
+                onClick={() => selected && void water(selected, seconds)}
+              >
+                <DropletsIcon />
+                {selected?.pump_ready ? `Water Bed ${selected.id}` : "Pump not connected"}
+              </Button>
+            </ButtonGroup>
             <ScheduleSummary />
           </div>
           {watering.error && <p className="text-sm text-destructive">{watering.error}</p>}

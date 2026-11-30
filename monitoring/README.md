@@ -159,7 +159,7 @@ going every 5 seconds while it waters. One run is never longer than `PUMP_MAX_SE
 The backend only waters a bed when two things are set in the dashboard: this board is the
 bed's Caretaker (Edit bed), and Auto watering is on for the bed (Schedule). The Water
 button works whenever the board is the bed's Caretaker. Each run lasts the bed's watering
-time, set on the Schedule page (5 s at the least, 40 s for a new bed). Set it to suit the
+time, set on the Schedule page (1 s at the least, 40 s for a new bed). Set it to suit the
 pump.
 
 **Calibrating the probe.** Each reading prints a line like `Soil: raw 1850, 45.0%`. Hold the

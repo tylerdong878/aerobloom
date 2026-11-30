@@ -34,7 +34,7 @@ class BedFields(BaseModel):
     planted_on: date | None = None
     plant_count: int = Field(1, ge=1, le=99)
     threshold_pct: int = Field(30, ge=5, le=80)
-    water_seconds: int = Field(40, ge=5, le=120)
+    water_seconds: int = Field(40, ge=1, le=120)
     auto_water: bool = False
     # The drone waypoint saved next to this bed, e.g. "bed_1"
     waypoint: str | None = Field(None, max_length=40)
@@ -49,7 +49,7 @@ class BedUpdate(BaseModel):
     planted_on: date | None = None
     plant_count: int | None = Field(None, ge=1, le=99)
     threshold_pct: int | None = Field(None, ge=5, le=80)
-    water_seconds: int | None = Field(None, ge=5, le=120)
+    water_seconds: int | None = Field(None, ge=1, le=120)
     auto_water: bool | None = None
     waypoint: str | None = Field(None, max_length=40)
     marker_id: int | None = Field(None, ge=0, le=999)
@@ -104,7 +104,7 @@ class WateringRun(BaseModel):
 
 class WaterRequest(BaseModel):
     bed_id: int
-    seconds: int = Field(ge=5, le=120)
+    seconds: int = Field(ge=1, le=120)
 
 
 class NextFlight(BaseModel):
