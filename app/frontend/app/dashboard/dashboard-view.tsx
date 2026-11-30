@@ -4,7 +4,6 @@ import { DropletsIcon, ThermometerIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useSession } from "@/components/session-provider";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,7 +12,6 @@ import { analysesOf } from "@/lib/analyses";
 import {
   activityListEvents,
   type BedSnapshot,
-  droneInspectPhoto,
   gardenListBeds,
   gardenWater,
   type HistoryEvent,
@@ -26,14 +24,13 @@ import { useLatestReading } from "@/lib/use-latest-reading";
 import { cn } from "@/lib/utils";
 
 import { BedForm } from "./bed-form";
-import { DroneCamera } from "./drone-camera";
+import { DroneStrip } from "./drone-strip";
 import { GardenMap } from "./garden-map";
 import { InspectionPhoto } from "./inspection-photo";
 import { PlantPanel } from "./plant-panel";
 import { ScheduleSummary } from "./schedule-summary";
 import { airReadingValid, bedStatus, clock, eventDot, sensorStatus } from "./status";
 import { messageOf, useFetch, useNow } from "./use-fetch";
-import { useInspection } from "./use-inspection";
 
 const RECENT_EVENTS = 4;
 const PHOTOS_PER_BED = 20;
@@ -120,10 +117,6 @@ export function DashboardView() {
     }
   }
 
-  // A photo of the selected bed from the drone camera, through SAM 3.
-  const inspection = useInspection(refresh);
-  const { upload, busy: uploading } = inspection;
-
   async function deletePhoto(id: number) {
     await inspectionsDeleteInspection({ path: { inspection_id: id } });
     refresh();
@@ -141,13 +134,6 @@ export function DashboardView() {
   const reading = sensors.latest?.reading;
   const air = reading && airReadingValid(reading) ? reading : undefined;
   const airStatus = sensorStatus(sensors);
-  const droneWhere = !drone?.connected
-    ? null
-    : flying && drone.mission
-      ? `Out inspecting Bed ${drone.mission.bed_id}`
-      : (drone.telemetry?.height_cm ?? 0) > 0
-        ? "Drone flying"
-        : "Drone on the pad";
 
   return (
     <div className="flex flex-col gap-4">
@@ -167,34 +153,23 @@ export function DashboardView() {
                 : "–"}
           </span>
         </span>
-        <span
-          className="flex items-center gap-1.5 text-muted-foreground"
-          title={drone?.connected ? "Drone camera streaming" : "The drone bridge isn't streaming"}
-        >
-          <span className={cn("size-2 rounded-full", drone?.connected ? "bg-emerald-500" : "bg-muted-foreground/40")} />
-          {drone?.connected ? (
-            <>
-              Drone
-              {drone.telemetry && (
-                <span className="text-foreground tabular-nums">{drone.telemetry.battery_pct}%</span>
-              )}
-            </>
-          ) : (
-            "Drone not connected"
-          )}
-        </span>
-        {drone?.sim && <Badge variant="secondary">Simulation</Badge>}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
         <div className="flex min-w-0 flex-col gap-4">
+          <DroneStrip
+            drone={drone}
+            bedId={selectedId}
+            onFly={() => selectedId !== null && void flight.fly(selectedId)}
+            onStop={() => void flight.stop()}
+            flightError={flight.error}
+          />
           <GardenMap
             beds={beds.data}
             error={beds.error}
             selectedId={selectedId}
             onSelect={setChosenId}
             onAdd={() => openBedForm(null)}
-            drone={droneWhere}
           />
           <div className="grid gap-3 sm:grid-cols-2">
             <ButtonGroup className="w-full">
@@ -235,18 +210,15 @@ export function DashboardView() {
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
-          {drone?.connected && (
-            <DroneCamera
-              drone={drone}
-              bedId={selectedId}
-              busy={uploading}
-              onPhoto={() =>
-                selectedId !== null &&
-                void inspection.inspect(selectedId, (bedId) => droneInspectPhoto({ body: { bed_id: bedId } }))
-              }
-              onFly={() => selectedId !== null && void flight.fly(selectedId)}
-              onStop={() => void flight.stop()}
-              flightError={flight.error}
+          {selected && (
+            <InspectionPhoto
+              key={selected.id}
+              inspections={photos.data}
+              analyses={analysesOf(plantTypes.data, selected.plant)}
+              uploading={false}
+              error={photos.error ?? null}
+              now={now}
+              onDelete={deletePhoto}
             />
           )}
           {selected && (
@@ -255,17 +227,6 @@ export function DashboardView() {
               sensors={sensors}
               now={now}
               onEdit={() => openBedForm(selected)}
-            />
-          )}
-          {selected && (
-            <InspectionPhoto
-              key={selected.id}
-              inspections={photos.data}
-              analyses={analysesOf(plantTypes.data, selected.plant)}
-              uploading={uploading && upload?.bedId === selected.id}
-              error={upload?.bedId === selected.id ? upload.error : (photos.error ?? null)}
-              now={now}
-              onDelete={deletePhoto}
             />
           )}
         </div>
