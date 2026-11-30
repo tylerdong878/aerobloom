@@ -1,5 +1,8 @@
 # Overview Layout Implementation Plan
 
+> **Superseded.** This plan built the half split with a drone strip. The camera was then kept on the
+> Overview in a three-column layout that fits the window; the spec describes what shipped.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Rearrange the Overview into a stable half split: drone strip, garden map and watering on the left; inspection photo and plant panel on the right; no live camera.

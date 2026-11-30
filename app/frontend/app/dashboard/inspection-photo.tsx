@@ -30,6 +30,7 @@ export function InspectionPhoto({
   onDelete,
   index: chosenIndex,
   onIndexChange,
+  fill = false,
 }: {
   // Newest first
   inspections: Inspection[] | undefined;
@@ -42,6 +43,8 @@ export function InspectionPhoto({
   /** Which photo shows, for a page that picks it elsewhere too (a timeline). Otherwise its own. */
   index?: number;
   onIndexChange?: (index: number) => void;
+  /** On wide screens, grow to the height left in its column instead of a 16:9 frame. */
+  fill?: boolean;
 }) {
   const [ownIndex, setOwnIndex] = useState(0);
   const index = chosenIndex ?? ownIndex;
@@ -70,19 +73,24 @@ export function InspectionPhoto({
   }
 
   return (
-    <Card>
+    <Card className={cn(fill && "xl:flex-1")}>
       <CardHeader>
         <CardTitle>Inspection photo</CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <div className="relative aspect-video overflow-hidden rounded-lg bg-neutral-950 text-neutral-300">
+      <CardContent className={cn("flex flex-col gap-3", fill && "xl:flex-1")}>
+        <div
+          className={cn(
+            "relative aspect-video overflow-hidden rounded-lg bg-neutral-950 text-neutral-300",
+            fill && "xl:aspect-auto xl:min-h-32 xl:flex-1",
+          )}
+        >
           {shown?.image_url && shown.width && shown.height ? (
             <>
               {/* eslint-disable-next-line @next/next/no-img-element -- served by FastAPI through the proxy */}
               <img
                 src={shown.image_url}
                 alt={`Bed ${shown.bed_id}, ${shown.source ?? "inspection photo"}`}
-                className="size-full object-contain"
+                className="absolute inset-0 size-full object-contain"
               />
               <svg
                 className="pointer-events-none absolute inset-0 size-full"
@@ -121,7 +129,7 @@ export function InspectionPhoto({
               </span>
             </>
           ) : (
-            <div className="flex size-full flex-col items-center justify-center gap-2 px-6 text-center text-sm text-neutral-400">
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-sm text-neutral-400">
               {uploading ? (
                 <Spinner className="size-5" />
               ) : (

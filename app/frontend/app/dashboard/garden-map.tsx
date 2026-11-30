@@ -24,12 +24,15 @@ export function GardenMap({
   selectedId,
   onSelect,
   onAdd,
+  fill = false,
 }: {
   beds: BedSnapshot[] | undefined;
   error: string | null;
   selectedId: number | null;
   onSelect: (id: number) => void;
   onAdd: () => void;
+  /** On wide screens, grow to the height left in its column; the tiles keep their size. */
+  fill?: boolean;
 }) {
   // The "Add bed" tile sits where the backend will put the next bed: the first free cell.
   const taken = new Set(beds?.map((bed) => bed.row * COLUMNS + bed.col));
@@ -39,7 +42,7 @@ export function GardenMap({
   const addCol = slot % COLUMNS;
 
   return (
-    <Card>
+    <Card className={cn(fill && "xl:flex-1")}>
       <CardHeader>
         <CardTitle>Garden map</CardTitle>
         <CardAction className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -51,8 +54,8 @@ export function GardenMap({
           ))}
         </CardAction>
       </CardHeader>
-      <CardContent>
-        <div className="flex flex-col gap-3 rounded-lg border bg-muted/40 bg-[linear-gradient(to_right,var(--input)_1px,transparent_1px),linear-gradient(to_bottom,var(--input)_1px,transparent_1px)] bg-[size:24px_24px] p-3 sm:p-4">
+      <CardContent className={cn("flex flex-col", fill && "xl:flex-1")}>
+        <div className="flex flex-1 flex-col gap-3 rounded-lg border bg-muted/40 bg-[linear-gradient(to_right,var(--input)_1px,transparent_1px),linear-gradient(to_bottom,var(--input)_1px,transparent_1px)] bg-[size:24px_24px] p-3 sm:p-4">
           {beds === undefined ? (
             error ? (
               <p className="m-auto max-w-xs text-center text-muted-foreground">{error}</p>

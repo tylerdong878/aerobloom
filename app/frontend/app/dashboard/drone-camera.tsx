@@ -1,6 +1,6 @@
 "use client";
 
-import { CameraIcon, PlaneTakeoffIcon, SquareIcon } from "lucide-react";
+import { CameraIcon, PlaneTakeoffIcon, SquareIcon, VideoOffIcon } from "lucide-react";
 
 import { useSession } from "@/components/session-provider";
 import { Badge } from "@/components/ui/badge";
@@ -38,7 +38,8 @@ export const STEPS: Record<string, string> = {
   DELIVER: "Landed",
 };
 
-// Shown only while the garden's drone bridge is streaming (see app/backend/routers/drone.py).
+// The live view from the garden's drone bridge (see app/backend/routers/drone.py), with a
+// placeholder in its place while the bridge isn't streaming, so the card keeps its size.
 export function DroneCamera({
   drone,
   bedId,
@@ -48,7 +49,8 @@ export function DroneCamera({
   onStop,
   flightError,
 }: {
-  drone: DroneStatus;
+  // As useDrone gives it: undefined until the first answer, null while the backend can't be reached
+  drone: DroneStatus | null | undefined;
   // The bed a photo or a flight from here inspects
   bedId: number | null;
   busy: boolean;
@@ -58,9 +60,11 @@ export function DroneCamera({
   // Why the last flight couldn't start or stop, if it couldn't
   flightError: string | null;
 }) {
-  const telemetry = drone.telemetry;
-  const mission = drone.mission;
-  const flying = (mission?.active ?? false) || drone.tour !== null;
+  const connected = drone?.connected ?? false;
+  const telemetry = connected ? (drone?.telemetry ?? null) : null;
+  const mission = drone?.mission ?? null;
+  const tour = drone?.tour ?? null;
+  const flying = (mission?.active ?? false) || tour !== null;
   const { session, garden } = useSession();
   const stream = new URLSearchParams({ access_token: session.access_token, garden_id: String(garden.id) });
 
@@ -73,24 +77,46 @@ export function DroneCamera({
             <span
               className={cn(
                 "size-2 rounded-full",
-                telemetry && telemetry.battery_pct < LOW_BATTERY_PCT ? "bg-amber-500" : "bg-emerald-500",
+                !connected
+                  ? "bg-muted-foreground/40"
+                  : telemetry && telemetry.battery_pct < LOW_BATTERY_PCT
+                    ? "bg-amber-500"
+                    : "bg-emerald-500",
               )}
             />
-            Live{telemetry && ` · ${telemetry.battery_pct}%`}
+            {!connected ? "Offline" : drone?.sim ? "Simulated" : "Live"}
+            {telemetry && ` · ${telemetry.battery_pct}%`}
           </Badge>
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      {/* A container, so the buttons sit side by side only where the card is wide enough */}
+      <CardContent className="@container flex flex-col gap-3">
         <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-neutral-950">
           {/* A new key when the bridge reconnects: the old stream has ended, and the
               img would otherwise keep showing its last frame. */}
-          {/* eslint-disable-next-line @next/next/no-img-element -- a live stream, not an image to optimise */}
-          <img
-            key={drone.connected_at}
-            src={`${STREAM_URL}?${stream}`}
-            alt="Live view from the drone"
-            className="size-full object-contain"
-          />
+          {connected ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a live stream, not an image to optimise
+            <img
+              key={drone?.connected_at}
+              src={`${STREAM_URL}?${stream}`}
+              alt="Live view from the drone"
+              className="size-full object-contain"
+            />
+          ) : (
+            <div className="flex size-full flex-col items-center justify-center gap-2 px-6 text-center text-sm text-neutral-400">
+              <VideoOffIcon className="size-5" />
+              <p>
+                {drone === undefined
+                  ? "Checking the drone…"
+                  : drone === null
+                    ? "Can't reach the drone"
+                    : "Drone not connected"}
+              </p>
+              {drone && (
+                <p className="text-xs text-neutral-500">The view starts when the drone bridge connects.</p>
+              )}
+            </div>
+          )}
           {telemetry && telemetry.height_cm > 0 && (
             <span className="absolute top-2 left-3 rounded-sm bg-neutral-950/70 px-1.5 font-mono text-[11px] text-neutral-300">
               {(telemetry.height_cm / 100).toFixed(1)} m up
@@ -98,21 +124,21 @@ export function DroneCamera({
           )}
         </div>
 
-        {mission && <Mission mission={mission} tour={drone.tour} />}
+        {mission && <Mission mission={mission} tour={tour} />}
         {flightError && <p className="text-sm text-destructive">{flightError}</p>}
 
         {flying ? (
           <Button variant="outline" onClick={onStop}>
             <SquareIcon />
-            {drone.tour ? "Stop the flight and the rest of the tour" : "Stop the flight"}
+            {tour ? "Stop the flight and the rest of the tour" : "Stop the flight"}
           </Button>
         ) : (
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Button disabled={bedId === null || busy} onClick={onFly}>
+          <div className="grid gap-2 @md:grid-cols-2">
+            <Button disabled={!connected || bedId === null || busy} onClick={onFly}>
               <PlaneTakeoffIcon />
               {bedId !== null ? `Fly to Bed ${bedId} and inspect` : "Add a bed first"}
             </Button>
-            <Button variant="outline" disabled={bedId === null || busy} onClick={onPhoto}>
+            <Button variant="outline" disabled={!connected || bedId === null || busy} onClick={onPhoto}>
               <CameraIcon />
               {busy ? "Finding plants…" : bedId !== null ? `Photo of Bed ${bedId} from here` : "Add a bed first"}
             </Button>
