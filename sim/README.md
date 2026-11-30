@@ -16,7 +16,7 @@ to inspect them. The dashboard is the real one, on its Simulation garden.
 
 | Part | On the sim |
 |---|---|
-| Sensors | Each bed's Caretaker sends air temperature, humidity, pressure, light (lux and the AS7341 channels) and soil moisture, like the ESP32s |
+| Sensors | Each bed's Caretaker sends air temperature, humidity, pressure, light (the AS7341 channels) and soil moisture like the ESP32s, plus light in lux |
 | Watering | Automatic when a bed's soil is dry (smart) or at set times (fixed), within quiet hours and runs a day; by hand from the dashboard |
 | Alerts | Dry soil, failed or skipped flights, all in the dashboard's history |
 | Drone | Flies itself to a bed, checks its AprilTag, takes 5 photos, flies home and lands; by hand, from the dashboard, or on the schedule |
@@ -37,8 +37,9 @@ colcon build --symlink-install
 pip install --user --break-system-packages moderngl
 ```
 
-Once, make the dashboard's Simulation garden and the sim's device tokens (sign up on the
-dashboard first, or use the local seed's `owner@aerobloom.local`):
+Once, with the database running (`app/README.md`), make the dashboard's Simulation garden
+and the sim's device tokens (sign up on the dashboard first, or use the local seed's
+`owner@aerobloom.local`):
 
 ```bash
 cd app/backend && uv run seed_sim_garden.py owner@aerobloom.local
@@ -98,7 +99,7 @@ ros2 topic pub --once /garden/jump std_msgs/String "{data: winter}"   # or "+3h"
 
 The weather follows a Boston-like year. Soil dries faster in heat, sun and dry air; rain
 and melting snow wet it. Below 0.5 °C rain falls as snow, which lies until warm air, sun
-or rain melts it. The garden starts at the real date and time.
+or rain melts it. The garden starts at the real date and time, running at 1 h a minute.
 
 ### What the cameras show
 
@@ -134,14 +135,17 @@ links them to the dashboard's beds:
 | 4 | tomatoes | 23 | `plant_4` |
 | 5 | lettuce | 24 | `plant_5` |
 
+The dashboard calls each bed by its id, which `seed_sim_garden.py` prints: on a fresh
+local seed, beds 1-5 here are Bed 6 to Bed 10 there.
+
 An inspection takes off from the pad, flies to the bed's tag, checks it is the right one,
 lines up on it, takes 5 photos (head on and from the corners of a 40 cm square), flies
-home and lands, in about a minute and a half. The photos upload to that bed, where SAM 3
-outlines the plants. Four ways to start one:
+home and lands, in about a minute and a half. Each photo uploads to that bed as soon as
+it's taken, where SAM 3 outlines the plants. Four ways to start one:
 
-- **Dashboard**: "Fly to Bed N and inspect" on a bed. The header shows the flight's
-  progress; Cancel stops it and the drone hovers where it is for teleop (`L` in the sim
-  window lands it).
+- **Dashboard**: "Fly to Bed N and inspect" on a bed. The drone camera card shows the
+  flight's progress; "Stop the flight" stops it and the drone hovers where it is for
+  teleop (`L` in the sim window lands it).
 - **Schedule**: the dashboard's inspection flights fly at their times by the backend's
   real clock (the sim garden's clock doesn't move them). A flight inspects every bed
   (`all`) or only the ones marked Watch or Needs water (`flagged`), one after another,
@@ -161,15 +165,16 @@ the real drone's.
 ### Sensors and watering
 
 Every bed's Caretaker (`caretaker_bed_1` to `_5`) posts a reading every 2 s, so the
-dashboard's bed cards, the `/monitoring` page and the watering all run on them. Beds 1-4
+dashboard's bed cards, the Sensors page and the watering all run on them. Beds 1-4
 water themselves when their soil drops below 30 % (the schedule's smart mode, with its
 quiet hours and runs a day, by the garden's clock); bed 5 doesn't, so it dries out, turns
-red, alerts "Soil dry", and "Water Bed 5" runs its pump. Every run, alert and flight goes
-in the history.
+red, alerts "Soil dry", and its Water button runs its pump. Every run, alert and flight
+goes in the history.
 
 ### Things to try
 
-- **Inspect a bed**: "Fly to Bed 3 and inspect", then look at bed 3's photos and outlines.
+- **Inspect a bed**: "Fly to Bed N and inspect" on bed 3, then look at its photos and
+  outlines.
 - **A dry spell**: weather drought, speed 1 day a minute. Bed 5 dries out and its plants
   droop and brown in the camera, while beds 1-4 water themselves.
 - **Rain and snow**: `F4`, `N` until rainy, then `-` a few times: snow falls and covers
@@ -195,14 +200,17 @@ the backend, SAM 3 and the dashboard are the real ones. The sim stands in for:
 
 - **the Tello**: its camera, state and commands (`tello.py`);
 - **VSLAM**: the sim drone knows where it is exactly. `sim_vslam.launch.py` runs the real
-  VSLAM on the sim camera instead, which drifts 1-2 m;
-- **the Caretaker ESP32s**: `caretaker.py` speaks the same HTTP as `monitoring/firmware`.
+  VSLAM on the sim camera instead (`localize:=true` for `navigation.launch.py`), with the
+  sim Tello's speeds and compass erring like a real one's ("Simulator" in
+  `drone/ros2_ws/README.md`);
+- **the Caretaker ESP32s**: `caretaker.py` speaks the same HTTP as `monitoring/firmware`,
+  but its pumps run only when the backend says, not on their own when it's down.
 
 Not there yet, on the sim or the real system:
 
-- **Analyses beyond tomatoes**: tomatoes get canopy area, leaf colour and ripeness; other
-  plant types get only the first two, and nothing detects disease
-  (`processing/README.md`).
+- **Disease**: nothing detects it. Every plant type gets canopy area and leaf colour;
+  tomatoes, strawberries and peppers also get ripeness, and cucumbers, zucchini and beans
+  a fruit count (`processing/README.md`).
 - **Notifications**: alerts are only in the dashboard's history; nothing goes to a phone
   or email.
 - **Soil nutrients**: no nutrient sensor, real or simulated.
@@ -230,8 +238,9 @@ Uses the GPU if it can and falls back to a basic renderer otherwise
 about 55 fps on an RTX 4080 or Intel Arc iGPU, a bit less while recording.
 `TELLO_SIM_RES=1920x1440` is sharper but drops to about 25 fps.
 `TELLO_SIM_FOV` sets the horizontal field of view (default 70) and `TELLO_SIM_HUD=0` leaves
-the text and minimap off the frames. On its own like this the garden is always a clear
-summer day; the seasons, weather and time of day come from the garden node (above).
+the text and minimap off the frames. `TELLO_SIM_ODOM_ERROR=1` makes the reported speeds and
+yaw err like a real Tello's (default 0, exact). On its own like this the garden is always a
+clear summer day; the seasons, weather and time of day come from the garden node (above).
 
 Each raised bed has an AprilTag sign (36h11, tags 20-24) the drone's tag detector reads,
 so the ROS stack can fly the sim and inspect plants: see "Simulator" in

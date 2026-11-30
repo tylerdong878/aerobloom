@@ -48,6 +48,7 @@ python scripts/fly_fullcontrol_drone.py
 | `scripts/hover_camera.py` | Takeoff and hover with camera until `q`, then land |
 | `scripts/fly_fullcontrol_drone.py` | Keyboard control with photo and video (saved to `media/`), `B` swaps front and bottom camera (sim and Tello EDU only), `I` shows sensors, `G` logs them to CSV. `H` shows the controls. Box or Windows only: pip's OpenCV hangs on Fedora |
 | `scripts/fly.py` | Keyboard control, pygame window: `T` takeoff, `L` land, `WASD` move, arrows up/down/rotate, `Esc` land + quit, `Backspace` emergency motor stop |
+| `main.py` | The very first test: camera window, takes off, `WASD`/`QE`/`RF` move or turn in 30 cm or 30° steps, `Esc` lands |
 
 ## Simulator
 

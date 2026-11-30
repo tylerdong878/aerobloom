@@ -15,6 +15,8 @@ Nothing sits in between at consumer scale.
 
 Three subsystems, deliberately loosely coupled.
 
+![The web app and the backend in the middle; the laptop ground station and its Tello on one side, the Caretaker on the other, and what passes between them](docs/images/system-overview.png)
+
 **The Inspector** — a DJI Tello flies to each plant and photographs it, so its growth,
 leaf colour and ripeness can be measured. No payload, no onboard compute: it captures and
 moves, and a laptop running ROS 2 does the rest. The laptop places the drone on a map made
@@ -22,6 +24,8 @@ from an iPhone LiDAR scan with AprilTags (RTAB-Map and tag sightings on the Tell
 odometry), plans 3D paths with A*, and runs each inspection: fly to the plant's tag, film
 a square around the plant with a photo at each corner, fly back to the dock and land. The
 photos upload to the dashboard during the flight.
+
+![A real inspection: the drone lining up on the apple's tag, next to the laptop's map, camera and inspector at the same moment](docs/images/real-inspection.jpg)
 
 **The Caretaker** — an ESP32-S3 reads soil moisture, light and air temperature/humidity,
 sends them to the backend, and runs a peristaltic pump when the backend says to: when the
@@ -50,8 +54,8 @@ monitoring/    ESP32 firmware, sensor drivers, pump control
 app/           web dashboard frontend and backend
 processing/    vision pipeline and plant analyses
 sim/           flight simulator and mock drone interface
-hardware/      schematics, PCB files, bill of materials
-docs/          design documents, diagrams, reports
+hardware/      bill of materials (schematics and PCB files to come)
+docs/          design documents and specs
 ```
 
 `processing/` is separate from `drone/` on purpose. `drone/` talks to the Tello — flight

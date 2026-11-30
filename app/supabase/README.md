@@ -9,9 +9,9 @@ it reads and writes here.
 | Area | Tables |
 | --- | --- |
 | People | `profiles`, `gardens`, `garden_members` (owner or member) |
-| Layout | `beds` (with their waypoint and ArUco marker) |
-| Caretaker | `devices`, `readings` (air and light), `soil_readings` (per bed), `device_commands` (pump queue) |
-| Drone | `flights`, `media` (every file in storage), `inspections` (what SAM 3 found) |
+| Layout | `beds` (with their plant type, waypoint, ArUco marker and Caretaker) |
+| Caretaker | `devices`, `readings` (air, light and soil moisture), `soil_readings` (per bed), `device_commands` (pump queue) |
+| Drone | `flights`, `media` (every file in storage), `inspections` (what SAM 3 found and the plant type's analyses measured) |
 | Watering | `watering_runs`, `watering_settings`, `flight_schedules` |
 | History | `events` |
 
@@ -43,10 +43,12 @@ The first start downloads the images. It prints the API URL and keys; Studio, wh
 can browse and edit every table, is at http://localhost:54323. `supabase stop` shuts it down.
 
 `seed.sql` fills the local database with a week of sample data on every `supabase db reset`
-(never on the hosted project). Sign in as `owner@aerobloom.local` or `member@aerobloom.local`,
-password `password123`. Its Caretaker and drone ground station use the device tokens
-`abd_local_caretaker` and `abd_local_drone`. The media rows have no files behind them, so
-their images 404.
+(never on the hosted project), plus five weekly photos of the tomato bed with their
+analyses. Sign in as `owner@aerobloom.local` or `member@aerobloom.local`, password
+`password123`. The owner's "Demo garden" has the member in it, and the member also owns a
+"Balcony" the owner can't see. The Demo garden's Caretaker and drone ground station use
+the device tokens `abd_local_caretaker` and `abd_local_drone`. The media rows have no files
+behind them, so their images 404.
 
 ## Changing the schema
 

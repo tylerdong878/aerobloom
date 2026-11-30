@@ -27,6 +27,9 @@ uv run aerobloom-processing analyse --help
 uv run pytest                     # no SAM 3 or photos needed
 ```
 
+Without `--plant`, photos are analysed as `other`: canopy area and leaf colour only.
+Videos are analysed one frame a second (`--interval` to change it).
+
 ## How it works
 
 Each bed grows one **plant type**, and the plant type decides which **analyses** its photos
@@ -57,6 +60,11 @@ yellow, and are "coloured" once nearly all of them has turned. Only the side fac
 camera is seen, so a stage is "as seen from the drone". The same goes for `FruitCount`:
 leaves hide some fruit, so it's a count to compare between flights, not the plant's total.
 
+The results on a bed's page in the dashboard, right after a real drone flight: the
+drone's photo with 2 ripe fruit found, next to the bed's soil moisture and analysis history.
+
+![A bed's page in the dashboard: the inspection photo, plants found, soil moisture, canopy area, leaf colour and ripeness](../docs/images/app-bed-page.jpg)
+
 ## How it fits in
 
 ```
@@ -64,12 +72,14 @@ drone ──photos──► backend ──► processing ──results──► 
 ```
 
 The backend calls this package as a library and serves the plant catalog to the
-dashboard. Results describe themselves (metric labels, units, how to show them), so the
-dashboard draws any analysis without knowing it. Everything goes through
+dashboard. Each analysis in it describes its results (metric labels, units, how to show
+them), so the dashboard draws any analysis without knowing it. Everything goes through
 `pipeline.analyse_frame()` (or `run()` / `iter_results()`), so the CLI, the backend and a
 future ROS node share one code path.
 
 ```python
+from pathlib import Path
+
 from aerobloom_processing import PLANT_TYPES, run
 
 inspection = run([Path("flight.mp4")], PLANT_TYPES["tomato"])
