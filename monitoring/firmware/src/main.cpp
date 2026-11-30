@@ -27,7 +27,6 @@ Adafruit_BME280 bme;
 bool lightOK = false;
 bool bmeOK = false;
 
-#define READING_EVERY_MS 5000
 #define WIFI_RETRY_MS 60000
 
 // millis() of the backend's last 201; the Caretaker waters on its own OFFLINE_AFTER_MS later

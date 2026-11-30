@@ -5,9 +5,10 @@ import { useEffect, useState } from "react";
 import { messageOf } from "@/app/dashboard/use-fetch";
 import { monitoringLatestReading, type StoredReading } from "@/lib/client";
 
-// The ESP32 sends a reading every 5 seconds. Polling at 4 s stays under uvicorn's 5 s
-// keep-alive, which otherwise closes a connection the proxy is about to reuse (a 500).
-const POLL_INTERVAL_MS = 4000;
+// The ESP32 sends a reading about every second, so polling as often shows each one. It also
+// stays under uvicorn's 5 s keep-alive, which otherwise closes a connection the proxy is
+// about to reuse (a 500).
+const POLL_INTERVAL_MS = 1000;
 // A reading older than this means the ESP32 has probably stopped sending.
 const STALE_AFTER_MS = 30000;
 

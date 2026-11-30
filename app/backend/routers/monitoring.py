@@ -126,7 +126,7 @@ def latest_reading(garden_id: int, user: CurrentUser):
 HistoryRange = Literal["1h", "24h", "7d", "30d"]
 
 # How far back each range looks, and how long a stretch one point on its charts averages:
-# 60, 288, 168 and 120 points, so a chart never pulls the raw 5-second readings. The hour,
+# 60, 288, 168 and 120 points, so a chart never pulls the raw readings, one a second. The hour,
 # a minute a point, is for watching a Caretaker's readings come in.
 RANGES: dict[HistoryRange, tuple[timedelta, timedelta]] = {
     "1h": (timedelta(hours=1), timedelta(minutes=1)),

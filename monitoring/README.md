@@ -3,10 +3,11 @@
 ESP32-S3 firmware, sensor drivers, and pump control. The Caretaker.
 
 The ESP32 reads the light sensor, the temperature/humidity sensor and the soil moisture
-probe every 5 seconds and sends the readings over WiFi to the AeroBloom backend
-(`app/backend`), which saves them. The web app shows them on its Sensors page and on each
-bed in the Overview. The backend's reply says when to run the pump. If the backend can't
-be reached, the ESP32 waters on its own schedule, using the DS3231 clock.
+probe about every second (`READING_EVERY_MS` in `caretaker.h`) and sends the readings over
+WiFi to the AeroBloom backend (`app/backend`), which saves them. The web app shows them on
+its Sensors page and on each bed in the Overview. The backend's reply says when to run the
+pump. If the backend can't be reached, the ESP32 waters on its own schedule, using the
+DS3231 clock.
 
 - `firmware/` is the C++ code that goes on the ESP32, built with [PlatformIO](https://platformio.org)
 - `firmware/include/caretaker.h` holds the soil probe and pump pins, the soil calibration,
@@ -127,7 +128,7 @@ output (step 2) also prints each reading's JSON.
 The first time takes 5–10 minutes while PlatformIO downloads the ESP32 tools. After that
 it's about 15 seconds. Press `Ctrl+C` to stop watching.
 
-You should see `Connected`, then a reading every 5 seconds with `HTTP Response: 201`.
+You should see `Connected`, then a reading about every second with `HTTP Response: 201`.
 
 The ESP32 keeps the code after you unplug it, so it'll run from any USB charger. You only
 need to upload again if you change the code or `secrets.h`.
@@ -155,8 +156,7 @@ is a working example of the whole exchange.
 The firmware sends `soil_moisture_pct` and `pump: true`, but not `measured_at`, so the
 backend goes by its own clock in the garden's timezone. It leaves `soil_moisture_pct` out
 when the probe reads as unplugged or shorted. The pump runs on a timer, so readings keep
-going every 5 seconds while it waters. One run is never longer than `PUMP_MAX_SECONDS`
-(120).
+going while it waters. One run is never longer than `PUMP_MAX_SECONDS` (120).
 
 The backend only waters a bed when two things are set in the dashboard: this board is the
 bed's Caretaker (Edit bed), and Auto watering is on for the bed (Schedule). The Water

@@ -15,6 +15,15 @@
 // The DS3231 clock shares the I2C bus with the AS7341 and BME280 (SDA 8, SCL 9).
 
 // ====================================
+// READINGS
+// ====================================
+
+// How often to read the sensors and send them to the backend. Reading them takes about
+// 0.6 s (mostly the AS7341's two exposures) and sending a little more, so readings come
+// a little slower than this.
+#define READING_EVERY_MS 1000
+
+// ====================================
 // SOIL CALIBRATION
 // ====================================
 
