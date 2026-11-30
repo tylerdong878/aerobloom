@@ -14,8 +14,9 @@ pnpm dev            # http://localhost:3000
 pnpm dev:phone      # the dashboard on a phone on the same Wi-Fi, over HTTPS
 ```
 
-Everything on screen is real data from the FastAPI backend. Hardware that isn't wired up
-yet (drone, pump, soil probe) shows "not connected" instead of made-up numbers. REST calls
+Everything on screen is real data from the FastAPI backend. Hardware that isn't connected
+(no drone bridge running, a Caretaker without a pump or soil probe) shows "not connected"
+instead of made-up numbers, and a sensor a Caretaker doesn't have shows a dash. REST calls
 go to `/api/...` and are proxied to FastAPI by `next.config.ts`; set `BACKEND_URL` if the
 backend isn't on `http://localhost:8000`.
 
@@ -78,8 +79,8 @@ all were validated the same way.
 | `GET/POST /api/gardens/{id}/beds`, `PATCH/DELETE /api/beds/{id}` | Done |
 | `GET /api/plants` | Done. The plant types for the bed form's picker, and the analyses each one's photos get |
 | `GET /api/beds/{id}/inspections`, `DELETE /api/inspections/{id}` | Done. Photos come from the drone (its ground station posts them) and go through SAM 3 on the backend; needs the Hugging Face setup in `app/backend/README.md` |
-| `GET/PUT /api/gardens/{id}/schedule`, `GET /api/gardens/{id}/events` | Done. The schedule is saved, but nothing runs it until the pump and drone are connected |
-| `GET /api/gardens/{id}/readings/latest` | Done. BME280 and AS7341 readings from the Caretaker |
+| `GET/PUT /api/gardens/{id}/schedule`, `GET /api/gardens/{id}/events` | Done. The backend runs it: watering (`watering.py`) and scheduled inspection flights (`flights.py`) |
+| `GET /api/gardens/{id}/readings/latest` | Done. Soil moisture, BME280 and AS7341 readings from the Caretaker; values a board doesn't have are left out |
 | `GET /api/gardens/{id}/readings?range=24h\|7d\|30d` | Done. Readings averaged into 5 min, 1 h or 6 h stretches for the Sensors charts |
 | `POST /api/water` | Done. The bed's Caretaker runs its pump with its next reading; refused while it reports no pump |
 | `GET /api/drone/status`, `POST /api/drone/inspect`, `POST /api/drone/cancel`, `GET /api/drone/flights` | Done. Inspection flights over the drone bridge, one row per bed in `flights` |

@@ -15,21 +15,27 @@ Nothing sits in between at consumer scale.
 
 Three subsystems, deliberately loosely coupled.
 
-**The Inspector** — a DJI Tello flies over the garden and photographs each plant, so its
-growth, leaf colour and ripeness can be measured. No payload, no onboard compute. It captures and moves; everything
-else happens off board.
+**The Inspector** — a DJI Tello flies to each plant and photographs it, so its growth,
+leaf colour and ripeness can be measured. No payload, no onboard compute: it captures and
+moves, and a laptop running ROS 2 does the rest. The laptop places the drone on a map made
+from an iPhone LiDAR scan with AprilTags (RTAB-Map and tag sightings on the Tello's own
+odometry), plans 3D paths with A*, and runs each inspection: fly to the plant's tag, film
+a square around the plant with a photo at each corner, fly back to the dock and land. The
+photos upload to the dashboard during the flight.
 
-**The Caretaker** — an ESP32-S3 reads soil moisture and nutrients, light, and air
-temperature/humidity, and drives a peristaltic pump on soil-dryness thresholds, on a
-schedule, or on request. Solar powered with a battery for overnight. It operates
-independently and never waits on a drone inspection.
+**The Caretaker** — an ESP32-S3 reads soil moisture, light and air temperature/humidity,
+sends them to the backend, and runs a peristaltic pump when the backend says to: when the
+soil is dry, on a schedule, or on request. If it can't reach the backend, it waters dry
+soil on its own by its real-time clock. Solar powered with a battery for overnight. It
+operates independently and never waits on a drone inspection.
 
-**The Manager** — a web dashboard tying both together: live sensor readings, camera
-view, plant measurements over time, and controls to request an inspection or trigger watering.
+**The Manager** — a web dashboard tying both together: live sensor readings, the drone's
+camera, SAM 3 plant measurements over time, watering and flight schedules, and controls to
+send the drone to a bed or water it now.
 
-Autonomy target is VSLAM for mapping the space with an AI layer planning flights over
-that map. Fallbacks are marker-based navigation with a PID controller, or a hybrid where
-the fast control loop runs classically and AI handles the slower judgement calls.
+Autonomy, as built: rather than an AI model flying the drone, mapping and localization are
+their own layer, and a fixed inspection sequence with safety checks flies on top of that
+map. A person or a schedule starts each flight, and the pilot can take over at any time.
 
 ## Layout
 
@@ -65,4 +71,5 @@ Each folder has its own README covering what it does and how to run it.
 Clone, then read the README in whichever subsystem you're working on. To see the whole
 system working with no hardware, start with "The whole system on the sim" in
 `sim/README.md`: a simulated garden with sensors, watering and seasons, the drone flying
-the real ROS stack to inspect it, and the real dashboard.
+the real ROS stack to inspect it, and the real dashboard. To fly the real drone, start with
+`drone/ros2_ws/README.md` and its "Checklist for a real inspection".

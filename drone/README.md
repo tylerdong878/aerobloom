@@ -2,6 +2,15 @@
 
 Flight control, perception, and ground station. Everything that talks to the Tello.
 
+## The flight stack
+
+The drone's autonomy is the ROS 2 workspace in [`ros2_ws/`](ros2_ws/README.md): localizing
+on a saved map, 3D path planning, AprilTag detection, plant inspection, and the bridge to
+the dashboard. Start there to fly the drone on its own. It uses the setup below.
+
+The scripts further down came first. They fly the Tello by hand or from simple scripts,
+without ROS, and are still handy for checking the drone, its camera and its sensors.
+
 ## Setup
 
 Everything runs inside an Ubuntu 24.04 distrobox with ROS 2 Jazzy (ROS needs Ubuntu's Python 3.12).

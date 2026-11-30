@@ -4,7 +4,8 @@ ESP32-S3 firmware, sensor drivers, and pump control. The Caretaker.
 
 The ESP32 reads the light sensor, the temperature/humidity sensor and the soil moisture
 probe every 5 seconds and sends the readings over WiFi to the AeroBloom backend
-(`app/backend`), which saves them. The web app shows them at `/monitoring`. The backend's
+(`app/backend`), which saves them. The web app shows them on its Sensors page and on each
+bed in the Overview. The backend's
 reply says when to run the pump. If the backend can't be reached, the ESP32 waters on its
 own schedule, using the DS3231 clock.
 
@@ -108,7 +109,7 @@ from the laptop itself. If Windows asks about the firewall, click Allow and chec
 boxes.
 
 To see the readings, start the web app too (`cd app/frontend && pnpm dev`) and open
-http://localhost:3000/monitoring. Or check the raw data at
+http://localhost:3000/sensors. Or check the raw data at
 http://localhost:8000/api/monitoring/readings/latest.
 
 **2. Plug in the ESP32, then build, upload and watch its output:**

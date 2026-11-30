@@ -36,6 +36,9 @@ Needs Docker running and the [Supabase CLI](https://supabase.com/docs/guides/loc
 supabase start
 ```
 
+On Fedora it runs on Podman instead of Docker: see step 2 of "Checklist for a real
+inspection" in `drone/ros2_ws/README.md`.
+
 The first start downloads the images. It prints the API URL and keys; Studio, where you
 can browse and edit every table, is at http://localhost:54323. `supabase stop` shuts it down.
 

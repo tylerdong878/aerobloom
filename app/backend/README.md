@@ -111,6 +111,9 @@ a minute apart. Each watering is a `device_commands` row: pending until the next
 carries it, then done once the pump has had time to finish, when the next reading becomes
 the run's `moisture_after` in `watering_runs`. A command the Caretaker doesn't pick up in
 10 minutes is dropped and noted. Dry soil alerts once per dry spell (`beds.dry_since`).
+If the Caretaker can't reach the backend for 5 minutes, it waters dry soil on its own, in
+pulses within its morning and evening windows (see "Soil moisture and the pump" in
+`monitoring/README.md`).
 
 ## Inspection photos
 
@@ -119,7 +122,7 @@ analyses for the bed's plant type (`beds.plant`), all from the `processing` pack
 photo goes to Supabase Storage; the plant outlines and each analysis's results
 (`inspections.analyses`) go in the database. See `processing/README.md` for the plant types
 and analyses. Photos only come from the drone: its ground station uploads them
-here after a flight with the drone's device token, and `POST /api/drone/photo` (below)
+here during the flight, as each one is taken, with the drone's device token, and `POST /api/drone/photo` (below)
 inspects the live camera's frame. People can't upload their own. To try it from the
 command line, use the local seed's drone token:
 
@@ -150,8 +153,8 @@ The same socket sends the drone on inspection flights. `POST /api/drone/inspect`
 each plant `tag_roles.yaml` puts in that bed and answers with `{"mission": ...}` as it goes
 (state, progress, then success or the error); `GET /api/drone/status` has it as
 `mission`, and `POST /api/drone/cancel` stops the flight. Finished flights go in the
-history. The photos arrive afterwards, uploaded by the drone's `video_uploader` to the
-bed's inspections.
+history. The photos arrive during the flight, uploaded by the drone's `video_uploader` to
+the bed's inspections as each one is taken.
 
 The Tello's Wi-Fi has no internet or LAN, so either run the backend on the same laptop as
 the bridge (the default, `localhost`), give that laptop a second network adapter, or put

@@ -20,7 +20,7 @@ to inspect them. The dashboard is the real one, on its Simulation garden.
 | Watering | Automatic when a bed's soil is dry (smart) or at set times (fixed), within quiet hours and runs a day; by hand from the dashboard |
 | Alerts | Dry soil, failed or skipped flights, all in the dashboard's history |
 | Drone | Flies itself to a bed, checks its AprilTag, takes 5 photos, flies home and lands; by hand, from the dashboard, or on the schedule |
-| Processing | Every photo goes through SAM 3: plant outlines and a count, on the bed's inspections |
+| Processing | Every photo goes through SAM 3: plant outlines, a count, and the analyses for the bed's plant type (canopy, leaf colour, ripeness), on the bed's inspections |
 | Garden | Its clock, seasons and weather, set in the sim; the cameras and sensors follow them |
 
 What it doesn't do yet is at the end of this section.
