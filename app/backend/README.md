@@ -9,7 +9,7 @@ FastAPI server for the dashboard.
 | `garden.py` | Beds (add, edit, delete), their sensor history, watering, the dashboard summary |
 | `inspections.py` | Inspection photos: SAM 3 finds the plants, the bed's plant type's analyses measure them, and the photo is kept with the results |
 | `plants.py` | The plant types a bed can grow, with the analyses each one's photos get |
-| `drone.py` | The drone camera: the bridge streams in over a WebSocket, the dashboard watches it as MJPEG |
+| `drone.py` | The drone camera: the bridge streams in over a WebSocket, the dashboard watches it as MJPEG. Also inspection flights and their list |
 | `schedule.py` | Watering mode, rules and inspection flights |
 | `activity.py` | The history log and its CSV export |
 | `processing.py` | Analysing an uploaded frame without saving it, and whether SAM 3 is ready |
@@ -32,7 +32,7 @@ app on this laptop. API docs are at http://localhost:8000/docs.
 | `config.py` | Settings from `.env`; the defaults are the local stack |
 | `database.py` | The Postgres connection pool. `connect(user)` runs a transaction as that user, so row-level security limits it to their gardens; `connect()` runs as the backend, for the ESP32 and the drone bridge |
 | `auth.py` | `CurrentUser`: checks the Supabase access token the dashboard sends as `Authorization: Bearer` |
-| `devices.py` | Device tokens for the ESP32 and the drone's ground station: `Caretaker`, `UserOrDrone`, `issue_token` |
+| `devices.py` | Device tokens for the ESP32 and the drone's ground station: `Caretaker`, `Drone`, `issue_token` |
 | `issue_device_token.py` | Pairs a device with a garden and prints its token |
 | `storage.py` | Photos in the `media` bucket, and the signed URLs the API hands out for them |
 
@@ -92,8 +92,8 @@ the devices new tokens; restart the sim after.
 the garden's time zone. At a flight's time the garden's drone inspects the beds one after
 another, in garden-map order: every bed (scope `all`) or only the ones the dashboard shows
 as Watch or Needs water (`flagged`: soil below its threshold + 5 %). Each bed is one
-inspection, a row in `flights`; the next starts 15 s after one lands, so its photos upload
-first, and they're linked to that flight. Cancelling stops the rest. A flight that can't go
+inspection, a row in `flights`; the next starts 15 s after one lands, so its last photos
+finish uploading, and they're linked to that flight. Cancelling stops the rest. A flight that can't go
 (the drone isn't connected or is already flying, or no bed is flagged) is skipped and noted
 in the history, never made up later; a backend restarted within 10 minutes of a flight's
 time still flies it, once (`flight_schedules.last_flown_on`). One drone bridge connects at a
@@ -106,11 +106,15 @@ goes in `soil_readings` for the bed. A Caretaker with a pump sends `"pump": true
 reply to its reading carries `water_seconds`, how long to run the pump now (0 most of the
 time). `watering.py` decides: `POST /api/water` by hand, or for beds with `auto_water` the
 schedule's smart mode (soil below the bed's threshold) or fixed mode (set time and days),
-both within quiet hours and max runs a day by the Caretaker's own clock (`measured_at`), and
-a minute apart. Each watering is a `device_commands` row: pending until the next reply
-carries it, then done once the pump has had time to finish, when the next reading becomes
-the run's `moisture_after` in `watering_runs`. A command the Caretaker doesn't pick up in
+both within quiet hours and max runs a day by the Caretaker's own clock (`measured_at`; the
+ESP32 sends none, so for it the backend's clock in the garden's time zone), and a minute
+apart. Each watering is a `device_commands` row: pending until the next reply carries it,
+then done once the pump has had time to finish, when the next reading becomes the run's
+`moisture_after` in `watering_runs`. A command the Caretaker doesn't pick up in
 10 minutes is dropped and noted. Dry soil alerts once per dry spell (`beds.dry_since`).
+If the Caretaker can't reach the backend for 5 minutes, it waters dry soil on its own, in
+pulses within its morning and evening windows (see "Soil moisture and the pump" in
+`monitoring/README.md`).
 
 ## Inspection photos
 
@@ -118,14 +122,19 @@ the run's `moisture_after` in `watering_runs`. A command the Caretaker doesn't p
 analyses for the bed's plant type (`beds.plant`), all from the `processing` package. The
 photo goes to Supabase Storage; the plant outlines and each analysis's results
 (`inspections.analyses`) go in the database. See `processing/README.md` for the plant types
-and analyses. Photos only come from the drone: its ground station uploads them
-here after a flight with the drone's device token, and `POST /api/drone/photo` (below)
-inspects the live camera's frame. People can't upload their own. To try it from the
+and analyses. Photos only come from the drone: its ground station uploads them here during
+the flight, as each one is taken, with the drone's device token, and `POST /api/drone/photo`
+(below) inspects the live camera's frame. People can't upload their own. To try it from the
 command line, use the local seed's drone token:
 
 ```
 curl -H "Authorization: Bearer abd_local_drone" -F image=@bed_1.jpg http://localhost:8000/api/beds/1/inspections
 ```
+
+A photo with no plant found is refused. For a demo with fruit props and no plant (a tomato on
+a box of soil), set `AEROBLOOM_DEMO_PROPS=1` in `.env`: for a plant type with fruit, a photo
+is then kept when its fruit is found, and fruit counts anywhere in the photo, not only on a
+plant. Leave it off otherwise.
 
 SAM 3's weights are gated. Once per machine, accept the licence at
 https://huggingface.co/facebook/sam3, then run `uv run hf auth login` here with a read
@@ -150,8 +159,8 @@ The same socket sends the drone on inspection flights. `POST /api/drone/inspect`
 each plant `tag_roles.yaml` puts in that bed and answers with `{"mission": ...}` as it goes
 (state, progress, then success or the error); `GET /api/drone/status` has it as
 `mission`, and `POST /api/drone/cancel` stops the flight. Finished flights go in the
-history. The photos arrive afterwards, uploaded by the drone's `video_uploader` to the
-bed's inspections.
+history. The photos arrive during the flight, uploaded by the drone's `video_uploader` to
+the bed's inspections as each one is taken.
 
 The Tello's Wi-Fi has no internet or LAN, so either run the backend on the same laptop as
 the bridge (the default, `localhost`), give that laptop a second network adapter, or put
