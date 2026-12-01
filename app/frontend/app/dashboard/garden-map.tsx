@@ -24,15 +24,15 @@ export function GardenMap({
   selectedId,
   onSelect,
   onAdd,
-  drone,
+  fill = false,
 }: {
   beds: BedSnapshot[] | undefined;
   error: string | null;
   selectedId: number | null;
   onSelect: (id: number) => void;
   onAdd: () => void;
-  // Where the drone is: on the pad, or out inspecting a bed
-  drone: string | null;
+  /** On wide screens, grow to the height left in its column; the tiles keep their size. */
+  fill?: boolean;
 }) {
   // The "Add bed" tile sits where the backend will put the next bed: the first free cell.
   const taken = new Set(beds?.map((bed) => bed.row * COLUMNS + bed.col));
@@ -42,7 +42,7 @@ export function GardenMap({
   const addCol = slot % COLUMNS;
 
   return (
-    <Card className="h-full">
+    <Card className={cn(fill && "xl:flex-1")}>
       <CardHeader>
         <CardTitle>Garden map</CardTitle>
         <CardAction className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -54,7 +54,7 @@ export function GardenMap({
           ))}
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-1 flex-col">
+      <CardContent className={cn("flex flex-col", fill && "xl:flex-1")}>
         <div className="flex flex-1 flex-col gap-3 rounded-lg border bg-muted/40 bg-[linear-gradient(to_right,var(--input)_1px,transparent_1px),linear-gradient(to_bottom,var(--input)_1px,transparent_1px)] bg-[size:24px_24px] p-3 sm:p-4">
           {beds === undefined ? (
             error ? (
@@ -79,7 +79,7 @@ export function GardenMap({
               </Button>
             </div>
           ) : (
-            <div className="grid flex-1 auto-rows-fr grid-cols-3 gap-3">
+            <div className="grid auto-rows-fr grid-cols-3 gap-3">
               {beds.map((bed) => (
                 <BedTile
                   key={bed.id}
@@ -99,16 +99,6 @@ export function GardenMap({
               </button>
             </div>
           )}
-
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="flex size-12 items-center justify-center rounded-lg border border-dashed border-input bg-card/60">
-              <Quadcopter className={cn("size-9", drone === null && "opacity-40")} />
-            </span>
-            <span className="flex flex-col">
-              Home pad
-              <span>{drone ?? "Drone not connected"}</span>
-            </span>
-          </div>
         </div>
       </CardContent>
     </Card>
@@ -147,7 +137,7 @@ function BedTile({
         )}
       </span>
       {bed.photo_url ? (
-        <span className="relative min-h-12 flex-1 overflow-hidden rounded-md bg-muted">
+        <span className="relative aspect-[4/3] overflow-hidden rounded-md bg-muted">
           {/* eslint-disable-next-line @next/next/no-img-element -- served by FastAPI through the proxy */}
           <img
             src={bed.photo_url}
@@ -168,31 +158,5 @@ function BedTile({
         <span className="text-xs text-muted-foreground">Bed {bed.id}</span>
       </span>
     </button>
-  );
-}
-
-function Quadcopter({ className }: { className?: string }) {
-  const rotors = [
-    [8, 8],
-    [32, 8],
-    [8, 32],
-    [32, 32],
-  ];
-  return (
-    <svg viewBox="0 0 40 40" className={className} aria-hidden>
-      <path d="M8 8 L32 32 M32 8 L8 32" stroke="currentColor" strokeWidth={2} strokeLinecap="round" />
-      {rotors.map(([x, y]) => (
-        <circle
-          key={`${x}-${y}`}
-          cx={x}
-          cy={y}
-          r={6.5}
-          fill="var(--card)"
-          stroke="currentColor"
-          strokeWidth={1.25}
-        />
-      ))}
-      <rect x={14} y={14} width={12} height={12} rx={3} fill="currentColor" />
-    </svg>
   );
 }

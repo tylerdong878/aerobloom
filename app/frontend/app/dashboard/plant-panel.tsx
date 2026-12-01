@@ -19,7 +19,7 @@ import type { BedSnapshot } from "@/lib/client";
 import type { LatestReading } from "@/lib/use-latest-reading";
 import { cn } from "@/lib/utils";
 
-import { ago, airReadingValid, bedStatus, sensorStatus, STATUS, statusLook } from "./status";
+import { airReadingValid, bedStatus, sensorStatus, STATUS, statusLook } from "./status";
 
 // AS7341 visible channels, coloured roughly as the eye sees each wavelength.
 const SPECTRUM: [nm: number, key: keyof Reading, colour: string][] = [
@@ -36,12 +36,10 @@ const SPECTRUM: [nm: number, key: keyof Reading, colour: string][] = [
 export function PlantPanel({
   bed,
   sensors,
-  now,
   onEdit,
 }: {
   bed: BedSnapshot;
   sensors: LatestReading;
-  now: number;
   onEdit: () => void;
 }) {
   const look = statusLook(bedStatus(bed));
@@ -58,8 +56,9 @@ export function PlantPanel({
           {bed.plant_name}{" "}
           <span className="text-sm font-normal text-muted-foreground">Bed {bed.id}</span>
         </CardTitle>
-        <CardDescription>{details.join(" · ")}</CardDescription>
-        <CardAction className="flex items-center gap-1">
+        {/* Under the actions rather than beside them, so it keeps to one line in a narrow column */}
+        <CardDescription className="col-span-2">{details.join(" · ")}</CardDescription>
+        <CardAction className="row-span-1 flex items-center gap-1">
           <Badge variant="outline" className="gap-1.5">
             <span className={cn("size-2 rounded-full", look.dot)} />
             {look.label}
@@ -80,16 +79,8 @@ export function PlantPanel({
         </CardAction>
       </CardHeader>
 
+      {/* When it was last inspected is under the inspection photo, above this */}
       <CardContent className="flex flex-col gap-4">
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="text-muted-foreground">Last inspection</span>
-          <span className="text-xs text-muted-foreground">
-            {bed.inspected_at ? (now > 0 ? ago(bed.inspected_at, now) : "") : "No photos yet"}
-          </span>
-        </div>
-
-        <Separator />
-
         <Soil bed={bed} />
 
         <Separator />
