@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
@@ -152,296 +153,325 @@ export function ScheduleView() {
         </AlertDescription>
       </Alert>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>When to water</CardTitle>
-            <CardDescription>
-              {settings.mode === "smart"
-                ? "Each bed with auto watering on gets water when its soil drops below its threshold. Needs the soil probe."
-                : "Every bed with auto watering on gets water at the same time on the chosen days."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-2">
-              {(["smart", "fixed"] as const).map((mode) => (
-                <Button
-                  key={mode}
-                  type="button"
-                  variant={settings.mode === mode ? "default" : "outline"}
-                  disabled={!owner}
-                  aria-pressed={settings.mode === mode}
-                  onClick={() => change((current) => ({ ...current, mode }))}
-                >
-                  {mode === "smart" ? "When soil is dry" : "At set times"}
-                </Button>
-              ))}
-            </div>
-            {settings.mode === "fixed" && (
-              <>
+      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+        {/* Two columns that each stack their own cards, so the Beds card, which grows with
+            every bed, leaves no gap on the left. On a phone the columns dissolve into one,
+            and order keeps it rules, beds, flights, calendar. */}
+        <div className="contents lg:flex lg:flex-col lg:gap-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Watering rules</CardTitle>
+              <CardDescription>
+                {settings.mode === "smart"
+                  ? "Each bed with auto watering on gets water when its soil drops below its threshold. Needs the soil probe."
+                  : "Every bed with auto watering on gets water at the same time on the chosen days."}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-2 gap-2">
+                  {(["smart", "fixed"] as const).map((mode) => (
+                    <Button
+                      key={mode}
+                      type="button"
+                      variant={settings.mode === mode ? "default" : "outline"}
+                      disabled={!owner}
+                      aria-pressed={settings.mode === mode}
+                      onClick={() => change((current) => ({ ...current, mode }))}
+                    >
+                      {mode === "smart" ? "When soil is dry" : "At set times"}
+                    </Button>
+                  ))}
+                </div>
+                {settings.mode === "fixed" && (
+                  <>
+                    <div className="flex items-center gap-3">
+                      <Label htmlFor="fixed-time" className="w-20 shrink-0">
+                        Time
+                      </Label>
+                      <Input
+                        id="fixed-time"
+                        type="time"
+                        className="w-32"
+                        disabled={!owner}
+                        value={settings.fixed.time}
+                        onChange={(event) =>
+                          change((current) => ({ ...current, fixed: { ...current.fixed, time: event.target.value } }))
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="w-20 shrink-0 text-sm font-medium">Days</span>
+                      <div className="flex gap-1">
+                        {WEEKDAYS.map((letter, day) => {
+                          const on = settings.fixed.days.includes(day);
+                          return (
+                            <button
+                              key={day}
+                              type="button"
+                              aria-pressed={on}
+                              aria-label={WEEKDAY_NAMES[day]}
+                              disabled={!owner}
+                              onClick={() =>
+                                change((current) => ({
+                                  ...current,
+                                  fixed: {
+                                    ...current.fixed,
+                                    days: on
+                                      ? current.fixed.days.filter((other) => other !== day)
+                                      : [...current.fixed.days, day].sort(),
+                                  },
+                                }))
+                              }
+                              className={cn(
+                                "size-8 rounded-md border text-xs font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50",
+                                on ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
+                              )}
+                            >
+                              {letter}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <Separator />
+
+              <div className="flex flex-col gap-4">
+                <p className="text-sm text-muted-foreground">
+                  Limits every watering keeps to while they&rsquo;re on, whatever started it.
+                </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Switch
+                    id="quiet-on"
+                    disabled={!owner}
+                    checked={settings.rules.quiet_hours_on}
+                    onCheckedChange={(quiet_hours_on) =>
+                      change((current) => ({ ...current, rules: { ...current.rules, quiet_hours_on } }))
+                    }
+                  />
+                  <Label htmlFor="quiet-on" className="w-28 shrink-0">
+                    Quiet hours
+                  </Label>
+                  {/* Start to end wraps as one, so "to" never ends a line */}
+                  <div className="flex items-center gap-3">
+                    <Input
+                      type="time"
+                      className="w-32"
+                      aria-label="Quiet hours start"
+                      disabled={!owner || !settings.rules.quiet_hours_on}
+                      value={settings.rules.quiet_start}
+                      onChange={(event) =>
+                        change((current) => ({ ...current, rules: { ...current.rules, quiet_start: event.target.value } }))
+                      }
+                    />
+                    <span className="text-muted-foreground">to</span>
+                    <Input
+                      type="time"
+                      className="w-32"
+                      aria-label="Quiet hours end"
+                      disabled={!owner || !settings.rules.quiet_hours_on}
+                      value={settings.rules.quiet_end}
+                      onChange={(event) =>
+                        change((current) => ({ ...current, rules: { ...current.rules, quiet_end: event.target.value } }))
+                      }
+                    />
+                  </div>
+                </div>
                 <div className="flex items-center gap-3">
-                  <Label htmlFor="fixed-time" className="w-20 shrink-0">
-                    Time
+                  <Switch
+                    id="max-runs-on"
+                    disabled={!owner}
+                    checked={settings.rules.max_runs_on}
+                    onCheckedChange={(max_runs_on) =>
+                      change((current) => ({ ...current, rules: { ...current.rules, max_runs_on } }))
+                    }
+                  />
+                  <Label htmlFor="max-runs-on" className="w-28 shrink-0">
+                    Max runs a day
                   </Label>
                   <Input
-                    id="fixed-time"
-                    type="time"
-                    className="w-32"
-                    disabled={!owner}
-                    value={settings.fixed.time}
+                    type="number"
+                    min={1}
+                    max={10}
+                    className="w-20"
+                    aria-label="Max runs a day"
+                    disabled={!owner || !settings.rules.max_runs_on}
+                    value={settings.rules.max_runs_per_day}
                     onChange={(event) =>
-                      change((current) => ({ ...current, fixed: { ...current.fixed, time: event.target.value } }))
+                      change((current) => ({
+                        ...current,
+                        rules: { ...current.rules, max_runs_per_day: Number(event.target.value) },
+                      }))
                     }
                   />
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="w-20 shrink-0 text-sm font-medium">Days</span>
-                  <div className="flex gap-1">
-                    {WEEKDAYS.map((letter, day) => {
-                      const on = settings.fixed.days.includes(day);
-                      return (
-                        <button
-                          key={day}
-                          type="button"
-                          aria-pressed={on}
-                          aria-label={WEEKDAY_NAMES[day]}
-                          disabled={!owner}
-                          onClick={() =>
-                            change((current) => ({
-                              ...current,
-                              fixed: {
-                                ...current.fixed,
-                                days: on
-                                  ? current.fixed.days.filter((other) => other !== day)
-                                  : [...current.fixed.days, day].sort(),
-                              },
-                            }))
-                          }
-                          className={cn(
-                            "size-8 rounded-md border text-xs font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50",
-                            on ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
-                          )}
-                        >
-                          {letter}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Rules</CardTitle>
-            <CardDescription>Limits every watering keeps to, whatever started it.</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="w-32 shrink-0 text-sm font-medium">Quiet hours</span>
-              <Input
-                type="time"
-                className="w-32"
-                aria-label="Quiet hours start"
-                disabled={!owner}
-                value={settings.rules.quiet_start}
-                onChange={(event) =>
-                  change((current) => ({ ...current, rules: { ...current.rules, quiet_start: event.target.value } }))
-                }
-              />
-              <span className="text-muted-foreground">to</span>
-              <Input
-                type="time"
-                className="w-32"
-                aria-label="Quiet hours end"
-                disabled={!owner}
-                value={settings.rules.quiet_end}
-                onChange={(event) =>
-                  change((current) => ({ ...current, rules: { ...current.rules, quiet_end: event.target.value } }))
-                }
-              />
-            </div>
-            <div className="flex items-center gap-3">
-              <Label htmlFor="max-runs" className="w-32 shrink-0">
-                Max runs a day
-              </Label>
-              <Input
-                id="max-runs"
-                type="number"
-                min={1}
-                max={10}
-                className="w-20"
-                disabled={!owner}
-                value={settings.rules.max_runs_per_day}
-                onChange={(event) =>
-                  change((current) => ({
-                    ...current,
-                    rules: { ...current.rules, max_runs_per_day: Number(event.target.value) },
-                  }))
-                }
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Beds</CardTitle>
-            <CardDescription>How dry each bed gets before it&rsquo;s watered, and for how long the pump runs.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {list.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Add a bed first, on Overview or Beds.</p>
-            ) : (
-              <div className="grid gap-x-8 gap-y-5 md:grid-cols-2">
-                {list.map((bed) => {
-                  // A bed added since the page loaded starts from its saved values
-                  const watering = draft.beds[bed.id] ?? wateringOf(bed);
-                  return (
-                    <div key={bed.id} className="flex flex-col gap-2">
-                      <div className="flex items-center justify-between gap-4">
-                        <Label htmlFor={`auto-${bed.id}`}>
-                          {bed.plant_name} <span className="font-normal text-muted-foreground">Bed {bed.id}</span>
-                        </Label>
-                        <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                          Auto watering
-                          <Switch
-                            id={`auto-${bed.id}`}
-                            checked={watering.auto_water}
-                            onCheckedChange={(auto_water) => changeBed(bed, { auto_water })}
-                          />
-                        </span>
-                      </div>
-                      <SliderRow
-                        label="Water below"
-                        value={watering.threshold_pct}
-                        shown={`${watering.threshold_pct}%`}
-                        min={5}
-                        max={80}
-                        step={5}
-                        disabled={!watering.auto_water}
-                        onChange={(threshold_pct) => changeBed(bed, { threshold_pct })}
-                        aria={`Watering threshold for bed ${bed.id}`}
-                      />
-                      <SliderRow
-                        label="Run pump"
-                        value={watering.water_seconds}
-                        shown={`${watering.water_seconds} s`}
-                        min={1}
-                        max={120}
-                        step={1}
-                        disabled={!watering.auto_water}
-                        onChange={(water_seconds) => changeBed(bed, { water_seconds })}
-                        aria={`Pump run time for bed ${bed.id}`}
-                      />
-                    </div>
-                  );
-                })}
               </div>
-            )}
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Inspection flights</CardTitle>
-            <CardDescription>When the drone flies to photograph the beds.</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            {settings.flights.length === 0 && <p className="text-sm text-muted-foreground">No flights planned.</p>}
-            {settings.flights.map((flight) => (
-              <div key={flight.id} className="flex flex-wrap items-center gap-2">
-                <Switch
-                  checked={flight.active}
-                  disabled={!owner}
-                  onCheckedChange={(active) => changeFlight(flight.id, { active })}
-                  aria-label={`Flight at ${flight.time} on`}
-                />
-                <Input
-                  type="time"
-                  className="w-32"
-                  aria-label="Flight time"
-                  disabled={!owner}
-                  value={flight.time}
-                  onChange={(event) => changeFlight(flight.id, { time: event.target.value })}
-                />
-                <NativeSelect
-                  aria-label="Flight days"
-                  disabled={!owner}
-                  value={flight.days}
-                  onChange={(event) => changeFlight(flight.id, { days: event.target.value as InspectionFlight["days"] })}
-                >
-                  <NativeSelectOption value="daily">Every day</NativeSelectOption>
-                  <NativeSelectOption value="weekdays">Weekdays</NativeSelectOption>
-                  <NativeSelectOption value="weekends">Weekends</NativeSelectOption>
-                </NativeSelect>
-                <NativeSelect
-                  aria-label="Beds to inspect"
-                  disabled={!owner}
-                  value={flight.scope}
-                  onChange={(event) =>
-                    changeFlight(flight.id, { scope: event.target.value as InspectionFlight["scope"] })
-                  }
-                >
-                  <NativeSelectOption value="all">All beds</NativeSelectOption>
-                  <NativeSelectOption value="flagged">Flagged beds</NativeSelectOption>
-                </NativeSelect>
-                {owner && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Remove flight at ${flight.time}`}
-                    onClick={() =>
-                      change((current) => ({
-                        ...current,
-                        flights: current.flights.filter((other) => other.id !== flight.id),
-                      }))
+          <Card className="order-2 lg:order-none">
+            <CardHeader>
+              <CardTitle>Inspection flights</CardTitle>
+              <CardDescription>When the drone flies to photograph the beds.</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {settings.flights.length === 0 && <p className="text-sm text-muted-foreground">No flights planned.</p>}
+              {settings.flights.map((flight) => (
+                <div key={flight.id} className="flex flex-wrap items-center gap-2">
+                  <Switch
+                    checked={flight.active}
+                    disabled={!owner}
+                    onCheckedChange={(active) => changeFlight(flight.id, { active })}
+                    aria-label={`Flight at ${flight.time} on`}
+                  />
+                  <Input
+                    type="time"
+                    className="w-32"
+                    aria-label="Flight time"
+                    disabled={!owner}
+                    value={flight.time}
+                    onChange={(event) => changeFlight(flight.id, { time: event.target.value })}
+                  />
+                  <NativeSelect
+                    aria-label="Flight days"
+                    disabled={!owner}
+                    value={flight.days}
+                    onChange={(event) => changeFlight(flight.id, { days: event.target.value as InspectionFlight["days"] })}
+                  >
+                    <NativeSelectOption value="daily">Every day</NativeSelectOption>
+                    <NativeSelectOption value="weekdays">Weekdays</NativeSelectOption>
+                    <NativeSelectOption value="weekends">Weekends</NativeSelectOption>
+                  </NativeSelect>
+                  <NativeSelect
+                    aria-label="Beds to inspect"
+                    disabled={!owner}
+                    value={flight.scope}
+                    onChange={(event) =>
+                      changeFlight(flight.id, { scope: event.target.value as InspectionFlight["scope"] })
                     }
                   >
-                    <XIcon />
-                  </Button>
-                )}
-              </div>
-            ))}
-            {owner && (
-              <Button
-                type="button"
-                variant="outline"
-                className="self-start"
-                onClick={() =>
-                  change((current) => ({
-                    ...current,
-                    flights: [
-                      ...current.flights,
-                      {
-                        // Any number not taken; the backend gives it a real id on save
-                        id: Math.max(0, ...current.flights.map((flight) => flight.id)) + 1,
-                        time: "09:00",
-                        days: "daily",
-                        scope: "all",
-                        active: true,
-                      },
-                    ],
-                  }))
-                }
-              >
-                <PlusIcon />
-                Add flight
-              </Button>
-            )}
-          </CardContent>
-        </Card>
+                    <NativeSelectOption value="all">All beds</NativeSelectOption>
+                    <NativeSelectOption value="flagged">Flagged beds</NativeSelectOption>
+                  </NativeSelect>
+                  {owner && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Remove flight at ${flight.time}`}
+                      onClick={() =>
+                        change((current) => ({
+                          ...current,
+                          flights: current.flights.filter((other) => other.id !== flight.id),
+                        }))
+                      }
+                    >
+                      <XIcon />
+                    </Button>
+                  )}
+                </div>
+              ))}
+              {owner && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="self-start"
+                  onClick={() =>
+                    change((current) => ({
+                      ...current,
+                      flights: [
+                        ...current.flights,
+                        {
+                          // Any number not taken; the backend gives it a real id on save
+                          id: Math.max(0, ...current.flights.map((flight) => flight.id)) + 1,
+                          time: "09:00",
+                          days: "daily",
+                          scope: "all",
+                          active: true,
+                        },
+                      ],
+                    }))
+                  }
+                >
+                  <PlusIcon />
+                  Add flight
+                </Button>
+              )}
+            </CardContent>
+          </Card>
 
-        <WeekCalendar
-          className="lg:col-span-1"
-          weekStart={schedule.data.week_start}
-          cells={schedule.data.week}
-          beds={list}
-          timeZone={garden.timezone}
-        />
+          <WeekCalendar
+            className="order-3 lg:order-none"
+            weekStart={schedule.data.week_start}
+            cells={schedule.data.week}
+            beds={list}
+            timeZone={garden.timezone}
+          />
+        </div>
+
+        <div className="contents lg:block">
+          <Card className="order-1 lg:order-none">
+            <CardHeader>
+              <CardTitle>Beds</CardTitle>
+              <CardDescription>How dry each bed gets before it&rsquo;s watered, and for how long the pump runs.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {list.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Add a bed first, on Overview or Beds.</p>
+              ) : (
+                <div className="flex flex-col gap-5">
+                  {list.map((bed) => {
+                    // A bed added since the page loaded starts from its saved values
+                    const watering = draft.beds[bed.id] ?? wateringOf(bed);
+                    return (
+                      <div key={bed.id} className="flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-4">
+                          <Label htmlFor={`auto-${bed.id}`}>
+                            {bed.plant_name} <span className="font-normal text-muted-foreground">Bed {bed.id}</span>
+                          </Label>
+                          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                            Auto watering
+                            <Switch
+                              id={`auto-${bed.id}`}
+                              checked={watering.auto_water}
+                              onCheckedChange={(auto_water) => changeBed(bed, { auto_water })}
+                            />
+                          </span>
+                        </div>
+                        <SliderRow
+                          label="Water below"
+                          value={watering.threshold_pct}
+                          shown={`${watering.threshold_pct}%`}
+                          min={5}
+                          max={80}
+                          step={5}
+                          disabled={!watering.auto_water}
+                          onChange={(threshold_pct) => changeBed(bed, { threshold_pct })}
+                          aria={`Watering threshold for bed ${bed.id}`}
+                        />
+                        <SliderRow
+                          label="Run pump"
+                          value={watering.water_seconds}
+                          shown={`${watering.water_seconds} s`}
+                          min={1}
+                          max={120}
+                          step={1}
+                          disabled={!watering.auto_water}
+                          onChange={(water_seconds) => changeBed(bed, { water_seconds })}
+                          aria={`Pump run time for bed ${bed.id}`}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
       {/* Only while there's something to save, pinned to the bottom of the page */}

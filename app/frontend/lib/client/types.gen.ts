@@ -1270,6 +1270,10 @@ export type RoleChange = {
  */
 export type RulesInput = {
     /**
+     * Quiet Hours On
+     */
+    quiet_hours_on?: boolean;
+    /**
      * Quiet Start
      */
     quiet_start?: string;
@@ -1277,6 +1281,10 @@ export type RulesInput = {
      * Quiet End
      */
     quiet_end?: string;
+    /**
+     * Max Runs On
+     */
+    max_runs_on?: boolean;
     /**
      * Max Runs Per Day
      */
@@ -1288,6 +1296,10 @@ export type RulesInput = {
  */
 export type RulesOutput = {
     /**
+     * Quiet Hours On
+     */
+    quiet_hours_on: boolean;
+    /**
      * Quiet Start
      */
     quiet_start: string;
@@ -1295,6 +1307,10 @@ export type RulesOutput = {
      * Quiet End
      */
     quiet_end: string;
+    /**
+     * Max Runs On
+     */
+    max_runs_on: boolean;
     /**
      * Max Runs Per Day
      */

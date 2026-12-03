@@ -4,8 +4,8 @@ A Caretaker with a pump says so in its readings (pump: true), and runs its pump 
 water_seconds in the reply to a reading. A bed is watered by the Caretaker in its
 device_id. Watering is asked for by hand (POST /api/water), or by the garden's schedule
 for beds with auto_water on: smart mode once the soil is below the bed's threshold, fixed
-mode at the set time on the set days. Both keep to quiet hours and max runs a day, by the
-Caretaker's own clock (measured_at) when it sends one.
+mode at the set time on the set days. Both keep to quiet hours and max runs a day, each
+while it's on, by the Caretaker's own clock (measured_at) when it sends one.
 
 Each watering is a device_commands row, so nothing is lost if the backend restarts:
 pending until the next reply carries it (sent), and done once the pump has had time to
@@ -196,14 +196,14 @@ def _due(
     if last is not None and last["ts"] is not None and now - last["ts"] < COOLDOWN:
         return None
     rules = settings.rules
-    if _within(local.time(), _hhmm(rules.quiet_start), _hhmm(rules.quiet_end)):
+    if rules.quiet_hours_on and _within(local.time(), _hhmm(rules.quiet_start), _hhmm(rules.quiet_end)):
         return None
     day = local.date()
     runs = db.execute(
         "SELECT trigger FROM watering_runs WHERE bed_id = %s AND local_day = %s AND trigger <> 'manual'",
         (bed["id"], day),
     ).fetchall()
-    if len(runs) >= rules.max_runs_per_day:
+    if rules.max_runs_on and len(runs) >= rules.max_runs_per_day:
         return None
     if settings.mode == "smart":
         return "sensor" if moisture < bed["threshold_pct"] else None

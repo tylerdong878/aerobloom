@@ -106,7 +106,7 @@ goes in `soil_readings` for the bed. A Caretaker with a pump sends `"pump": true
 reply to its reading carries `water_seconds`, how long to run the pump now (0 most of the
 time). `watering.py` decides: `POST /api/water` by hand, or for beds with `auto_water` the
 schedule's smart mode (soil below the bed's threshold) or fixed mode (set time and days),
-both within quiet hours and max runs a day by the Caretaker's own clock (`measured_at`; the
+both within quiet hours and max runs a day (each can be turned off) by the Caretaker's own clock (`measured_at`; the
 ESP32 sends none, so for it the backend's clock in the garden's time zone), and a minute
 apart. Each watering is a `device_commands` row: pending until the next reply carries it,
 then done once the pump has had time to finish, when the next reading becomes the run's
