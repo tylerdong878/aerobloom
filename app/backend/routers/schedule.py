@@ -23,8 +23,11 @@ DEFAULTS_IN_RESPONSES = ConfigDict(json_schema_serialization_defaults_required=T
 class Rules(BaseModel):
     model_config = DEFAULTS_IN_RESPONSES
 
+    # A rule that's off keeps its values for when it's turned back on
+    quiet_hours_on: bool = True
     quiet_start: Clock = "22:00"
     quiet_end: Clock = "06:00"
+    max_runs_on: bool = True
     max_runs_per_day: int = Field(default=3, ge=1, le=10)
 
 
@@ -100,8 +103,10 @@ def load_settings(db: Db, garden_id: int) -> ScheduleSettings:
     if row is not None:
         settings.mode = row["mode"]
         settings.rules = Rules(
+            quiet_hours_on=row["quiet_hours_on"],
             quiet_start=_hhmm(row["quiet_start"]),
             quiet_end=_hhmm(row["quiet_end"]),
+            max_runs_on=row["max_runs_on"],
             max_runs_per_day=row["max_runs_per_day"],
         )
         settings.fixed = FixedTimes(
@@ -205,13 +210,16 @@ def update_schedule(garden_id: int, update: ScheduleUpdate, user: CurrentUser):
         settings = ScheduleSettings.model_validate(merged)
         _ = db.execute(
             """UPDATE watering_settings
-               SET mode = %s, quiet_start = %s, quiet_end = %s, max_runs_per_day = %s,
-                   fixed_time = %s, fixed_days = %s, updated_by = auth.uid(), updated_at = now()
+               SET mode = %s, quiet_hours_on = %s, quiet_start = %s, quiet_end = %s,
+                   max_runs_on = %s, max_runs_per_day = %s, fixed_time = %s, fixed_days = %s,
+                   updated_by = auth.uid(), updated_at = now()
                WHERE garden_id = %s""",
             (
                 settings.mode,
+                settings.rules.quiet_hours_on,
                 settings.rules.quiet_start,
                 settings.rules.quiet_end,
+                settings.rules.max_runs_on,
                 settings.rules.max_runs_per_day,
                 settings.fixed.time,
                 sorted(set(settings.fixed.days)),
