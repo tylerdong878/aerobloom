@@ -41,3 +41,12 @@ def outline(mask: np.ndarray) -> Outline:
         for polygon in polygons
         if len(polygon) >= 3
     ]
+
+
+def fill(outline: Outline, shape: tuple[int, ...]) -> np.ndarray:
+    """The mask an outline traces, for a frame of `shape`: the inverse of `outline`, give
+    or take the corners it simplified away."""
+    mask = np.zeros(shape[:2], np.uint8)
+    for polygon in outline:
+        cv2.fillPoly(mask, [np.array(polygon, np.int32)], 1)
+    return mask.astype(bool)

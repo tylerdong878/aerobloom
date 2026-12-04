@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 from synthetic import (
     GLARE,
@@ -23,12 +24,15 @@ from aerobloom_processing.analyses import (
     YELLOW_TURNED_BELOW,
     CanopyArea,
     FruitCount,
+    FruitSize,
     LeafColour,
     Ripeness,
 )
+from aerobloom_processing.analyses.colour import _swatch
 from aerobloom_processing.analyses.ripeness import stage_for
 from aerobloom_processing.calibration import TAG_SIDE_MM
-from aerobloom_processing.scene import Scene
+from aerobloom_processing.scene import Scene, distinct
+from aerobloom_processing.segment import Detection
 
 
 class TestCanopyArea:
@@ -55,7 +59,7 @@ class TestCanopyArea:
 
 
 class TestLeafColour:
-    def test_splits_the_leaves_by_colour(self):
+    def test_splits_the_leaves_into_bands_of_colour(self):
         image = blank()
         image[100:200, 100:400] = GREEN_LEAF  # three quarters of the plant
         image[100:200, 400:500] = YELLOW_LEAF  # one quarter
@@ -63,11 +67,26 @@ class TestLeafColour:
 
         result = LeafColour().run(scene(image, {"plant": [plant]}))
 
-        assert result.metrics == {
-            "green_pct": 75.0,
-            "yellow_pct": 25.0,
-            "discoloured_pct": 0.0,
-        }
+        shares = {key: v for key, v in result.metrics.items() if v}
+        assert sorted(shares.values()) == [25.0, 75.0]
+        assert set(result.swatches) == set(shares)
+        # Each band's swatch is the colour the leaves actually were
+        colours = {s.colour for s in result.swatches.values()}
+        assert colours == {_hex(GREEN_LEAF), _hex(YELLOW_LEAF)}
+        names = {s.name for s in result.swatches.values()}
+        assert any("green" in name for name in names)
+        assert any("yellow" in name for name in names)
+
+    def test_reports_every_band_in_the_same_order(self):
+        result = LeafColour().run(
+            scene(
+                _filled(GREEN_LEAF),
+                {"plant": [rectangle((400, 600), 100, 100, 400, 100)]},
+            )
+        )
+
+        assert list(result.metrics) == [m.key for m in LeafColour().metrics()]
+        assert sum(v or 0 for v in result.metrics.values()) == pytest.approx(100)
 
     def test_leaves_out_what_it_is_told_to(self):
         image = blank()
@@ -83,14 +102,40 @@ class TestLeafColour:
             scene(image, {"plant": [plant], "tomato": [fruit]})
         )
 
-        assert with_fruit.metrics["discoloured_pct"] > 0
-        assert without.metrics["green_pct"] == 100.0
+        assert len(with_fruit.swatches) == 2
+        assert [s.colour for s in without.swatches.values()] == [_hex(GREEN_LEAF)]
+        assert max(v or 0 for v in without.metrics.values()) == 100.0
 
     def test_no_plant(self):
         result = LeafColour().run(scene(blank(), {}))
 
         assert all(value is None for value in result.metrics.values())
         assert result.note
+
+
+@pytest.mark.parametrize(
+    ("bgr", "name"),
+    [
+        ((20, 76, 62), "olive green"),  # a healthy leaf under warm light
+        ((79, 112, 140), "tan"),  # a dead leaf
+        ((30, 58, 94), "brown"),
+        ((3, 173, 212), "light yellow"),
+        ((143, 63, 123), "purple"),  # purple basil
+    ],
+)
+def test_colour_names(bgr: tuple[int, int, int], name: str):
+    assert _swatch(np.array([bgr], float)).name == name
+
+
+def _hex(bgr: tuple[int, int, int]) -> str:
+    blue, green, red = bgr
+    return f"#{red:02x}{green:02x}{blue:02x}"
+
+
+def _filled(bgr: tuple[int, int, int]):
+    image = blank()
+    image[:] = bgr
+    return image
 
 
 class TestRipeness:
@@ -111,6 +156,38 @@ class TestRipeness:
 
         assert result.metrics == {"green": 2, "ripening": 0, "ripe": 1}
         assert sorted(r.metric for r in result.regions) == ["green", "green", "ripe"]
+
+    def test_grades_each_fruit_and_keeps_how_much_turned(self):
+        image = blank()
+        image[50:100, 50:100] = RED_FRUIT
+        image[50:100, 200:225] = RED_FRUIT  # half turned
+        image[50:100, 225:250] = GREEN_FRUIT
+        image[150:200, 50:100] = GREEN_FRUIT
+        fruit = [
+            rectangle(image.shape, 50, 50, 50, 50),
+            rectangle(image.shape, 200, 50, 50, 50),
+            rectangle(image.shape, 50, 150, 50, 50),
+        ]
+
+        result = Ripeness("tomato", TOMATO_STAGES).run(
+            growing(image, {"tomato": fruit})
+        )
+
+        graded = sorted((r.value, r.metric, r.grade) for r in result.regions)
+        assert graded == [
+            (0.0, "green", "green"),
+            (50.0, "ripening", "pink"),
+            (100.0, "ripe", "red"),
+        ]
+
+    def test_grades_are_described_with_their_stage(self):
+        [green, ripening, ripe] = Ripeness("tomato", TOMATO_STAGES).metrics()
+
+        assert [g.key for g in green.grades] == ["green", "breaker"]
+        assert [g.key for g in ripening.grades] == ["turning", "pink"]
+        assert [g.key for g in ripe.grades] == ["light_red", "red"]
+        # Stages without finer grades, such as a strawberry's, describe none
+        assert not Ripeness("strawberry", STRAWBERRY_STAGES).metrics()[0].grades
 
     def test_fruit_with_no_plant_counts_only_with_fruit_anywhere(self):
         # A demo prop: a tomato on soil, no plant
@@ -316,3 +393,129 @@ def test_analyses_share_one_sam_pass_per_prompt():
     Ripeness("tomato", TOMATO_STAGES).run(shared)
 
     assert sorted(segmenter.calls) == ["plant", "tomato"]
+
+
+class TestDistinct:
+    """One detection per tomato, however SAM 3 returned them."""
+
+    @staticmethod
+    def found(*rectangles: tuple[int, int, int, int]) -> list[Detection]:
+        return [Detection(rectangle((400, 600), *r), 0.9) for r in rectangles]
+
+    @staticmethod
+    def sure(confidence: float, x: int, y: int, w: int, h: int) -> Detection:
+        return Detection(rectangle((400, 600), x, y, w, h), confidence)
+
+    def test_drops_a_mask_around_two_tomatoes(self):
+        left, right = (100, 100, 50, 50), (150, 100, 50, 50)
+        cluster = (100, 100, 100, 50)  # both, as one
+
+        kept = distinct(self.found(left, cluster, right))
+
+        assert len(kept) == 2
+        assert all(each.mask.sum() == 2500 for each in kept)
+
+    def test_keeps_the_tomato_not_a_piece_of_it(self):
+        tomato, piece = (100, 100, 50, 50), (110, 110, 20, 20)
+
+        [kept] = distinct(self.found(piece, tomato))
+
+        assert kept.mask.sum() == 2500
+
+    def test_the_same_tomato_twice_counts_once(self):
+        assert len(distinct(self.found((100, 100, 50, 50), (100, 100, 50, 50)))) == 1
+
+    def test_the_same_tomato_three_times_counts_once(self):
+        tomato = (100, 100, 30, 30)
+
+        assert len(distinct(self.found(tomato, tomato, tomato))) == 1
+        # Near copies, a pixel or two apart, as SAM 3 returns them
+        near = self.found((100, 100, 30, 30), (101, 100, 30, 30), (100, 101, 29, 30))
+        assert len(distinct(near)) == 1
+
+    def test_keeps_a_tomato_with_two_pieces_when_surer_of_it(self):
+        tomato = self.sure(0.95, 100, 100, 30, 30)
+        halves = [self.sure(0.6, 100, 100, 30, 15), self.sure(0.6, 100, 115, 30, 15)]
+
+        [kept] = distinct([tomato, *halves])
+
+        assert kept is tomato
+
+    def test_drops_a_cluster_it_is_less_sure_of(self):
+        cluster = self.sure(0.85, 100, 100, 100, 50)
+        tomatoes = [
+            self.sure(0.92, 100, 100, 50, 50),
+            self.sure(0.92, 150, 100, 50, 50),
+        ]
+
+        assert distinct([cluster, *tomatoes]) == tomatoes
+
+    def test_touching_tomatoes_both_count(self):
+        assert len(distinct(self.found((100, 100, 50, 50), (150, 100, 50, 50)))) == 2
+
+    def test_specks_inside_a_tomato_dont_make_it_a_cluster(self):
+        tomato = (100, 100, 60, 60)
+        specks = [(110, 110, 5, 5), (140, 140, 5, 5)]
+
+        [kept] = distinct(self.found(tomato, *specks))
+
+        assert kept.mask.sum() == 3600
+
+    def test_ripeness_counts_a_cluster_once_per_tomato(self):
+        image = blank()
+        image[100:150, 100:200] = RED_FRUIT
+        left = rectangle(image.shape, 100, 100, 50, 50)
+        right = rectangle(image.shape, 150, 100, 50, 50)
+
+        result = Ripeness("tomato", TOMATO_STAGES).run(
+            growing(image, {"tomato": [left, left | right, right]})
+        )
+
+        assert result.metrics["ripe"] == 2
+
+
+class TestFruitSize:
+    def test_averages_each_fruits_diameter_against_the_tag(self):
+        image = blank()
+        place(image, tag(160), 20, 20)
+        small = rectangle(image.shape, 300, 100, 40, 40)
+        large = rectangle(image.shape, 400, 100, 80, 80)
+
+        result = FruitSize("tomato").run(growing(image, {"tomato": [small, large]}))
+
+        mm_per_px = TAG_SIDE_MM / 160
+        diameter_cm = [
+            2 * (px / 3.14159) ** 0.5 * mm_per_px / 10 for px in (1600, 6400)
+        ]
+        assert result.metrics["mean_diameter_cm"] == pytest.approx(
+            sum(diameter_cm) / 2, abs=0.1
+        )
+
+    def test_a_tomato_found_twice_is_averaged_once(self):
+        image = blank()
+        place(image, tag(160), 20, 20)
+        tomato = rectangle(image.shape, 300, 100, 60, 60)
+        piece = rectangle(image.shape, 310, 110, 20, 20)
+
+        once = FruitSize("tomato").run(growing(image, {"tomato": [tomato]}))
+        twice = FruitSize("tomato").run(growing(image, {"tomato": [tomato, piece]}))
+
+        assert twice.metrics == once.metrics
+
+    def test_needs_a_tag(self):
+        image = blank()
+        fruit = rectangle(image.shape, 300, 100, 60, 60)
+
+        result = FruitSize("tomato").run(growing(image, {"tomato": [fruit]}))
+
+        assert result.metrics == {"mean_diameter_cm": None}
+        assert result.note
+
+    def test_no_fruit(self):
+        image = blank()
+        place(image, tag(160), 20, 20)
+
+        result = FruitSize("tomato").run(growing(image, {}))
+
+        assert result.metrics == {"mean_diameter_cm": None}
+        assert "tomato" in (result.note or "")

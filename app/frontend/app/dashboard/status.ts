@@ -24,6 +24,16 @@ export const STATUS: Record<BedStatus, { label: string; dot: string; text: strin
 
 export const statusLook = (status: BedStatus | null) => (status ? STATUS[status] : NO_DATA);
 
+/** Why a bed has its status, such as "soil 33%, close to 30%", or null without a reading. */
+export function statusReason(bed: BedSnapshot): string | null {
+  const status = bedStatus(bed);
+  if (status === null || bed.moisture_pct === null) return null;
+  const soil = `soil ${Math.round(bed.moisture_pct)}%`;
+  if (status === "needs_water") return `${soil}, below ${bed.threshold_pct}%`;
+  if (status === "watch") return `${soil}, close to ${bed.threshold_pct}%`;
+  return soil;
+}
+
 export function eventDot(event: HistoryEvent) {
   if (event.type === "alert") return STATUS.needs_water.dot;
   if (event.type === "water") return "bg-sky-500";

@@ -12,6 +12,7 @@ from .ripeness import (
     Ripeness,
     Stage,
 )
+from .size import FruitSize
 
 __all__ = [
     "PEPPER_STAGES",
@@ -21,6 +22,7 @@ __all__ = [
     "Analysis",
     "CanopyArea",
     "FruitCount",
+    "FruitSize",
     "LeafColour",
     "Ripeness",
     "Stage",

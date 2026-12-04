@@ -122,9 +122,6 @@
   --viz-ripeness-green: #7dc052;
   --viz-ripeness-ripening: #cf7100;
   --viz-ripeness-ripe: #b3241f;
-  --viz-leaf_colour-green_pct: #438f31;
-  --viz-leaf_colour-yellow_pct: #d4ad03;
-  --viz-leaf_colour-discoloured_pct: #8c4411;
   --radius: 0.5rem;
   --sidebar: oklch(0.9881 0 0);
   --sidebar-foreground: oklch(0.2645 0 0);
@@ -202,9 +199,6 @@
   --viz-ripeness-green: #57ab5c;
   --viz-ripeness-ripening: #b37000;
   --viz-ripeness-ripe: #ba2936;
-  --viz-leaf_colour-green_pct: #3f842e;
-  --viz-leaf_colour-yellow_pct: #b49100;
-  --viz-leaf_colour-discoloured_pct: #974a24;
   --sidebar: oklch(0.2103 0.0059 285.8852);
   --sidebar-foreground: oklch(0.9674 0.0013 286.3752);
   --sidebar-primary: oklch(0.4882 0.2172 264.3763);

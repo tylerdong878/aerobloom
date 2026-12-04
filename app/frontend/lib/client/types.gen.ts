@@ -48,6 +48,12 @@ export type AnalysisResult = {
      */
     regions?: Array<Region>;
     /**
+     * Swatches
+     */
+    swatches?: {
+        [key: string]: Swatch;
+    };
+    /**
      * Note
      */
     note?: string | null;
@@ -339,7 +345,7 @@ export type DevicePairing = {
     kind?: 'caretaker' | 'drone';
 };
 
-export type Display = 'trend' | 'breakdown';
+export type Display = 'trend' | 'breakdown' | 'palette';
 
 /**
  * DroneMission
@@ -688,6 +694,22 @@ export type GardenUpdate = {
 };
 
 /**
+ * Grade
+ *
+ * A finer grade within a metric, such as the USDA's breaker within green.
+ */
+export type Grade = {
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * Label
+     */
+    label: string;
+};
+
+/**
  * HTTPValidationError
  */
 export type HttpValidationError = {
@@ -988,6 +1010,10 @@ export type Metric = {
      * Unit
      */
     unit?: string;
+    /**
+     * Grades
+     */
+    grades?: Array<Grade>;
 };
 
 /**
@@ -1253,6 +1279,14 @@ export type Region = {
      */
     metric: string;
     outline: Outline;
+    /**
+     * Grade
+     */
+    grade?: string | null;
+    /**
+     * Value
+     */
+    value?: number | null;
 };
 
 /**
@@ -1391,6 +1425,22 @@ export type StoredReading = {
      */
     received_at: string;
     reading: Reading;
+};
+
+/**
+ * Swatch
+ *
+ * The colour part of the photo actually was, such as the leaves in one hue band.
+ */
+export type Swatch = {
+    /**
+     * Colour
+     */
+    colour: string;
+    /**
+     * Name
+     */
+    name: string;
 };
 
 /**

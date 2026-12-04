@@ -1,7 +1,7 @@
 // Showing what a plant type's analyses measured. The backend describes every analysis
 // (its metrics, their units, how to show them), so nothing here knows any one analysis.
 
-import type { AnalysisInfo, Metric, PlantTypeInfo } from "@/lib/client";
+import type { AnalysisInfo, Metric, Outline, PlantTypeInfo } from "@/lib/client";
 
 const CATEGORICAL_SLOTS = 8;
 
@@ -26,3 +26,20 @@ export function formatMetric(value: number, metric: Metric) {
   return metric.unit === "%" ? `${number}%` : `${number} ${metric.unit}`;
 }
 
+
+/** One SVG path holding every polygon of an outline. */
+export function outlinePath(outline: Outline) {
+  return outline
+    .map((polygon) => `M${polygon.map(([x, y]) => `${x},${y}`).join("L")}Z`)
+    .join("");
+}
+
+/**
+ * The gap between a chart's per-photo columns: narrower as photos add up, down to none, so
+ * a long range of frequent photos still fits its card rather than spilling out of it.
+ */
+export function columnGap(columns: number) {
+  if (columns > 120) return "gap-0";
+  if (columns > 50) return "gap-px";
+  return "gap-0.5";
+}

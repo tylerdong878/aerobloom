@@ -1,4 +1,4 @@
-export type BedRange = "1h" | "24h" | "7d" | "30d" | "90d";
+export type BedRange = "1h" | "24h" | "7d" | "30d" | "90d" | "180d";
 
 /**
  * hours: how far back the range looks. average: what one soil point covers (the backend's
@@ -17,6 +17,7 @@ export const BED_RANGES: {
   { value: "7d", label: "7 days", long: "the last 7 days", hours: 7 * 24, average: "hourly average", tickEvery: 1 },
   { value: "30d", label: "30 days", long: "the last 30 days", hours: 30 * 24, average: "hourly average", tickEvery: 5 },
   { value: "90d", label: "90 days", long: "the last 90 days", hours: 90 * 24, average: "hourly average", tickEvery: 14 },
+  { value: "180d", label: "6 months", long: "the last 6 months", hours: 180 * 24, average: "hourly average", tickEvery: 30 },
 ];
 
 export const isBedRange = (value: unknown): value is BedRange =>

@@ -38,8 +38,9 @@ get. An analysis is one measurement, written once and reused by any plant type:
 | Analysis | Measures | Gets it |
 | --- | --- | --- |
 | `CanopyArea` | the plant's area in cm², against the AprilTag | every plant |
-| `LeafColour` | share of the leaves green, yellowing, or brown | every plant; fruit and flowers are cut out of the leaves |
-| `Ripeness` | fruit counted by stage: green, ripening, ripe | tomato, strawberry, pepper |
+| `LeafColour` | the leaves' colours: each band of hue's share of the leaves, with the colour it was | every plant; fruit and flowers are cut out of the leaves |
+| `Ripeness` | fruit counted by stage: green, ripening, ripe; each fruit's share turned from green, and for tomatoes its USDA grade (green, breaker, turning, pink, light red, red) | tomato, strawberry, pepper |
+| `FruitSize` | the visible fruit's average diameter in cm, against the AprilTag | tomato, strawberry, pepper |
 | `FruitCount` | fruit counted, for fruit picked green | cucumber, zucchini, bean (pods) |
 
 For each photo:
