@@ -73,7 +73,7 @@ schema_paths = []
 enabled = true
 # Specifies an ordered list of seed files to load during db reset.
 # Supports glob patterns relative to supabase directory: "./seeds/*.sql"
-sql_paths = ["./seed.sql", "./seed-tomato-series.sql"]
+sql_paths = ["./seed.sql", "./seed-tomato-series.sql", "./seed-bed-photos.sql"]
 
 [db.network_restrictions]
 # Enable management of network restrictions.
@@ -123,7 +123,7 @@ enabled = true
 file_size_limit = "50MiB"
 
 # The media bucket itself is made by the init migration; this uploads seed-media/ into it
-# on a reset, for the bed photo in seed.sql
+# on a reset, for the bed photos in seed-tomato-series.sql and seed-bed-photos.sql
 [storage.buckets.media]
 public = false
 objects_path = "./seed-media"

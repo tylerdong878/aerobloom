@@ -158,8 +158,8 @@ join gardens g on g.id = b.garden_id,
      -- 7:30 in the morning, garden time
      lateral (select (current_date - f.days_ago + time '07:30') at time zone g.timezone as at) as a;
 
--- Each finished flight leaves its video and a photo at the bed's marker, except the tomato
--- bed's: its photos are the ones in seed-tomato-series.sql
+-- Each finished flight leaves its video. The beds' photos, and what SAM 3 found in them, are
+-- in seed-tomato-series.sql (the tomato's season) and seed-bed-photos.sql (one of each other bed)
 insert into media (garden_id, kind, flight_id, bed_id, marker_id, storage_path, thumbnail_path,
                    content_type, bytes, width, height, duration_s, pose, source, captured_at)
 select f.garden_id, 'flight_video'::media_kind, f.id, f.bed_id, null,
@@ -167,42 +167,7 @@ select f.garden_id, 'flight_video'::media_kind, f.id, f.bed_id, null,
        format('%s/flights/%s/flight.thumb.jpg', f.garden_id, f.id),
        'video/mp4', (extract(epoch from f.landed_at - f.took_off_at) * 190000)::bigint, 960, 720,
        extract(epoch from f.landed_at - f.took_off_at), null, 'flight.mp4', f.took_off_at
-from flights f where f.status = 'completed'
-union all
-select f.garden_id, 'bed_photo'::media_kind, f.id, f.bed_id, b.marker_id,
-       format('%s/flights/%s/bed-%s/%s.jpg', f.garden_id, f.id, f.bed_id, gen_random_uuid()), null,
-       'image/jpeg', 240000, 960, 720, null,
-       json_build_object('x_m', b.x_m, 'y_m', b.y_m, 'z_m', 1.2, 'yaw_deg', 0), 'marker.jpg', f.reached_target_at + interval '3 seconds'
-from flights f join beds b on b.id = f.bed_id where f.status = 'completed' and b.waypoint <> 'bed_1';
-
--- A photo of the pepper bed sent from a phone on the dashboard
-insert into media (garden_id, kind, bed_id, storage_path, content_type, bytes, width, height, source, captured_at)
-select garden_id, 'upload', id, format('%s/uploads/%s.jpg', garden_id, gen_random_uuid()),
-       'image/jpeg', 410000, 1600, 1200, 'IMG_2041.jpg', now() - interval '3 hours'
-from beds where waypoint = 'bed_4';
-
--- What SAM 3 found in each photo: one box-shaped outline per plant, spread across the frame
-insert into inspections (garden_id, bed_id, flight_id, media_id, ts, model, model_version, plant_count, plants)
-select m.garden_id, m.bed_id, m.flight_id, m.id, m.captured_at + interval '1 second', 'sam3', 'facebook/sam3',
-       b.plant_count, plants.list
-from media m
-join beds b on b.id = m.bed_id,
-     lateral (
-         select jsonb_agg(jsonb_build_object(
-                    'outline', jsonb_build_array(jsonb_build_array(
-                        jsonb_build_array(x, y), jsonb_build_array(x + w, y),
-                        jsonb_build_array(x + w, y + w), jsonb_build_array(x, y + w))),
-                    'confidence', round((0.75 + random() * 0.2)::numeric, 3))) as list
-         from generate_series(0, b.plant_count - 1) as i,
-              lateral (select m.width / (b.plant_count + 1) as w) as size,
-              lateral (select (i * m.width / b.plant_count + size.w / 4)::int as x, (m.height / 3)::int as y) as pos
-     ) as plants
-where m.kind in ('bed_photo', 'upload');
-
-insert into events (garden_id, ts, type, bed_id, actor, detail, result)
-select i.garden_id, i.ts, 'inspect', i.bed_id, null,
-       format('Photo %s, %s plants', m.source, i.plant_count), 'Inspected'
-from inspections i join media m on m.id = i.media_id;
+from flights f where f.status = 'completed';
 
 insert into events (garden_id, ts, type, bed_id, actor, detail, result)
 select garden_id, coalesce(landed_at, requested_at),

@@ -44,17 +44,19 @@ can browse and edit every table, is at http://localhost:54323. `supabase stop` s
 
 `seed.sql` fills the local database with a week of sample data on every `supabase db reset`
 (never on the hosted project), plus 20 photos of the tomato bed over 16 weeks, from seedling to
-ripe fruit (`seed-tomato-series.sql`), each with what SAM 3 found. Sign in as `owner@aerobloom.local` or `member@aerobloom.local`, password
+ripe fruit (`seed-tomato-series.sql`), and one photo of each other bed (`seed-bed-photos.sql`),
+each with what SAM 3 found. Sign in as `owner@aerobloom.local` or `member@aerobloom.local`, password
 `password123`. The owner's "Demo garden" has the member in it, and the member also owns a
 "Balcony" the owner can't see. The Demo garden's Caretaker and drone ground station use
-the device tokens `abd_local_caretaker` and `abd_local_drone`. Only the tomato bed's photos
-have files behind them, in `seed-media/1/beds/1/`, which `config.toml` uploads to the
-`media` bucket on each reset. The other media rows' images 404.
+the device tokens `abd_local_caretaker` and `abd_local_drone`. The bed photos' files are in
+`seed-media/<garden_id>/beds/<bed_id>/`, which `config.toml` uploads to the `media` bucket on
+each reset. The flight videos have no files behind them and 404.
 
 The tomato photos are every session of plant 78 of [TomatoMAP](https://huggingface.co/datasets/Voxel51/tomato-map)
 (CC BY 4.0), shot by one fixed camera so the framing stays the same.
 `processing/scripts/seed_tomato_series.py` makes them and `seed-tomato-series.sql`; rerun it
-rather than editing either.
+rather than editing either. The other beds' photos are from Wikimedia Commons, credited in
+`seed-bed-photos.sql`; `processing/scripts/seed_bed_photos.py` makes them and it.
 
 ## Changing the schema
 
