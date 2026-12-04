@@ -6,23 +6,19 @@ import { useEffect, useState } from "react";
 import { useSession } from "@/components/session-provider";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
-import { Card, CardContent } from "@/components/ui/card";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { analysesOf } from "@/lib/analyses";
 import {
-  activityListEvents,
   type BedSnapshot,
   droneInspectPhoto,
   gardenListBeds,
   gardenWater,
-  type HistoryEvent,
   inspectionsBedInspections,
   inspectionsDeleteInspection,
   plantsListPlantTypes,
 } from "@/lib/client";
 import { useDrone, useFlightControls } from "@/lib/use-drone";
 import { useLatestReading } from "@/lib/use-latest-reading";
-import { cn } from "@/lib/utils";
 
 import { BedForm } from "./bed-form";
 import { DroneCamera } from "./drone-camera";
@@ -30,14 +26,13 @@ import { GardenMap } from "./garden-map";
 import { InspectionPhoto } from "./inspection-photo";
 import { PlantPanel } from "./plant-panel";
 import { ScheduleSummary } from "./schedule-summary";
-import { bedStatus, clock, eventDot } from "./status";
+import { bedStatus } from "./status";
 import { messageOf, useFetch, useNow } from "./use-fetch";
 import { useInspection } from "./use-inspection";
+import { WeatherCard } from "./weather-card";
 
-// Enough to fill the Recent card under the drone camera
-const RECENT_EVENTS = 6;
 const PHOTOS_PER_BED = 20;
-// Soil moisture and the history change on their own as the Caretakers report and water
+// Soil moisture and the photos change on their own as the Caretakers report and water
 const POLL_MS = 5000;
 // After a flight, the drone uploads its photos; keep looking for them this long
 const PHOTO_UPLOAD_WINDOW_MS = 90_000;
@@ -56,10 +51,6 @@ export function DashboardView() {
   const { garden } = useSession();
   const gardenId = garden.id;
   const beds = useFetch(() => gardenListBeds({ path: { garden_id: gardenId } }), [gardenId, version, tick]);
-  const events = useFetch(
-    () => activityListEvents({ path: { garden_id: gardenId }, query: { limit: RECENT_EVENTS } }),
-    [gardenId, version, tick],
-  );
   const sensors = useLatestReading(gardenId);
   const plantTypes = useFetch(() => plantsListPlantTypes(), []);
   const drone = useDrone(gardenId);
@@ -139,14 +130,14 @@ export function DashboardView() {
     setBedForm((current) => ({ open: true, bed, key: current.key + 1 }));
 
   // On wide screens the page is at least the window's height, less the header and the layout's
-  // margin and padding (app/(app)/layout.tsx); the photo, the map and Recent take up the slack.
+  // margin and padding (app/(app)/layout.tsx); the map and the photo take up the slack.
   // No card shrinks below its content, so a short window scrolls rather than clipping one.
   // The air reading is in the plant panel.
   return (
     <div className="flex flex-col gap-4 xl:min-h-[calc(100svh-var(--header-height)-4rem)]">
-      {/* Map and watering, then the selected bed, then the drone. Two columns, and on wide screens
-          three that each fit the window. */}
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-start xl:flex-1 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] xl:items-stretch">
+      {/* The map, watering, the weather and the selected bed take two thirds; the photo and the drone the other
+          third. On wide screens both columns fit the window. */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start xl:flex-1 xl:items-stretch">
         <div className="flex min-w-0 flex-col gap-4">
           <GardenMap
             fill
@@ -195,6 +186,19 @@ export function DashboardView() {
             </div>
           </div>
           {watering.error && <p className="text-sm text-destructive">{watering.error}</p>}
+          {/* The weather beside the bed, where the column is wide enough for both */}
+          <div className="@container">
+            <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+              <WeatherCard />
+              {selected && (
+                <PlantPanel
+                  bed={selected}
+                  sensors={sensors}
+                  onEdit={() => openBedForm(selected)}
+                />
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
@@ -210,16 +214,6 @@ export function DashboardView() {
               onDelete={deletePhoto}
             />
           )}
-          {selected && (
-            <PlantPanel
-              bed={selected}
-              sensors={sensors}
-              onEdit={() => openBedForm(selected)}
-            />
-          )}
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-4">
           <DroneCamera
             drone={drone}
             bedId={selectedId}
@@ -232,26 +226,6 @@ export function DashboardView() {
             onStop={() => void flight.stop()}
             flightError={flight.error}
           />
-          <Card size="sm" className="xl:flex-1">
-            <CardContent className="flex flex-col gap-2">
-              <span className="text-muted-foreground">Recent</span>
-              {events.data?.items.length === 0 && (
-                <span className="text-muted-foreground">Nothing yet. Inspection photos show up here.</span>
-              )}
-              {events.error && !events.data && <span className="text-muted-foreground">{events.error}</span>}
-              <ul className="flex flex-col gap-2">
-                {events.data?.items.map((event) => (
-                  <li key={event.id} className="flex items-start gap-2" title={event.detail}>
-                    <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", eventDot(event))} />
-                    <span className="min-w-0 flex-1">{describe(event)}</span>
-                    <span className="shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
-                      {when(event.ts, now)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
         </div>
       </div>
 
@@ -273,19 +247,4 @@ export function DashboardView() {
       )}
     </div>
   );
-}
-
-function describe(event: HistoryEvent) {
-  const bed = event.bed_id !== null ? `Bed ${event.bed_id}` : "Garden";
-  if (event.type === "inspect") return `${bed} inspected`;
-  // "Scheduled flight 07:30 · Skipped: no bed needs a look", "Inspection flight · Done"
-  if (event.type === "flight") return `${bed}: ${event.detail} · ${event.result}`;
-  return `${bed}: ${event.detail}`;
-}
-
-/** Time for today's events, the date for older ones. */
-function when(iso: string, now: number) {
-  const date = new Date(iso);
-  if (now > 0 && new Date(now).toDateString() === date.toDateString()) return clock(iso);
-  return date.toLocaleDateString([], { month: "short", day: "numeric" });
 }

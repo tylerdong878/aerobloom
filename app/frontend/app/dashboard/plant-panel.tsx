@@ -148,7 +148,7 @@ function AirAndLight({ sensors }: { sensors: LatestReading }) {
       <dl className="grid grid-cols-3 gap-x-4 gap-y-3">
         <Stat
           label="Air temp"
-          value={air ? `${air.air_temperature_c.toFixed(1)} °C` : "–"}
+          value={air ? `${((air.air_temperature_c * 9) / 5 + 32).toFixed(1)} °F` : "–"}
           hint={air ? `${air.air_pressure_hpa.toFixed(0)} hPa` : reading ? "Check sensor" : undefined}
           warn={reading && !air}
         />

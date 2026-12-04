@@ -74,6 +74,7 @@ export function InspectionPhoto({
   const [outlines, setOutlines] = useOutlines();
   const count = inspections?.length ?? 0;
   const shown = inspections?.[Math.min(index, count - 1)];
+  const plantCount = shown ? (shown.plant_count ?? shown.plants.length) : 0;
   // Oldest first, as the photos read left to right
   const position = count - Math.min(index, count - 1);
   const regions = shown ? measuredRegions(shown, analyses) : [];
@@ -149,7 +150,7 @@ export function InspectionPhoto({
                 ))}
               </svg>
               <span className="absolute top-2 left-3 rounded-sm bg-neutral-950/70 px-1.5 font-mono text-[11px]">
-                {shown.plant_count ?? shown.plants.length} plants
+                {plantCount} {plantCount === 1 ? "plant" : "plants"}
               </span>
               <button
                 type="button"

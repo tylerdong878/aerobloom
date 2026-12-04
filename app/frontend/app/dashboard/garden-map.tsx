@@ -1,4 +1,4 @@
-import { PlusIcon, QrCodeIcon, SproutIcon } from "lucide-react";
+import { PlusIcon, SproutIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -31,7 +31,7 @@ export function GardenMap({
   selectedId: number | null;
   onSelect: (id: number) => void;
   onAdd: () => void;
-  /** On wide screens, grow to the height left in its column; the tiles keep their size. */
+  /** On wide screens, grow to the height left in its column, the tiles with it. */
   fill?: boolean;
 }) {
   // The "Add bed" tile sits where the backend will put the next bed: the first free cell.
@@ -79,10 +79,11 @@ export function GardenMap({
               </Button>
             </div>
           ) : (
-            <div className="grid auto-rows-fr grid-cols-3 gap-3">
+            <div className={cn("grid auto-rows-fr grid-cols-3 gap-3", fill && "xl:flex-1")}>
               {beds.map((bed) => (
                 <BedTile
                   key={bed.id}
+                  fill={fill}
                   bed={bed}
                   selected={bed.id === selectedId}
                   onSelect={() => onSelect(bed.id)}
@@ -91,7 +92,7 @@ export function GardenMap({
               <button
                 type="button"
                 onClick={onAdd}
-                className="flex min-h-24 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-input text-muted-foreground transition-colors outline-none hover:bg-card hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="flex min-h-28 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-input text-muted-foreground transition-colors outline-none hover:bg-card hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
                 style={{ gridRow: addRow + 1, gridColumn: addCol + 1 }}
               >
                 <PlusIcon className="size-4" />
@@ -109,53 +110,61 @@ function BedTile({
   bed,
   selected,
   onSelect,
+  fill,
 }: {
+  fill: boolean;
   bed: BedSnapshot;
   selected: boolean;
   onSelect: () => void;
 }) {
   const look = statusLook(bedStatus(bed));
   const sprouts = Math.min(bed.plant_count, MAX_SPROUTS);
+  const photo = bed.photo_url;
   return (
     <button
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
+      // The waypoint is for setting up the drone; it's in the bed panel, and here on hover
+      title={bed.waypoint ? `Waypoint ${bed.waypoint}` : undefined}
       className={cn(
-        "flex min-h-24 min-w-0 flex-col justify-between gap-2 rounded-lg border bg-card p-2 text-left transition-shadow outline-none hover:ring-2 hover:ring-ring/40 focus-visible:ring-3 focus-visible:ring-ring/50 sm:p-3",
+        "relative flex min-h-28 min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-lg border bg-card p-2 text-left transition-shadow outline-none hover:ring-2 hover:ring-ring/40 focus-visible:ring-3 focus-visible:ring-ring/50 sm:p-3",
+        // The latest photo fills the tile: 4:3 by default, and on wide screens the row's height
+        photo && "aspect-[4/3]",
+        photo && fill && "xl:aspect-auto",
         selected && "ring-2 ring-primary hover:ring-primary",
       )}
       style={{ gridRow: bed.row + 1, gridColumn: bed.col + 1 }}
     >
-      <span className="flex items-start justify-between gap-1">
-        <span className={cn("mt-1 size-2 shrink-0 rounded-full", look.dot)} title={look.label} />
-        {bed.waypoint && (
-          <span className="flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
-            <span className="truncate">{bed.waypoint}</span>
-            <QrCodeIcon className="size-4 shrink-0 text-foreground" />
-          </span>
-        )}
-      </span>
-      {bed.photo_url ? (
-        <span className="relative aspect-[4/3] overflow-hidden rounded-md bg-muted">
+      {photo && (
+        <>
           {/* eslint-disable-next-line @next/next/no-img-element -- served by FastAPI through the proxy */}
           <img
-            src={bed.photo_url}
+            src={photo}
             alt={`Latest photo of bed ${bed.id}`}
             loading="lazy"
             className="absolute inset-0 size-full object-cover"
           />
-        </span>
-      ) : (
+          {/* So the name reads over any photo */}
+          <span className="absolute inset-x-0 bottom-0 h-2/3 bg-linear-to-t from-black/80 via-black/40 to-transparent" />
+        </>
+      )}
+      <span
+        className={cn("relative size-2.5 shrink-0 rounded-full", look.dot, photo && "ring-2 ring-black/40")}
+        title={look.label}
+      />
+      {!photo && (
         <span className="flex justify-center gap-1 text-muted-foreground/60">
           {Array.from({ length: sprouts }, (_, index) => (
             <SproutIcon key={index} className="size-4 sm:size-5" />
           ))}
         </span>
       )}
-      <span className="flex min-w-0 flex-col">
-        <span className="truncate text-sm font-medium leading-tight">{bed.plant_name}</span>
-        <span className="text-xs text-muted-foreground">Bed {bed.id}</span>
+      <span className="relative flex min-w-0 flex-col">
+        <span className={cn("truncate text-sm font-medium leading-tight", photo && "text-white")}>
+          {bed.plant_name}
+        </span>
+        <span className={cn("text-xs", photo ? "text-white/75" : "text-muted-foreground")}>Bed {bed.id}</span>
       </span>
     </button>
   );
