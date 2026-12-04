@@ -76,66 +76,211 @@ where g.name = 'Demo garden';
 update beds b set device_id = 'esp32-demo'
 from gardens g where g.id = b.garden_id and g.name = 'Demo garden';
 
--- A week of the Caretaker's air and light every 5 minutes, following the sun
+-- A week of the Caretaker's readings every 5 minutes, simulated step by step so they agree
+-- with each other: the sun follows Boston's day length for the date, clouds come in as the
+-- pressure falls, the air warms with the light and lags it, the humidity comes from the
+-- temperature and a slowly drifting dew point, and the soil lags the air. Each bed dries
+-- faster in sun and warmth, and is watered the way watering.py would: the auto-water beds by
+-- the smart schedule (below the threshold, outside quiet hours, at most max runs a day), the
+-- others by hand from the dashboard, until someone stops watering the pepper and it goes dry.
+-- Every sensor adds its own noise. setseed draws the same week on every reset.
+select setseed(0.4792);
 
-insert into readings (
-    device_id, garden_id, ts, uptime_ms,
-    light_415nm, light_445nm, light_480nm, light_515nm, light_555nm,
-    light_590nm, light_630nm, light_680nm, light_clear, light_nir,
-    air_temperature_c, air_humidity_percent, air_pressure_hpa
-)
-select 'esp32-demo', g.id, t, (extract(epoch from t - (now() - interval '7 days')) * 1000)::bigint,
-       round(sun * 900 + random() * 20), round(sun * 1400 + random() * 20),
-       round(sun * 1900 + random() * 30), round(sun * 2300 + random() * 30),
-       round(sun * 2600 + random() * 30), round(sun * 2800 + random() * 30),
-       round(sun * 3100 + random() * 40), round(sun * 2500 + random() * 40),
-       round(sun * 30000 + 50 + random() * 200), round(sun * 6000 + random() * 50),
-       round((14 + 9 * sun + random() * 0.6)::numeric, 2),
-       round((80 - 30 * sun + random() * 3)::numeric, 2),
-       round((1013 + 4 * sin(extract(epoch from t) / 86400 / 3 * 2 * pi()))::numeric, 2)
-from gardens g,
-     generate_series(now() - interval '7 days', now(), interval '5 minutes') as t,
-     -- 0 at night, peaking at 1 around 1 pm local time
-     lateral (select greatest(0, sin(pi() * (extract(epoch from (t at time zone g.timezone)::time) / 3600 - 6) / 14)) as sun) as s
-where g.name = 'Demo garden';
+-- A normally distributed random number (mean 0, standard deviation 1)
+create function pg_temp.gauss() returns float8 language sql volatile as
+$$ select sqrt(-2 * ln(1 - random())) * cos(2 * pi() * random()) $$;
 
--- Soil moisture every hour: each bed dries out over 36 hours, then gets watered back up.
--- The phase staggers the beds so they aren't all watered at once.
-insert into soil_readings (device_id, garden_id, bed_id, ts, moisture_pct, soil_temp_c)
-select 'esp32-demo', b.garden_id, b.id, t,
-       round((62 - mod(extract(epoch from t - (now() - interval '7 days')) / 3600 + b.marker_id * 7, 36) * 0.95 + random() * 2)::numeric, 1),
-       round((13 + 4 * random())::numeric, 1)
-from beds b
-join gardens g on g.id = b.garden_id and g.name = 'Demo garden',
-     generate_series(now() - interval '7 days', now(), interval '1 hour') as t;
+do $$
+declare
+    owner constant uuid := '00000000-0000-4000-a000-000000000001';
+    member constant uuid := '00000000-0000-4000-a000-000000000002';
+    latitude constant float8 := radians(42.36);
+    longitude constant float8 := -71.06;
+    -- The AS7341's channels, 415 to 680 nm, in full sun
+    spectrum constant float8[] := '{900, 1400, 1900, 2300, 2600, 2800, 3100, 2500}';
+    garden gardens;
+    rules watering_settings;
+    t timestamptz := date_bin('5 minutes', now() - interval '7 days', 'epoch');
+    booted constant timestamptz := now() - interval '9 days 7 hours 12 minutes';
+    clock timestamp;
+    -- The weather, carried from one step to the next
+    pressure float8 := 1017;
+    pressure_trend float8 := -0.01;
+    cloud float8 := 0.25;
+    warmth float8 := 0;  -- warmer or cooler spells
+    air_c float8 := 13;
+    dew_c float8 := 8;
+    ground_c float8 := 14;
+    -- This step's light
+    declination float8;
+    solar_hour float8;
+    sun float8;  -- 0 below the horizon, 1 overhead
+    cover float8;
+    light float8;  -- what reaches the sensor, on the same scale as sun
+    channel float8;
+    channels int[];
+    -- The beds, by marker_id, and what each one is doing
+    bed beds;
+    bed_rows beds[];
+    dries_per_hour constant float8[] := '{2.0, 1.6, 1.3, 1.6}';  -- tomato, basil, lettuce, pepper
+    probe_offset constant float8[] := '{0.8, -1.1, 0.3, -0.4}';
+    soil_offset constant float8[] := '{0.3, -0.2, 0.1, -0.4}';
+    moisture float8[] := '{55, 41, 48, 57}';
+    soaking float8[] := '{0, 0, 0, 0}';
+    chill float8[] := '{0, 0, 0, 0}';
+    dry_from timestamptz[] := '{null, null, null, null}';
+    waiting_run bigint[] := '{null, null, null, null}';  -- runs whose moisture_after is next
+    sensed float8;
+    soil_c float8;
+    i int;
+    queued boolean;
+    why watering_trigger;
+    who uuid;
+    runs_today int;
+    command_id bigint;
+    run_id bigint;
+begin
+    select * into garden from gardens where name = 'Demo garden';
+    select * into rules from watering_settings where garden_id = garden.id;
+    select array_agg(b order by b.marker_id) into bed_rows from beds b where b.garden_id = garden.id;
 
--- The waterings at each refill in the cycle above. Auto-water beds are watered on the
--- moisture threshold, the others on schedule; the pump moves about 1.2 L a minute.
-insert into watering_runs (garden_id, bed_id, ts, trigger, seconds, liters, moisture_before, moisture_after)
-select b.garden_id, b.id, w.ts, case when b.auto_water then 'sensor' else 'schedule' end::watering_trigger,
-       b.water_seconds, round(b.water_seconds * 0.02, 2), 27.8, 62
-from beds b
-join gardens g on g.id = b.garden_id and g.name = 'Demo garden',
-     generate_series(1, 6) as k,
-     lateral (select now() - interval '7 days' + make_interval(hours => 36 * k - b.marker_id * 7) as ts) as w
-where w.ts between now() - interval '7 days' and now();
+    while t <= now() loop
+        clock := t at time zone garden.timezone;
 
--- One manual watering from the dashboard yesterday, through the device's command queue
-with command as (
-    insert into device_commands (device_id, garden_id, type, payload, status, requested_by, created_at, acked_at)
-    select 'esp32-demo', b.garden_id, 'water', json_build_object('bed_id', b.id, 'seconds', 30), 'done',
-           '00000000-0000-4000-a000-000000000002', now() - interval '1 day', now() - interval '1 day' + interval '40 seconds'
-    from beds b where b.waypoint = 'bed_3'
-    returning id, garden_id, requested_by, created_at, (payload ->> 'bed_id')::bigint as bed_id
-)
-insert into watering_runs (garden_id, bed_id, ts, trigger, requested_by, command_id, seconds, liters, moisture_before, moisture_after)
-select garden_id, bed_id, created_at + interval '5 seconds', 'manual', requested_by, id, 30, 0.6, 41.5, 55
-from command;
+        -- Pressure wanders over a few days; clouds gather as it falls and clear as it rises
+        pressure_trend := 0.995 * pressure_trend + 0.0025 * pg_temp.gauss() + 0.00005 * (1013 - pressure);
+        pressure := pressure + pressure_trend;
+        cloud := least(1, greatest(0, cloud + 0.015 * (least(0.95, greatest(0.02, 0.3 + 0.07 * (1013 - pressure))) - cloud)
+                                         + 0.025 * pg_temp.gauss()));
+        warmth := 0.995 * warmth + 0.1 * pg_temp.gauss();
 
-insert into events (garden_id, ts, type, bed_id, actor, detail, result)
-select w.garden_id, w.ts, 'water', w.bed_id, w.requested_by,
-       format('%s for %s s (%s L), %s', initcap(b.plant), w.seconds, w.liters, w.trigger), 'Watered'
-from watering_runs w join beds b on b.id = w.bed_id;
+        -- The sun's height, from the date and the time of day
+        declination := radians(23.44) * sin(2 * pi() * (extract(doy from t) - 81) / 365);
+        solar_hour := extract(epoch from t - date_trunc('day', t)) / 3600 + longitude / 15;
+        sun := greatest(0, sin(latitude) * sin(declination)
+                           + cos(latitude) * cos(declination) * cos(radians(15 * (solar_hour - 12))));
+        -- Broken cloud flickers the most
+        cover := least(1, greatest(0, cloud + 0.5 * cloud * (1 - cloud) * pg_temp.gauss()));
+        light := sun * (1 - 0.75 * cover);
+
+        -- The air takes about 40 minutes to catch up with the light; the dew point rises a
+        -- little in the day as the plants breathe out
+        air_c := air_c + 0.12 * (12.5 + 22 * light + warmth - air_c);
+        dew_c := least(air_c - 0.5, dew_c + 0.03 * (7 + 4 * light + 0.5 * warmth - dew_c) + 0.05 * pg_temp.gauss());
+        ground_c := ground_c + 0.012 * (air_c - ground_c);
+
+        -- Cloud makes the light bluer, a low sun redder
+        channels := '{}';
+        for i in 1..8 loop
+            channel := spectrum[i] * light
+                       * (1 + 0.25 * cover * (0.5 - (i - 1) / 7.0))
+                       * (1 + 0.3 * (1 - least(1, sun / 0.3)) * ((i - 1) / 7.0 - 0.5))
+                       * (1 + 0.012 * pg_temp.gauss());
+            channels := channels || greatest(0, round(channel + 4 + 3 * random()))::int;
+        end loop;
+
+        insert into readings (
+            device_id, garden_id, ts, measured_at, uptime_ms,
+            light_415nm, light_445nm, light_480nm, light_515nm, light_555nm,
+            light_590nm, light_630nm, light_680nm, light_clear, light_nir, light_lux,
+            air_temperature_c, air_humidity_percent, air_pressure_hpa
+        ) values (
+            'esp32-demo', garden.id, t, t, (extract(epoch from t - booted) * 1000)::bigint,
+            channels[1], channels[2], channels[3], channels[4], channels[5],
+            channels[6], channels[7], channels[8],
+            greatest(0, round(30000 * light * (1 + 0.01 * pg_temp.gauss()) + 40 + 20 * random())),
+            greatest(0, round(6000 * light * (1 + 0.15 * (1 - least(1, sun / 0.3))) * (1 + 0.015 * pg_temp.gauss()) + 10 * random())),
+            greatest(0, round((100000 * light * (1 + 0.02 * pg_temp.gauss()))::numeric, 1)),
+            round((air_c + 0.08 * pg_temp.gauss())::numeric, 2),
+            round(least(99, 100 * exp(17.62 * dew_c / (243.12 + dew_c) - 17.62 * air_c / (243.12 + air_c))
+                            + 0.6 * pg_temp.gauss())::numeric, 2),
+            round((pressure + 0.5 * cos(2 * pi() * (solar_hour - 10) / 12) + 0.03 * pg_temp.gauss())::numeric, 2)
+        );
+
+        queued := false;
+        foreach bed in array bed_rows loop
+            i := bed.marker_id;
+            -- Drying: faster in sun and warmth, slower as the soil runs out of water. Water
+            -- from a run soaks in over a few readings, and any above 60% drains away.
+            moisture[i] := moisture[i] - dries_per_hour[i] / 12
+                           * (0.3 + 2 * light + 0.03 * greatest(0, air_c - 12))
+                           * least(1, (moisture[i] - 8) / 35);
+            moisture[i] := moisture[i] + 0.6 * soaking[i];
+            soaking[i] := case when soaking[i] > 0.01 then 0.4 * soaking[i] else 0 end;  -- 0.4^n underflows
+            moisture[i] := moisture[i] - 0.04 * greatest(0, moisture[i] - 60);
+            chill[i] := case when chill[i] > 0.01 then 0.97 * chill[i] else 0 end;
+
+            soil_c := ground_c + soil_offset[i] - chill[i] + 0.05 * pg_temp.gauss();
+            -- The capacitive probe reads a little higher in warmer soil
+            sensed := round((moisture[i] + probe_offset[i] + 0.12 * (soil_c - 15) + 0.35 * pg_temp.gauss())::numeric, 1);
+
+            insert into soil_readings (device_id, garden_id, bed_id, ts, moisture_pct, soil_temp_c)
+            values ('esp32-demo', garden.id, bed.id, t, sensed, round(soil_c::numeric, 1));
+
+            if waiting_run[i] is not null then
+                update watering_runs set moisture_after = sensed where id = waiting_run[i];
+                waiting_run[i] := null;
+            end if;
+
+            -- watering.py's _check_dry
+            if sensed < bed.threshold_pct and dry_from[i] is null then
+                dry_from[i] := t;
+                insert into events (garden_id, ts, type, bed_id, actor, detail, result)
+                values (garden.id, t, 'alert', bed.id, null,
+                        format('Soil dry: %s%%', round(sensed)), format('Below %s%%', bed.threshold_pct));
+            elsif sensed >= bed.threshold_pct + 5 then
+                dry_from[i] := null;
+            end if;
+
+            why := null;
+            if bed.auto_water then
+                -- watering.py's _due, in smart mode, one run per reading
+                select count(*) into runs_today from watering_runs
+                where bed_id = bed.id and local_day = clock::date and watering_runs.trigger <> 'manual';
+                if not queued and sensed < bed.threshold_pct
+                   and not (rules.quiet_hours_on and (clock::time >= rules.quiet_start or clock::time < rules.quiet_end))
+                   and not (rules.max_runs_on and runs_today >= rules.max_runs_per_day) then
+                    why := 'sensor';
+                    who := null;
+                end if;
+            -- By hand: whoever checks the garden at 8:00 or 17:30 waters a bed that looks
+            -- dry, except that the pepper's been forgotten for the last few days
+            elsif clock::time in ('08:00', '17:30') and sensed < 40
+                  and (bed.plant <> 'pepper' or t < now() - interval '3 days') then
+                why := 'manual';
+                who := case when bed.plant = 'lettuce' then member else owner end;
+            end if;
+
+            if why is not null then
+                insert into device_commands (device_id, garden_id, type, payload, status, requested_by,
+                                             created_at, sent_at, acked_at)
+                values ('esp32-demo', garden.id, 'water', jsonb_build_object('bed_id', bed.id, 'seconds', bed.water_seconds),
+                        'done', who, t, t + interval '3 seconds', t + make_interval(secs => bed.water_seconds + 5))
+                returning id into command_id;
+                insert into watering_runs (garden_id, bed_id, ts, trigger, requested_by, command_id,
+                                           seconds, liters, moisture_before, local_day)
+                values (garden.id, bed.id, t, why, who, command_id,
+                        bed.water_seconds, round(bed.water_seconds * 0.03, 2), sensed, clock::date)
+                returning id into run_id;
+                insert into events (garden_id, ts, type, bed_id, actor, detail, result)
+                values (garden.id, t, 'water', bed.id, who,
+                        format('Watered %s s (%s)', bed.water_seconds, case why when 'manual' then 'by hand' else 'soil dry' end),
+                        format('Soil %s%%', round(sensed)));
+                waiting_run[i] := run_id;
+                soaking[i] := soaking[i] + 28 + 3 * pg_temp.gauss();
+                chill[i] := 1;  -- the water's colder than the soil
+                queued := true;
+            end if;
+        end loop;
+
+        t := t + interval '5 minutes';
+    end loop;
+
+    foreach bed in array bed_rows loop
+        update beds set dry_since = dry_from[bed.marker_id] where id = bed.id;
+    end loop;
+end
+$$;
 
 
 -- Drone flights: three inspections that went fine and one cut short by the battery
@@ -176,3 +321,9 @@ select garden_id, coalesce(landed_at, requested_at),
        coalesce(error, format('Flight to bed_%s and back', (select marker_id from beds where id = bed_id))),
        case when status = 'completed' then 'Completed' else 'Aborted' end
 from flights;
+
+-- The history lists events by id, so number them in time order
+create temp table sorted_events as select * from events order by ts;
+delete from events;
+insert into events (garden_id, ts, type, bed_id, actor, detail, result)
+select garden_id, ts, type, bed_id, actor, detail, result from sorted_events order by ts;
