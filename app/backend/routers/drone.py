@@ -17,6 +17,7 @@ garden: only that garden's members see the camera, fly it or take photos with it
 import asyncio
 import json
 import logging
+from collections import deque
 from collections.abc import AsyncGenerator, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
@@ -48,6 +49,8 @@ log = logging.getLogger(__name__)
 BOUNDARY = "frame"
 # An inspection photo must be fresher than this, so a stalled stream isn't analysed.
 PHOTO_MAX_AGE = timedelta(seconds=2)
+# The frame rate is counted over this much of the recent stream
+VIDEO_FPS_WINDOW = timedelta(seconds=3)
 # Between a tour's beds, so the last bed's photos can upload first
 TOUR_PAUSE_S = 15.0
 NOT_STREAMING = "The drone camera isn't streaming. Is the drone bridge running?"
@@ -56,11 +59,28 @@ OTHER_GARDEN = "The drone is flying for another garden."
 
 
 class DroneTelemetry(BaseModel):
-    """Picked from the Tello's state packets by the bridge."""
+    """Picked from the Tello's state packets by the bridge. The optional fields are null
+    from a bridge that doesn't send them, such as the simulator's."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     battery_pct: int
     height_cm: int  # above the takeoff point; 0 on the ground
     flight_time_s: int  # how long the motors have run
+    temp_low_c: int | None = None
+    temp_high_c: int | None = None  # the Tello won't take off once it runs hot
+    tof_cm: int | None = None  # downward distance sensor; reads 10 on the ground
+    baro_m: float | None = None
+    pitch_deg: int | None = None
+    roll_deg: int | None = None
+    yaw_deg: int | None = None  # zero where it powered on
+    speed_x_ms: float | None = None
+    speed_y_ms: float | None = None
+    speed_z_ms: float | None = None
+    accel_x_g: float | None = None
+    accel_y_g: float | None = None
+    accel_z_g: float | None = None  # about -1 at rest: gravity
+    received_at: datetime | None = None  # set by the backend, so a stalled feed shows
 
 
 class DroneMission(BaseModel):
@@ -85,6 +105,8 @@ class DroneStatus(BaseModel):
     mission: DroneMission | None  # the current or last inspection flight
     tour: str | None  # the tour flying, such as "Scheduled flight 07:30", with beds still to go
     sim: bool  # the drone is the simulator's (seed_sim_garden.py)
+    video_fps: float | None  # camera frames the backend got over the last few seconds
+    video_age_ms: int | None  # since the newest camera frame arrived
 
 
 class DronePhoto(BaseModel):
@@ -121,6 +143,7 @@ class _Link:
         self.simulated: bool = False
         self.ws: WebSocket | None = None
         self.frame: tuple[bytes, datetime] | None = None  # JPEG and when it arrived
+        self.frame_times: deque[datetime] = deque(maxlen=200)  # for the frame rate
         self.telemetry: DroneTelemetry | None = None
         self.mission: DroneMission | None = None
         self.flight_id: int | None = None  # the flights row of the mission
@@ -192,14 +215,18 @@ async def bridge_socket(ws: WebSocket):
             if message["type"] == "websocket.disconnect":
                 break
             if (jpeg := message.get("bytes")) is not None:
-                _link.frame = (jpeg, datetime.now(UTC))
+                arrived = datetime.now(UTC)
+                _link.frame = (jpeg, arrived)
+                _link.frame_times.append(arrived)
                 await _link.notify()
             elif (text := message.get("text")) is not None:
                 data: dict[str, object] = json.loads(text)
                 if "mission" in data:
                     await _on_mission(DroneMission.model_validate(data["mission"]))
                 else:
-                    _link.telemetry = DroneTelemetry.model_validate(data)
+                    _link.telemetry = DroneTelemetry.model_validate(
+                        {**data, "received_at": datetime.now(UTC)}
+                    )
     finally:
         # Recording the end can fail (the database); the link is freed for the next bridge
         # either way, or the backend would refuse every bridge after this one.
@@ -221,6 +248,7 @@ async def bridge_socket(ws: WebSocket):
             _link.garden_id = None
             _link.device_id = None
             _link.frame = None
+            _link.frame_times.clear()
             _link.telemetry = None
             await _link.notify()  # ends the MJPEG streams
 
@@ -395,7 +423,18 @@ GardenId = Annotated[int, Query(description="The garden the dashboard is showing
 def status(user: CurrentUser, garden_id: GardenId):
     """Whether this garden's drone is streaming. Another garden's drone counts as not connected."""
     if not _sees_drone(user, garden_id):
-        return DroneStatus(connected=False, connected_at=None, telemetry=None, mission=None, tour=None, sim=False)
+        return DroneStatus(
+            connected=False,
+            connected_at=None,
+            telemetry=None,
+            mission=None,
+            tour=None,
+            sim=False,
+            video_fps=None,
+            video_age_ms=None,
+        )
+    now = datetime.now(UTC)
+    recent = [at for at in _link.frame_times if now - at <= VIDEO_FPS_WINDOW]
     return DroneStatus(
         connected=True,
         connected_at=_link.connected_at,
@@ -403,6 +442,8 @@ def status(user: CurrentUser, garden_id: GardenId):
         mission=_link.mission,
         tour=_link.tour_name or None,
         sim=_link.simulated,
+        video_fps=round(len(recent) / VIDEO_FPS_WINDOW.total_seconds(), 1),
+        video_age_ms=None if _link.frame is None else int((now - _link.frame[1]).total_seconds() * 1000),
     )
 
 
