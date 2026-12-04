@@ -20,6 +20,7 @@ from sensor_msgs.msg import CompressedImage
 
 RETRY_EVERY = 2.0      # s between reconnect attempts
 TELEMETRY_EVERY = 1.0  # s
+TELEMETRY_STALE = 3.0  # s without a state packet before the drone counts as gone quiet
 TIMEOUT = 3.0          # s for connecting and for each send
 
 
@@ -29,7 +30,8 @@ class DashboardBridge(Node):
     Opens a WebSocket to <backend>/api/drone/ws, signed in with the drone's device token
     from AEROBLOOM_DEVICE_TOKEN, and sends each new camera frame as a
     binary message (the compressed topic is already JPEG, so it goes out as is), and
-    {"battery_pct", "height_cm", "flight_time_s"} as JSON text once a second. The
+    the Tello's state (battery, height, temperatures, attitude, speed...) as JSON text
+    once a second. The
     backend serves the frames to the dashboard as MJPEG.
 
     Sending happens on its own thread: callbacks only keep the latest frame and state,
@@ -59,6 +61,7 @@ class DashboardBridge(Node):
 
         self.jpeg_ = None
         self.telemetry_ = None
+        self.telemetry_at_ = 0.0  # time.monotonic() of the last state from the drone
 
         roles = self.get_parameter("tag_roles_file").value or str(
             Path(get_package_share_directory("aerobloom_bringup")) / "config" / "tag_roles.yaml")
@@ -87,8 +90,27 @@ class DashboardBridge(Node):
         self.jpeg_ = bytes(msg.data)
 
     def state_callback(self, msg):
-        self.telemetry_ = json.dumps(
-            {"battery_pct": msg.bat, "height_cm": msg.h, "flight_time_s": msg.time})
+        self.telemetry_at_ = time.monotonic()
+        self.telemetry_ = json.dumps({
+            "battery_pct": msg.bat,
+            "height_cm": msg.h,
+            "flight_time_s": msg.time,
+            "temp_low_c": msg.templ,
+            "temp_high_c": msg.temph,
+            "tof_cm": msg.tof,
+            "baro_m": round(msg.baro, 2),
+            "pitch_deg": msg.pitch,
+            "roll_deg": msg.roll,
+            "yaw_deg": msg.yaw,
+            # dm/s from the Tello
+            "speed_x_ms": msg.vgx / 10,
+            "speed_y_ms": msg.vgy / 10,
+            "speed_z_ms": msg.vgz / 10,
+            # mg from the Tello; about 1000 down at rest
+            "accel_x_g": round(msg.agx / 1000, 3),
+            "accel_y_g": round(msg.agy / 1000, 3),
+            "accel_z_g": round(msg.agz / 1000, 3),
+        })
 
     # Inspection flights: commands come in on the WebSocket thread and run here
 
@@ -188,8 +210,11 @@ class DashboardBridge(Node):
             if jpeg is not None and jpeg is not sent:
                 ws.send_binary(jpeg)
                 sent = jpeg
+            # Only fresh state, the same way: a drone that's gone quiet shows as stalled
+            # instead of repeating its last battery and height
             telemetry = self.telemetry_
-            if telemetry is not None and started >= next_telemetry:
+            fresh = started - self.telemetry_at_ < TELEMETRY_STALE
+            if telemetry is not None and fresh and started >= next_telemetry:
                 ws.send(telemetry)
                 next_telemetry = started + TELEMETRY_EVERY
             if self.mission_ is not mission:

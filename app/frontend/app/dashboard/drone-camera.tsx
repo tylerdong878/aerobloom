@@ -1,6 +1,7 @@
 "use client";
 
-import { CameraIcon, PlaneTakeoffIcon, SquareIcon, VideoOffIcon } from "lucide-react";
+import { CameraIcon, Loader2Icon, PlaneTakeoffIcon, RotateCwIcon, SquareIcon, VideoOffIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { useSession } from "@/components/session-provider";
 import { Badge } from "@/components/ui/badge";
@@ -13,14 +14,18 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import type { DroneMission, DroneStatus } from "@/lib/client";
+import type { DroneMission, DroneStatus, DroneTelemetry } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
 // MJPEG from FastAPI through the proxy: an <img> plays it with no script. It can't send
 // headers, so the sign-in goes in the URL.
 const STREAM_URL = "/api/drone/stream";
 // The flight script warns at this level too.
-const LOW_BATTERY_PCT = 20;
+export const LOW_BATTERY_PCT = 20;
+// Around 90 °C the Tello refuses to take off, and it shuts down if it keeps heating.
+// It heats up fast sitting on the ground with the video on.
+export const WARM_C = 75;
+export const HOT_C = 85;
 
 // The drone inspector's states (drone/ros2_ws aerobloom_navigation/inspector.py)
 export const STEPS: Record<string, string> = {
@@ -95,13 +100,7 @@ export function DroneCamera({
           {/* A new key when the bridge reconnects: the old stream has ended, and the
               img would otherwise keep showing its last frame. */}
           {connected ? (
-            // eslint-disable-next-line @next/next/no-img-element -- a live stream, not an image to optimise
-            <img
-              key={drone?.connected_at}
-              src={`${STREAM_URL}?${stream}`}
-              alt="Live view from the drone"
-              className="size-full object-contain"
-            />
+            <LiveStream key={drone?.connected_at} src={`${STREAM_URL}?${stream}`} />
           ) : (
             <div className="flex size-full flex-col items-center justify-center gap-2 px-6 text-center text-sm text-neutral-400">
               <VideoOffIcon className="size-5" />
@@ -117,11 +116,7 @@ export function DroneCamera({
               )}
             </div>
           )}
-          {telemetry && telemetry.height_cm > 0 && (
-            <span className="absolute top-2 left-3 rounded-sm bg-neutral-950/70 px-1.5 font-mono text-[11px] text-neutral-300">
-              {(telemetry.height_cm / 100).toFixed(1)} m up
-            </span>
-          )}
+          {telemetry && <Hud telemetry={telemetry} />}
         </div>
 
         {mission && <Mission mission={mission} tour={tour} />}
@@ -147,6 +142,96 @@ export function DroneCamera({
       </CardContent>
     </Card>
   );
+}
+
+// Between attempts to reopen the stream after it fails or ends, such as when the Tello
+// restarts its video. Otherwise the view stays black until the page is reloaded.
+const STREAM_RETRY_MS = 2000;
+
+function LiveStream({ src }: { src: string }) {
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  // An MJPEG <img> has no reliable load event; it has a size once a frame has shown
+  const image = useRef<HTMLImageElement>(null);
+  const [showing, setShowing] = useState(false);
+  useEffect(() => {
+    const timer = setInterval(() => setShowing((image.current?.naturalWidth ?? 0) > 0), 1000);
+    return () => clearInterval(timer);
+  }, [attempt]);
+  useEffect(() => {
+    if (!failed) return;
+    const timer = setTimeout(() => {
+      setFailed(false);
+      setAttempt((current) => current + 1);
+    }, STREAM_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [failed]);
+
+  return (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a live stream, not an image to optimise */}
+      <img
+        key={attempt}
+        ref={image}
+        src={`${src}&attempt=${attempt}`}
+        alt="Live view from the drone"
+        className="size-full object-contain"
+        onError={() => setFailed(true)}
+      />
+      {(failed || !showing) && (
+        <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-neutral-400">
+          <Loader2Icon className="size-4 animate-spin" />
+          {failed ? "Reconnecting the video…" : "Waiting for video from the drone…"}
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={() => setAttempt((current) => current + 1)}
+        className="absolute right-2 bottom-2 rounded-sm bg-neutral-950/70 p-1 text-neutral-300 hover:text-white"
+        title="Reload the video"
+        aria-label="Reload the video"
+      >
+        <RotateCwIcon className="size-3.5" />
+      </button>
+    </>
+  );
+}
+
+/** Live numbers over the picture, like a flight display. */
+function Hud({ telemetry }: { telemetry: DroneTelemetry }) {
+  const tag = "rounded-sm bg-neutral-950/70 px-1.5 py-0.5 font-mono text-[11px] text-neutral-200 tabular-nums";
+  const speed = horizontalSpeed(telemetry);
+  return (
+    <>
+      <div className="absolute top-2 left-2 flex flex-col items-start gap-1">
+        <span className={tag}>{telemetry.height_cm > 0 ? `ALT ${(telemetry.height_cm / 100).toFixed(1)} m` : "ON GROUND"}</span>
+        {speed !== null && <span className={tag}>SPD {speed.toFixed(1)} m/s</span>}
+      </div>
+      <div className="absolute top-2 right-2 flex flex-col items-end gap-1">
+        <span className={cn(tag, telemetry.battery_pct < LOW_BATTERY_PCT && "text-amber-300")}>
+          BAT {telemetry.battery_pct}%
+        </span>
+        {telemetry.temp_high_c !== null && (
+          <span className={cn(tag, telemetry.temp_high_c >= HOT_C && "text-red-300")}>
+            {telemetry.temp_high_c} °C
+          </span>
+        )}
+      </div>
+      {telemetry.yaw_deg !== null && (
+        <span className={cn(tag, "absolute bottom-2 left-2")}>HDG {heading(telemetry.yaw_deg)}°</span>
+      )}
+    </>
+  );
+}
+
+// The Tello reports yaw as -180..180 from where it powered on; shown as 0..359
+export function heading(yaw: number) {
+  return ((Math.round(yaw) % 360) + 360) % 360;
+}
+
+export function horizontalSpeed(telemetry: DroneTelemetry) {
+  if (telemetry.speed_x_ms === null || telemetry.speed_y_ms === null) return null;
+  return Math.hypot(telemetry.speed_x_ms, telemetry.speed_y_ms);
 }
 
 /** The flight as it goes: the inspector's step and progress, then how it ended. */

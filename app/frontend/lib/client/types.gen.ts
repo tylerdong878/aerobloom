@@ -415,12 +415,21 @@ export type DroneStatus = {
      * Sim
      */
     sim: boolean;
+    /**
+     * Video Fps
+     */
+    video_fps: number | null;
+    /**
+     * Video Age Ms
+     */
+    video_age_ms: number | null;
 };
 
 /**
  * DroneTelemetry
  *
- * Picked from the Tello's state packets by the bridge.
+ * Picked from the Tello's state packets by the bridge. The optional fields are null
+ * from a bridge that doesn't send them, such as the simulator's.
  */
 export type DroneTelemetry = {
     /**
@@ -435,6 +444,62 @@ export type DroneTelemetry = {
      * Flight Time S
      */
     flight_time_s: number;
+    /**
+     * Temp Low C
+     */
+    temp_low_c: number | null;
+    /**
+     * Temp High C
+     */
+    temp_high_c: number | null;
+    /**
+     * Tof Cm
+     */
+    tof_cm: number | null;
+    /**
+     * Baro M
+     */
+    baro_m: number | null;
+    /**
+     * Pitch Deg
+     */
+    pitch_deg: number | null;
+    /**
+     * Roll Deg
+     */
+    roll_deg: number | null;
+    /**
+     * Yaw Deg
+     */
+    yaw_deg: number | null;
+    /**
+     * Speed X Ms
+     */
+    speed_x_ms: number | null;
+    /**
+     * Speed Y Ms
+     */
+    speed_y_ms: number | null;
+    /**
+     * Speed Z Ms
+     */
+    speed_z_ms: number | null;
+    /**
+     * Accel X G
+     */
+    accel_x_g: number | null;
+    /**
+     * Accel Y G
+     */
+    accel_y_g: number | null;
+    /**
+     * Accel Z G
+     */
+    accel_z_g: number | null;
+    /**
+     * Received At
+     */
+    received_at: string | null;
 };
 
 /**
