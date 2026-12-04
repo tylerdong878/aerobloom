@@ -69,6 +69,9 @@ export function airReadingValid(reading: Reading): reading is AirReading {
   );
 }
 
+/** The sensors measure in °C; the app shows °F. */
+export const fahrenheit = (celsius: number) => (celsius * 9) / 5 + 32;
+
 export function clock(iso: string) {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 }

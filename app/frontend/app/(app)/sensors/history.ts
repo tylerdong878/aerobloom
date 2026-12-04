@@ -1,3 +1,4 @@
+import { fahrenheit } from "@/app/dashboard/status";
 import type { ReadingBucket, ReadingHistory } from "@/lib/client";
 
 export type HistoryRange = ReadingHistory["range"];
@@ -12,19 +13,32 @@ export const RANGES: { value: HistoryRange; label: string; long: string }[] = [
 /** One point on the charts: a stretch of readings, with its time as a number for the x-axis. */
 export type Row = ReadingBucket & {
   t: number;
+  // The temperatures in °F, as the page shows them; the backend's are in °C
+  temperature_f: number | null;
+  temperature_min_f: number | null;
+  temperature_max_f: number | null;
   // [min, max] for the shaded band behind the line, or null to leave a gap
   temperatureBand: [number, number] | null;
   humidityBand: [number, number] | null;
 };
 
 export function toRows(history: ReadingHistory): Row[] {
-  return history.buckets.map((bucket) => ({
-    ...bucket,
-    t: Date.parse(bucket.ts),
-    temperatureBand: band(bucket.temperature_min_c, bucket.temperature_max_c),
-    humidityBand: band(bucket.humidity_min_percent, bucket.humidity_max_percent),
-  }));
+  return history.buckets.map((bucket) => {
+    const min = toF(bucket.temperature_min_c);
+    const max = toF(bucket.temperature_max_c);
+    return {
+      ...bucket,
+      t: Date.parse(bucket.ts),
+      temperature_f: toF(bucket.temperature_c),
+      temperature_min_f: min,
+      temperature_max_f: max,
+      temperatureBand: band(min, max),
+      humidityBand: band(bucket.humidity_min_percent, bucket.humidity_max_percent),
+    };
+  });
 }
+
+const toF = (celsius: number | null) => (celsius === null ? null : fahrenheit(celsius));
 
 const band = (min: number | null, max: number | null): [number, number] | null =>
   min === null || max === null ? null : [min, max];

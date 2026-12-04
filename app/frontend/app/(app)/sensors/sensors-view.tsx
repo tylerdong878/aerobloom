@@ -4,7 +4,7 @@ import { ChartSplineIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { messageOf, useFetch } from "@/app/dashboard/use-fetch";
-import { airReadingValid, sensorStatus } from "@/app/dashboard/status";
+import { airReadingValid, fahrenheit, sensorStatus } from "@/app/dashboard/status";
 import { useSession } from "@/components/session-provider";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -117,11 +117,11 @@ export function SensorsView() {
             <HistoryChart
               title="Air temperature"
               rows={rows}
-              value="temperature_c"
+              value="temperature_f"
               band="temperatureBand"
-              unit=" °C"
+              unit=" °F"
               digits={1}
-              latest={air?.air_temperature_c ?? null}
+              latest={air ? fahrenheit(air.air_temperature_c) : null}
               time={time}
             />
             <HistoryChart

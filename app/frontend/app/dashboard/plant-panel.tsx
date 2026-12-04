@@ -19,7 +19,7 @@ import type { BedSnapshot } from "@/lib/client";
 import type { LatestReading } from "@/lib/use-latest-reading";
 import { cn } from "@/lib/utils";
 
-import { airReadingValid, bedStatus, sensorStatus, STATUS, statusLook } from "./status";
+import { airReadingValid, bedStatus, fahrenheit, sensorStatus, STATUS, statusLook } from "./status";
 
 // AS7341 visible channels, coloured roughly as the eye sees each wavelength.
 const SPECTRUM: [nm: number, key: keyof Reading, colour: string][] = [
@@ -148,7 +148,7 @@ function AirAndLight({ sensors }: { sensors: LatestReading }) {
       <dl className="grid grid-cols-3 gap-x-4 gap-y-3">
         <Stat
           label="Air temp"
-          value={air ? `${((air.air_temperature_c * 9) / 5 + 32).toFixed(1)} °F` : "–"}
+          value={air ? `${fahrenheit(air.air_temperature_c).toFixed(1)} °F` : "–"}
           hint={air ? `${air.air_pressure_hpa.toFixed(0)} hPa` : reading ? "Check sensor" : undefined}
           warn={reading && !air}
         />

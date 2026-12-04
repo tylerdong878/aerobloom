@@ -8,7 +8,7 @@ import { type ChartConfig, ChartContainer } from "@/components/ui/chart";
 
 import { extent, type Row, type TimeFormat } from "./history";
 
-type Key = "temperature_c" | "humidity_percent" | "pressure_hpa" | "light_clear";
+type Key = "temperature_f" | "humidity_percent" | "pressure_hpa" | "light_clear";
 type BandKey = "temperatureBand" | "humidityBand";
 
 const config = { value: { label: "Average", color: "var(--viz-series)" } } satisfies ChartConfig;
