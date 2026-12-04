@@ -18,7 +18,8 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         }
       >
         <AppSidebar variant="inset" />
-        <SidebarInset>
+        {/* min-w-0: a wide child, such as a row of photos, scrolls itself rather than the page */}
+        <SidebarInset className="min-w-0">
           <SiteHeader />
           <div className="flex flex-1 flex-col p-4 lg:p-6">
             <GardenScope>{children}</GardenScope>

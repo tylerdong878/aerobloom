@@ -7,16 +7,17 @@ import { useEffect, useState } from "react";
 
 import { BedForm } from "@/app/dashboard/bed-form";
 import { InspectionPhoto } from "@/app/dashboard/inspection-photo";
-import { bedStatus, statusLook } from "@/app/dashboard/status";
+import { bedStatus, statusLook, statusReason } from "@/app/dashboard/status";
 import { useFetch, useNow } from "@/app/dashboard/use-fetch";
 import { useSession } from "@/components/session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardFooter } from "@/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { analysesOf } from "@/lib/analyses";
+import type { AnalysisInfo } from "@/lib/client";
 import {
   gardenBedReadings,
   gardenBedWatering,
@@ -26,15 +27,15 @@ import {
   inspectionsDeleteInspection,
   plantsListPlantTypes,
 } from "@/lib/client";
+import { usePageCrumb } from "@/lib/page-crumb";
 import { cn } from "@/lib/utils";
 
 import { saveLastBed } from "../last-bed";
 import { AnalysisCards } from "./analysis-cards";
-import { BedPicker } from "./bed-picker";
+import { BedTabs } from "./bed-tabs";
 import { MoistureChart } from "./moisture-chart";
-import { PhotoTimeline } from "./photo-timeline";
+import { Filmstrip } from "./filmstrip";
 import { BED_RANGES, type BedRange, bedRange, dayAxis } from "./time";
-import { TrendCard } from "./trend-card";
 
 /**
  * One bed over time: its photos with plant outlines, plant count, moisture against
@@ -50,7 +51,7 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
     // In the URL too, without a navigation, so switching beds and shared links keep it
     window.history.replaceState(null, "", `?range=${next}`);
   }
-  const { hours, long } = bedRange(range);
+  const { hours } = bedRange(range);
   // Photos and waterings come by the day, then get trimmed to the range as they load (not
   // as the clock moves, so a photo doesn't drop out while it's being looked at); the soil
   // comes in finer stretches over an hour or a day
@@ -89,6 +90,8 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
     [bedId, hours, now],
   );
   const plantTypes = useFetch(() => plantsListPlantTypes(), []);
+  // Which bed, in the site header too, so it's there after scrolling down
+  usePageCrumb(bed.data ? `Bed ${bed.data.id} · ${bed.data.plant_name}` : null);
 
   // So Beds opens on this one next time
   const bedGarden = bed.data?.garden_id;
@@ -164,59 +167,87 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
 
   const current = bed.data;
   const analyses = analysesOf(plantTypes.data, current.plant);
+  // Shares of the plant go beside the photo they're read from, the fruit (such as
+  // ripeness) above the leaves' colours; trends below it, after the soil
+  const besidePhoto = (analysis: AnalysisInfo) => analysis.display !== "trend";
+  const beside = analyses
+    .filter(besidePhoto)
+    .toSorted((a, b) => Number(a.display !== "breakdown") - Number(b.display !== "breakdown"));
+  const below = analyses.filter((analysis) => !besidePhoto(analysis));
   const look = statusLook(bedStatus(current));
+  const reason = statusReason(current);
+  const planted = current.planted_on ? Date.parse(`${current.planted_on}T00:00`) : null;
+  const plantedDaysAgo = planted !== null && now > 0 ? Math.floor((now - planted) / 86_400_000) : null;
+  // In a gardener's terms: the drone's waypoint and marker are in Edit, where they're set
   const details = [
-    `${current.plant_count} ${current.plant_count === 1 ? "plant" : "plants"} planted`,
-    current.planted_on &&
-      `on ${new Date(`${current.planted_on}T00:00`).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}`,
-    current.waypoint && `drone waypoint ${current.waypoint}`,
-    current.marker_id !== null && `marker ${current.marker_id}`,
-    `waters ${current.water_seconds} s below ${current.threshold_pct}%${current.auto_water ? ", automatically" : ""}`,
+    `${current.plant_count} ${current.plant_count === 1 ? "plant" : "plants"}`,
+    planted !== null &&
+      `planted ${new Date(planted).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}` +
+        (plantedDaysAgo !== null && plantedDaysAgo >= 0
+          ? ` (${plantedDaysAgo === 1 ? "1 day" : `${plantedDaysAgo} days`} ago)`
+          : ""),
+    current.auto_water
+      ? `waters ${current.water_seconds} s when the soil drops below ${current.threshold_pct}%`
+      : "automatic watering off",
   ].filter(Boolean);
+  const thumbnail = newestFirst[0]?.image_url;
   const axis = now > 0 ? dayAxis(range, now, garden.timezone) : null;
   // Just after switching beds, the last one shows until the new one loads; its buttons wait.
   const switching = current.id !== bedId;
 
   return (
     <div className="flex flex-col gap-4">
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle className="flex flex-wrap items-center gap-2">
-            <BedPicker
-              bed={current}
-              beds={beds.data ?? [current]}
-              onPick={(id) => id !== current.id && router.push(`/beds/${id}?range=${range}`)}
-              onAdd={() => openForm(true)}
-            />
-            <Badge variant="outline" className="gap-1.5">
-              <span className={cn("size-2 rounded-full", look.dot)} />
-              {look.label}
-            </Badge>
-          </CardTitle>
-          <CardDescription>{details.join(" · ")}</CardDescription>
-          <CardAction className="flex gap-2">
-            <Button variant="outline" disabled={switching} onClick={() => openForm(false)}>
-              <PencilIcon />
-              Edit
-            </Button>
-          </CardAction>
-        </CardHeader>
-      </Card>
+      <BedTabs current={current.id} beds={beds.data ?? [current]} range={range} onAdd={() => openForm(true)} />
 
-      {/* One row of controls, above everything it scopes */}
-      <ToggleGroup
-        variant="outline"
-        size="sm"
-        value={[range]}
-        onValueChange={(value: string[]) => value[0] && setRange(value[0] as BedRange)}
-        aria-label="Time range"
-      >
-        {BED_RANGES.map((option) => (
-          <ToggleGroupItem key={option.value} value={option.value} className="px-3">
-            {option.label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      <Card size="sm" className="gap-0 py-0">
+        <div className="flex items-center gap-3 p-(--card-spacing)">
+          <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
+            {thumbnail ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a signed Supabase URL
+              <img src={thumbnail} alt="" className="size-full object-cover" />
+            ) : (
+              <SproutIcon className="size-5" />
+            )}
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-semibold">{current.plant_name}</h2>
+              <Badge variant="secondary" className="font-mono tracking-wide uppercase">
+                Bed {current.id}
+              </Badge>
+              <Badge variant="outline" className="gap-1.5">
+                <span className={cn("size-2 rounded-full", look.dot)} />
+                {look.label}
+                {reason && <span className="font-normal text-muted-foreground">· {reason}</span>}
+              </Badge>
+            </div>
+            <p className="text-sm text-muted-foreground">{details.join(" · ")}</p>
+          </div>
+          <Button variant="outline" className="shrink-0" disabled={switching} onClick={() => openForm(false)}>
+            <PencilIcon />
+            <span className="max-sm:sr-only">Edit</span>
+          </Button>
+        </div>
+        {/* The range everything below shows */}
+        <CardFooter className="gap-3">
+          <span className="text-sm text-muted-foreground">Showing</span>
+          <ToggleGroup
+            variant="outline"
+            size="sm"
+            value={[range]}
+            onValueChange={(value: string[]) => value[0] && setRange(value[0] as BedRange)}
+            aria-label="Time range"
+            // On a phone the six ranges are wider than the screen: they scroll, not the page
+            className="min-w-0 overflow-x-auto"
+          >
+            {BED_RANGES.map((option) => (
+              <ToggleGroupItem key={option.value} value={option.value} className="bg-background px-3">
+                {option.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </CardFooter>
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <InspectionPhoto
@@ -236,28 +267,26 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
             setSelectedId(null);
             refresh();
           }}
+          // The ripeness card beside the photo already says what its colours mean
+          showLegend={false}
+          stretch
+          below={
+            <Filmstrip photos={oldestFirst} selectedId={shownId} onSelect={setSelectedId} timeZone={garden.timezone} />
+          }
         />
         <div className="flex min-w-0 flex-col gap-4">
           {axis ? (
             <>
-              <TrendCard
-                title="Plants found"
-                points={oldestFirst.map((photo) => ({
-                  t: Date.parse(photo.ts),
-                  value: photo.plant_count ?? photo.plants.length,
-                  id: photo.id,
-                }))}
-                format={(count) => String(count)}
-                axis={axis}
-                selectedId={shownId}
-                onSelect={setSelectedId}
-              />
-              <MoistureChart
-                readings={readings.data ?? []}
-                waterings={waterings.data ?? []}
-                threshold={current.threshold_pct}
-                axis={axis}
-              />
+              {beside.map((analysis) => (
+                <AnalysisCards
+                  key={analysis.key}
+                  analysis={analysis}
+                  photos={oldestFirst}
+                  axis={axis}
+                  selectedId={shownId}
+                  onSelect={setSelectedId}
+                />
+              ))}
             </>
           ) : (
             <Skeleton className="h-96 rounded-xl" />
@@ -265,9 +294,15 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
         </div>
       </div>
 
-      {axis && analyses.length > 0 && (
+      {axis && (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {analyses.map((analysis) => (
+          <MoistureChart
+            readings={readings.data ?? []}
+            waterings={waterings.data ?? []}
+            threshold={current.threshold_pct}
+            axis={axis}
+          />
+          {below.map((analysis) => (
             <AnalysisCards
               key={analysis.key}
               analysis={analysis}
@@ -278,20 +313,6 @@ export function BedView({ bedId, initialRange }: { bedId: number; initialRange: 
             />
           ))}
         </div>
-      )}
-
-      {axis && oldestFirst.length > 0 && (
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>Photos</CardTitle>
-            <CardDescription>
-              {oldestFirst.length} in {long}, oldest on the left. Pick one to see it above.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <PhotoTimeline photos={oldestFirst} selectedId={shownId} onSelect={setSelectedId} day={axis.day} />
-          </CardContent>
-        </Card>
       )}
 
       {form.key > 0 && (

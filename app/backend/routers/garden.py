@@ -304,7 +304,7 @@ def delete_bed(bed_id: int, user: CurrentUser):
 def bed_readings(
     bed_id: int,
     user: CurrentUser,
-    days: int = Query(7, ge=1, le=90),
+    days: int = Query(7, ge=1, le=180),
     hours: int | None = Query(None, ge=1, le=24),
 ):
     """Averages: hourly over days, or, with hours instead of days, a minute each over an hour

@@ -4,12 +4,14 @@ import { formatMetric } from "@/lib/analyses";
 import type { AnalysisInfo, Inspection } from "@/lib/client";
 
 import { BreakdownCard } from "./breakdown-card";
+import { PaletteCard } from "./palette-card";
 import type { DayAxis } from "./time";
 import { TrendCard } from "./trend-card";
 
 /**
  * What one of the bed's analyses measured over time, in the form the analysis asks for:
- * a breakdown card for parts of a whole, otherwise a trend card per metric.
+ * a breakdown card for parts of a whole, a palette card for shares in the photo's own
+ * colours, otherwise a trend card per metric.
  */
 export function AnalysisCards({
   analysis,
@@ -25,6 +27,11 @@ export function AnalysisCards({
   selectedId: number | null;
   onSelect: (id: number) => void;
 }) {
+  if (analysis.display === "palette") {
+    return (
+      <PaletteCard analysis={analysis} photos={photos} axis={axis} selectedId={selectedId} onSelect={onSelect} />
+    );
+  }
   if (analysis.display === "breakdown") {
     return (
       <BreakdownCard analysis={analysis} photos={photos} axis={axis} selectedId={selectedId} onSelect={onSelect} />
