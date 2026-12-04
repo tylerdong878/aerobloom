@@ -2,7 +2,7 @@
 
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { formatMetric, metricColour } from "@/lib/analyses";
+import { columnGap, formatMetric, metricColour } from "@/lib/analyses";
 import type { AnalysisInfo, Inspection, Metric, Region } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
@@ -77,7 +77,7 @@ export function BreakdownCard({
                 <span>{top > 1 && Number.isInteger(top / 2) ? top / 2 : ""}</span>
                 <span className="translate-y-1/2">0</span>
               </div>
-              <div className="relative flex min-w-0 flex-1 gap-0.5 border-b" role="listbox" aria-label={`${analysis.label} in each photo, oldest first`}>
+              <div className={cn("relative flex min-w-0 flex-1 overflow-hidden border-b", columnGap(columns.length))} role="listbox" aria-label={`${analysis.label} in each photo, oldest first`}>
                 <div className="pointer-events-none absolute inset-x-0 top-0 border-t border-dashed" />
                 <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed" />
                 {columns.map((column) => (
@@ -134,7 +134,7 @@ function PhotoColumn({
             aria-label={`${when}: ${series.map(({ metric }) => `${metric.label} ${formatMetric(column.values[metric.key], metric)}`).join(", ")}`}
             onClick={onSelect}
             className={cn(
-              "relative flex max-w-10 min-w-1 flex-1 cursor-pointer flex-col justify-end rounded-t-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+              "relative flex max-w-10 min-w-0 flex-1 cursor-pointer flex-col justify-end rounded-t-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
               // A band behind the chosen photo's column: dimming the others would change what their colours mean
               selected ? "bg-muted-foreground/25" : "hover:bg-muted",
             )}

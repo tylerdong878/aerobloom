@@ -28,7 +28,8 @@ export function BedTabs({
   const strip = useRef<HTMLDivElement>(null);
   const selected = useRef<HTMLAnchorElement>(null);
 
-  // Scrolls only the strip: scrollIntoView would scroll the page as well
+  // Also once the full list replaces the first render's lone tab. Scrolls only the strip:
+  // scrollIntoView would scroll the page as well
   useEffect(() => {
     const row = strip.current;
     const tab = selected.current;
@@ -37,7 +38,7 @@ export function BedTabs({
     if (left < row.scrollLeft || left + tab.offsetWidth > row.scrollLeft + row.clientWidth) {
       row.scrollTo({ left: left - (row.clientWidth - tab.offsetWidth) / 2 });
     }
-  }, [current]);
+  }, [current, beds.length]);
 
   return (
     <div className="flex min-w-0 items-center gap-2">

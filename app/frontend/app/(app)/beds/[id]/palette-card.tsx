@@ -2,6 +2,7 @@
 
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { columnGap } from "@/lib/analyses";
 import type { AnalysisInfo, Inspection } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
@@ -69,7 +70,7 @@ export function PaletteCard({
           </p>
         ) : (
           <div className="flex min-h-44 flex-1 flex-col gap-2">
-            <div className="flex min-h-0 flex-1 gap-0.5" role="listbox" aria-label={`${analysis.label} in each photo, oldest first`}>
+            <div className={cn("flex min-h-0 flex-1 overflow-hidden", columnGap(columns.length))} role="listbox" aria-label={`${analysis.label} in each photo, oldest first`}>
               {columns.map(({ photo, bands }) => {
                 const isSelected = photo.id === selectedId;
                 const when = axis.moment(Date.parse(photo.ts));
@@ -85,7 +86,7 @@ export function PaletteCard({
                           aria-label={`${when}: ${colours.map((band) => `${band.name} ${Math.round(band.share)}%`).join(", ")}`}
                           onClick={() => onSelect(photo.id)}
                           className={cn(
-                            "flex max-w-10 min-w-1 flex-1 cursor-pointer flex-col overflow-hidden rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                            "flex max-w-10 min-w-0 flex-1 cursor-pointer flex-col overflow-hidden rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                             // The chosen photo's column, ringed rather than its colours changed
                             isSelected && "ring-2 ring-foreground ring-offset-2 ring-offset-card",
                           )}

@@ -9,6 +9,10 @@ import { cn } from "@/lib/utils";
 
 // How long each photo shows while playing, as a time-lapse
 const FRAME_MS = 600;
+// Where ← and → already mean something: typing, and controls that move between their own
+// options with them, such as the time range or a chart's columns
+const ARROW_KEY_OWNERS =
+  "input, textarea, select, [contenteditable=true], [role=dialog], [role=group], [role=radiogroup], [role=listbox], [role=tablist], [role=menu], [role=menubar], [role=slider], [role=grid], [role=tree], [role=toolbar]";
 
 /**
  * The bed's photos as a row of thumbnails under the photo they choose, oldest on the
@@ -55,12 +59,13 @@ export function Filmstrip({
     return () => clearTimeout(timer);
   });
 
-  // ← and → step through the photos, unless typing somewhere
+  // ← and → step through the photos, from the strip or anywhere they don't already mean
+  // something else
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (target?.closest("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
+      if (target && !strip.current?.contains(target) && target.closest(ARROW_KEY_OWNERS)) return;
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
       setPlaying(false);
@@ -70,8 +75,8 @@ export function Filmstrip({
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Keep the chosen photo in view. Scrolls only the strip: scrollIntoView would scroll the
-  // page to it as well.
+  // Keep the chosen photo in view, also when a longer range adds photos before it.
+  // Scrolls only the strip: scrollIntoView would scroll the page to it as well.
   useEffect(() => {
     const row = strip.current;
     const photo = selected.current;
@@ -80,7 +85,7 @@ export function Filmstrip({
     if (left < row.scrollLeft || left + photo.offsetWidth > row.scrollLeft + row.clientWidth) {
       row.scrollTo({ left: left - (row.clientWidth - photo.offsetWidth) / 2, behavior: playing ? "auto" : "smooth" });
     }
-  }, [selectedId, playing]);
+  }, [selectedId, playing, photos.length]);
 
   if (photos.length === 0) return null;
   return (

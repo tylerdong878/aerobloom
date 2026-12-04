@@ -33,3 +33,13 @@ export function outlinePath(outline: Outline) {
     .map((polygon) => `M${polygon.map(([x, y]) => `${x},${y}`).join("L")}Z`)
     .join("");
 }
+
+/**
+ * The gap between a chart's per-photo columns: narrower as photos add up, down to none, so
+ * a long range of frequent photos still fits its card rather than spilling out of it.
+ */
+export function columnGap(columns: number) {
+  if (columns > 120) return "gap-0";
+  if (columns > 50) return "gap-px";
+  return "gap-0.5";
+}

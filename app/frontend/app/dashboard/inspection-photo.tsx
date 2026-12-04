@@ -161,10 +161,6 @@ export function InspectionPhoto({
               >
                 {outlines ? <EyeIcon /> : <EyeOffIcon />}
               </button>
-              {/* Older on the left and newer on the right, as the photos read; shown on hover,
-                  and always where there's no hover (a phone) */}
-              <PhotoArrow side="left" label="Older photo" disabled={index >= count - 1} onClick={() => step(1)} />
-              <PhotoArrow side="right" label="Newer photo" disabled={index === 0} onClick={() => step(-1)} />
             </>
           ) : (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-sm text-neutral-400">
@@ -188,6 +184,15 @@ export function InspectionPhoto({
                 </p>
               )}
             </div>
+          )}
+          {/* Older on the left and newer on the right, as the photos read; shown on hover,
+              and always where there's no hover (a phone). Outside the image, so a photo
+              whose file is missing can still be stepped past. */}
+          {shown && (
+            <>
+              <PhotoArrow side="left" label="Older photo" disabled={index >= count - 1} onClick={() => step(1)} />
+              <PhotoArrow side="right" label="Newer photo" disabled={index === 0} onClick={() => step(-1)} />
+            </>
           )}
           {uploading && shown && (
             <span className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-neutral-950/80 px-3 py-1.5 text-xs">
