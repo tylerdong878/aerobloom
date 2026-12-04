@@ -27,7 +27,12 @@ def test_catalog_describes_itself_for_the_dashboard():
     info = PLANT_TYPES["tomato"].info()
 
     assert info.name == "Tomato"
-    assert [a.key for a in info.analyses] == ["canopy_area", "leaf_colour", "ripeness"]
+    assert [a.key for a in info.analyses] == [
+        "canopy_area",
+        "leaf_colour",
+        "ripeness",
+        "fruit_size",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -75,8 +80,8 @@ def test_found_fruit_ignores_outlines_from_other_analyses():
     # Leaf colour outlining something isn't fruit, and basil has no fruit analysis at all
     outlined = AnalysisResult(
         version=1,
-        metrics={"green_pct": 50.0, "yellow_pct": 50.0, "discoloured_pct": 0.0},
-        regions=[Region(metric="yellow_pct", outline=[[(0, 0), (9, 0), (9, 9)]])],
+        metrics={"hue_120": 50.0, "hue_090": 50.0},
+        regions=[Region(metric="hue_090", outline=[[(0, 0), (9, 0), (9, 9)]])],
     )
     result = photo_result({"leaf_colour": outlined})
 

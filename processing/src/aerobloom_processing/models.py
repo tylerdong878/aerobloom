@@ -45,7 +45,16 @@ class Plant(BaseModel):
 # How the dashboard shows an analysis over time:
 #   trend      each metric as a line, such as canopy area
 #   breakdown  the metrics as parts of one whole, such as fruit per ripeness stage
-type Display = Literal["trend", "breakdown"]
+#   palette    the metrics as shares of one whole, each drawn in the colour the photo
+#              actually had for it (its swatch), such as the leaves' colours
+type Display = Literal["trend", "breakdown", "palette"]
+
+
+class Grade(BaseModel):
+    """A finer grade within a metric, such as the USDA's breaker within green."""
+
+    key: str
+    label: str
 
 
 class Metric(BaseModel):
@@ -55,6 +64,8 @@ class Metric(BaseModel):
     key: str
     label: str
     unit: str = ""  # such as "cm²" or "%"; empty for a count
+    # Finer grades the metric's regions are labelled with, least first; often none
+    grades: list[Grade] = []
 
 
 class AnalysisInfo(BaseModel):
@@ -80,12 +91,24 @@ class Region(BaseModel):
 
     metric: str  # key of the metric it counts towards, such as a ripeness stage
     outline: Outline
+    grade: str | None = None  # key of its Metric.grades entry, when the metric has them
+    # What was measured of it, such as the percentage of a fruit turned from green
+    value: float | None = None
+
+
+class Swatch(BaseModel):
+    """The colour part of the photo actually was, such as the leaves in one hue band."""
+
+    colour: str  # "#rrggbb"
+    name: str  # what it looks like, such as "dark olive" or "light yellow-green"
 
 
 class AnalysisResult(BaseModel):
     version: int  # of the analysis code, so results from older code can be told apart
     metrics: dict[str, float | None]  # by Metric.key; None when it couldn't be measured
     regions: list[Region] = []
+    # By Metric.key, for a palette: the colour each metric's share of the photo had
+    swatches: dict[str, Swatch] = {}
     note: str | None = None  # why something couldn't be measured, for the dashboard
 
 

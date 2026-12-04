@@ -25,6 +25,10 @@ GLARE = 250  # of 255, HSV value
 # longer side (about 3 cm in the drone's photos): enough to bridge a stalk SAM 3 left out
 # of both, too little to reach fruit on a table or another bed.
 TOUCH_MARGIN = 0.03
+# A detection with this much of it inside another is part of that one. SAM 3 sometimes
+# returns a mask around two touching tomatoes as well as one for each of them, or the
+# same tomato twice.
+INSIDE = 0.8
 
 type Segmenter = Callable[[np.ndarray, str], list[Detection]]
 
@@ -58,17 +62,20 @@ class Scene:
         return masks.union((d.mask for d in self.find(prompt)), self.image.shape)
 
     def on_plants(self, prompt: str) -> list[Detection]:
-        """What `find` finds for `prompt`, such as "tomato", that's on one of the plants:
-        it touches a plant, give or take TOUCH_MARGIN. That keeps fruit hanging below the
-        leaves or among them, as SAM 3 can leave the fruit and its stalk out of the plant,
-        and leaves out a basket of picked fruit, or anything else in the background. With
-        `fruit_anywhere`, everything found."""
+        """What `find` finds for `prompt`, such as "tomato", that's on one of the plants,
+        one detection per thing (see `distinct`), for counting fruit.
+
+        On a plant means it touches one, give or take TOUCH_MARGIN. That keeps fruit
+        hanging below the leaves or among them, as SAM 3 can leave the fruit and its stalk
+        out of the plant, and leaves out a basket of picked fruit, or anything else in the
+        background. With `fruit_anywhere`, everything found."""
+        found = distinct(self.find(prompt))
         if self._fruit_anywhere:
-            return self.find(prompt)
+            return found
         if not self.plants:
             return []
         near = self._near_plants
-        return [found for found in self.find(prompt) if (found.mask & near).any()]
+        return [each for each in found if (each.mask & near).any()]
 
     @cached_property
     def _near_plants(self) -> np.ndarray:
@@ -93,23 +100,70 @@ class Scene:
         return self.calibration.mm_per_px if self.calibration else None
 
     @cached_property
-    def hsv(self) -> np.ndarray:
-        """The photo in HSV (OpenCV's ranges: hue 0-179, saturation and value 0-255),
-        colour-corrected against the tag when there is one."""
-        balanced = (
-            self.calibration.balance(self.image) if self.calibration else self.image
-        )
-        return cv2.cvtColor(balanced, cv2.COLOR_BGR2HSV)
+    def balanced(self) -> np.ndarray:
+        """The photo (BGR), colour-corrected against the tag when there is one."""
+        return self.calibration.balance(self.image) if self.calibration else self.image
 
-    def colours(self, mask: np.ndarray, pale: bool = False) -> np.ndarray:
-        """HSV of the pixels in `mask` that have a meaningful colour, one row per pixel.
+    @cached_property
+    def hsv(self) -> np.ndarray:
+        """The balanced photo in HSV (OpenCV's ranges: hue 0-179, saturation and value
+        0-255)."""
+        return cv2.cvtColor(self.balanced, cv2.COLOR_BGR2HSV)
+
+    def coloured(self, mask: np.ndarray, pale: bool = False) -> np.ndarray:
+        """The pixels of `mask` that have a meaningful colour, as a mask.
 
         With `pale`, also the ones too pale to have a hue (but not glare), such as an unripe
         strawberry's white flesh. Their hue means nothing: check saturation before using it.
         """
-        pixels = self.hsv[mask]
-        value, saturation = pixels[:, 2], pixels[:, 1]
+        value, saturation = self.hsv[..., 2], self.hsv[..., 1]
         usable = saturation >= MIN_SATURATION
         if pale:
             usable |= value < GLARE
-        return pixels[(value >= MIN_BRIGHTNESS) & usable]
+        return mask & (value >= MIN_BRIGHTNESS) & usable
+
+    def colours(self, mask: np.ndarray, pale: bool = False) -> np.ndarray:
+        """HSV of the pixels in `mask` that have a meaningful colour (see `coloured`), one
+        row per pixel."""
+        return self.hsv[self.coloured(mask, pale)]
+
+
+def distinct(found: list[Detection]) -> list[Detection]:
+    """`found` with one detection per thing, in the same order. Drops a mask drawn around
+    several others, such as two touching tomatoes when each also has its own, and one
+    mostly inside another (the same tomato twice, or a piece of it), keeping the larger.
+
+    A tomato a leaf cuts in two is one detection already: its mask is in pieces, but it's
+    one mask, so it isn't affected.
+    """
+    areas = [int(each.mask.sum()) for each in found]
+
+    def inside(part: int, whole: int) -> bool:
+        overlap = np.count_nonzero(found[part].mask & found[whole].mask)
+        return areas[part] > 0 and overlap >= INSIDE * areas[part]
+
+    dropped: set[int] = set()
+    # Clusters: two or more others inside it, together making up most of it
+    for whole in range(len(found)):
+        parts = [i for i in range(len(found)) if i != whole and inside(i, whole)]
+        if len(parts) >= 2:
+            covered = masks.union(
+                (found[i].mask for i in parts), found[whole].mask.shape
+            )
+            if np.count_nonzero(covered & found[whole].mask) >= INSIDE * areas[whole]:
+                dropped.add(whole)
+    # Duplicates and pieces: inside a larger one that's kept (the earlier, if as large)
+    for part in range(len(found)):
+        if part in dropped:
+            continue
+        for whole in range(len(found)):
+            larger = (areas[whole], -whole) > (areas[part], -part)
+            if (
+                whole != part
+                and whole not in dropped
+                and larger
+                and inside(part, whole)
+            ):
+                dropped.add(part)
+                break
+    return [each for i, each in enumerate(found) if i not in dropped]

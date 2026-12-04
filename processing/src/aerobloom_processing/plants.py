@@ -15,6 +15,7 @@ from .analyses import (
     Analysis,
     CanopyArea,
     FruitCount,
+    FruitSize,
     LeafColour,
     Ripeness,
 )
@@ -55,6 +56,7 @@ TOMATO = PlantType(
         CanopyArea(),
         LeafColour(exclude=("tomato",)),
         Ripeness(fruit="tomato", stages=TOMATO_STAGES),
+        FruitSize(fruit="tomato"),
     ),
 )
 STRAWBERRY = PlantType(
@@ -64,6 +66,7 @@ STRAWBERRY = PlantType(
         CanopyArea(),
         LeafColour(exclude=("strawberry",)),
         Ripeness(fruit="strawberry", stages=STRAWBERRY_STAGES, pale_unripe=True),
+        FruitSize(fruit="strawberry"),
     ),
 )
 PEPPER = PlantType(
@@ -75,6 +78,7 @@ PEPPER = PlantType(
         Ripeness(
             fruit="pepper", stages=PEPPER_STAGES, turned_below=YELLOW_TURNED_BELOW
         ),
+        FruitSize(fruit="pepper"),
     ),
 )
 

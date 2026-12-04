@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .. import masks
-from ..models import AnalysisResult, Metric, Region
+from ..models import AnalysisResult, Grade, Metric, Region
 from ..scene import MIN_SATURATION, Scene
 from .base import Analysis
 
@@ -32,16 +32,35 @@ class Stage:
     key: str
     label: str
     max_turned_pct: float  # most of the surface that can have turned for this stage
+    # Finer grades within the stage, least ripe first, each a Stage of its own
+    grades: tuple["Stage", ...] = ()
 
 
 # The USDA's six colour classes of tomato, grouped into what a gardener acts on:
 #   green     USDA green and breaker: up to 10% turned
 #   ripening  turning and pink: up to 60%
 #   ripe      light red and red: ready to pick
+# A tomato picked at breaker or later ripens indoors as well as on the vine. "Green" is
+# allowed a little turned surface, as a stalk or a reflection can read as turned.
 TOMATO_STAGES = (
-    Stage("green", "Green", 10),
-    Stage("ripening", "Ripening", 60),
-    Stage("ripe", "Ripe", 100),
+    Stage(
+        "green",
+        "Green",
+        10,
+        grades=(Stage("green", "Green", 2), Stage("breaker", "Breaker", 10)),
+    ),
+    Stage(
+        "ripening",
+        "Ripening",
+        60,
+        grades=(Stage("turning", "Turning", 30), Stage("pink", "Pink", 60)),
+    ),
+    Stage(
+        "ripe",
+        "Ripe",
+        100,
+        grades=(Stage("light_red", "Light red", 90), Stage("red", "Red", 100)),
+    ),
 )
 
 # The USDA grades strawberries by how much of the berry shows pink or red; one three
@@ -67,7 +86,10 @@ class Ripeness(Analysis):
     label = "Ripeness"
     description = "Fruit counted by ripeness stage, judged by how much of each has turned from green."
     display = "breakdown"
-    version = 2  # 2: fruit counts if it touches a plant, not if its centre is in the plant's box
+    # 2: fruit counts if it touches a plant, not if its centre is in the plant's box
+    # 3: each fruit's percentage turned, and its grade within its stage
+    # 4: a fruit SAM 3 found twice, or a mask around several, counts once
+    version = 4
     counts_fruit = True
 
     def __init__(
@@ -88,7 +110,14 @@ class Ripeness(Analysis):
         self.pale_unripe = pale_unripe
 
     def metrics(self) -> list[Metric]:
-        return [Metric(key=s.key, label=s.label) for s in self.stages]
+        return [
+            Metric(
+                key=s.key,
+                label=s.label,
+                grades=[Grade(key=g.key, label=g.label) for g in s.grades],
+            )
+            for s in self.stages
+        ]
 
     def run(self, scene: Scene) -> AnalysisResult:
         regions = []
@@ -96,8 +125,17 @@ class Ripeness(Analysis):
             pixels = scene.colours(fruit.mask, pale=self.pale_unripe)
             if len(pixels) < MIN_FRUIT_PIXELS:
                 continue
-            stage = stage_for(turned_pct(pixels, self.turned_below), self.stages)
-            regions.append(Region(metric=stage.key, outline=masks.outline(fruit.mask)))
+            turned = turned_pct(pixels, self.turned_below)
+            stage = stage_for(turned, self.stages)
+            grade = stage_for(turned, stage.grades) if stage.grades else None
+            regions.append(
+                Region(
+                    metric=stage.key,
+                    outline=masks.outline(fruit.mask),
+                    grade=grade.key if grade else None,
+                    value=round(turned, 1),
+                )
+            )
 
         counts = Counter(region.metric for region in regions)
         note = None if regions else f"No {self.fruit} found in the photo."
