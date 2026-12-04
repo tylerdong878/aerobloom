@@ -402,6 +402,10 @@ class TestDistinct:
     def found(*rectangles: tuple[int, int, int, int]) -> list[Detection]:
         return [Detection(rectangle((400, 600), *r), 0.9) for r in rectangles]
 
+    @staticmethod
+    def sure(confidence: float, x: int, y: int, w: int, h: int) -> Detection:
+        return Detection(rectangle((400, 600), x, y, w, h), confidence)
+
     def test_drops_a_mask_around_two_tomatoes(self):
         left, right = (100, 100, 50, 50), (150, 100, 50, 50)
         cluster = (100, 100, 100, 50)  # both, as one
@@ -420,6 +424,31 @@ class TestDistinct:
 
     def test_the_same_tomato_twice_counts_once(self):
         assert len(distinct(self.found((100, 100, 50, 50), (100, 100, 50, 50)))) == 1
+
+    def test_the_same_tomato_three_times_counts_once(self):
+        tomato = (100, 100, 30, 30)
+
+        assert len(distinct(self.found(tomato, tomato, tomato))) == 1
+        # Near copies, a pixel or two apart, as SAM 3 returns them
+        near = self.found((100, 100, 30, 30), (101, 100, 30, 30), (100, 101, 29, 30))
+        assert len(distinct(near)) == 1
+
+    def test_keeps_a_tomato_with_two_pieces_when_surer_of_it(self):
+        tomato = self.sure(0.95, 100, 100, 30, 30)
+        halves = [self.sure(0.6, 100, 100, 30, 15), self.sure(0.6, 100, 115, 30, 15)]
+
+        [kept] = distinct([tomato, *halves])
+
+        assert kept is tomato
+
+    def test_drops_a_cluster_it_is_less_sure_of(self):
+        cluster = self.sure(0.85, 100, 100, 100, 50)
+        tomatoes = [
+            self.sure(0.92, 100, 100, 50, 50),
+            self.sure(0.92, 150, 100, 50, 50),
+        ]
+
+        assert distinct([cluster, *tomatoes]) == tomatoes
 
     def test_touching_tomatoes_both_count(self):
         assert len(distinct(self.found((100, 100, 50, 50), (150, 100, 50, 50)))) == 2

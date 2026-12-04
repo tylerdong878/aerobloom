@@ -27,6 +27,7 @@ class FruitSize(Analysis):
         "partly behind leaves reads smaller, so follow the trend more than the figure."
     )
     display = "trend"
+    version = 2  # 2: a fruit found three times, or with pieces of it, counts once
 
     def __init__(self, fruit: str):
         """`fruit`: what SAM 3 looks for, such as "tomato"."""

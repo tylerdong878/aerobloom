@@ -129,41 +129,60 @@ class Scene:
 
 
 def distinct(found: list[Detection]) -> list[Detection]:
-    """`found` with one detection per thing, in the same order. Drops a mask drawn around
-    several others, such as two touching tomatoes when each also has its own, and one
-    mostly inside another (the same tomato twice, or a piece of it), keeping the larger.
+    """`found` with one detection per thing, in the same order, for counting fruit.
+
+    SAM 3 sometimes returns the same fruit more than once, or a mask around two touching
+    fruit as well as one for each of them. In turn this drops:
+
+    1. copies: masks mostly inside each other, keeping the larger (the earlier, if as large)
+    2. clusters: a mask that two or more others make up most of, unless SAM 3 is surer of
+       it than of every one of them, when they're pieces of it instead. Two halves of one
+       tomato and two touching tomatoes look alike, so confidence decides; a tie counts
+       them as separate fruit, the case seen in practice.
+    3. pieces: a mask mostly inside a larger one that's kept
 
     A tomato a leaf cuts in two is one detection already: its mask is in pieces, but it's
     one mask, so it isn't affected.
     """
     areas = [int(each.mask.sum()) for each in found]
+    everything = range(len(found))
+    dropped: set[int] = set()
 
     def inside(part: int, whole: int) -> bool:
         overlap = np.count_nonzero(found[part].mask & found[whole].mask)
         return areas[part] > 0 and overlap >= INSIDE * areas[part]
 
-    dropped: set[int] = set()
-    # Clusters: two or more others inside it, together making up most of it
-    for whole in range(len(found)):
-        parts = [i for i in range(len(found)) if i != whole and inside(i, whole)]
-        if len(parts) >= 2:
-            covered = masks.union(
-                (found[i].mask for i in parts), found[whole].mask.shape
-            )
-            if np.count_nonzero(covered & found[whole].mask) >= INSIDE * areas[whole]:
-                dropped.add(whole)
-    # Duplicates and pieces: inside a larger one that's kept (the earlier, if as large)
-    for part in range(len(found)):
-        if part in dropped:
+    def larger(one: int, other: int) -> bool:
+        return (areas[one], -one) > (areas[other], -other)
+
+    def kept() -> list[int]:
+        return [i for i in everything if i not in dropped]
+
+    for copy in everything:
+        if any(
+            other != copy
+            and other not in dropped
+            and inside(copy, other)
+            and inside(other, copy)
+            and larger(other, copy)
+            for other in everything
+        ):
+            dropped.add(copy)
+
+    for whole in kept():
+        parts = [i for i in kept() if i != whole and inside(i, whole)]
+        if len(parts) < 2:
             continue
-        for whole in range(len(found)):
-            larger = (areas[whole], -whole) > (areas[part], -part)
-            if (
-                whole != part
-                and whole not in dropped
-                and larger
-                and inside(part, whole)
-            ):
-                dropped.add(part)
-                break
+        covered = masks.union((found[i].mask for i in parts), found[whole].mask.shape)
+        mostly = np.count_nonzero(covered & found[whole].mask) >= INSIDE * areas[whole]
+        surer = found[whole].confidence > max(found[i].confidence for i in parts)
+        if mostly and not surer:
+            dropped.add(whole)
+
+    for piece in kept():
+        if any(
+            whole != piece and larger(whole, piece) and inside(piece, whole)
+            for whole in kept()
+        ):
+            dropped.add(piece)
     return [each for i, each in enumerate(found) if i not in dropped]

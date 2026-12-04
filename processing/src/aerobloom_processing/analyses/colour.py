@@ -84,7 +84,9 @@ class LeafColour(Analysis):
     label = "Leaf colour"
     description = "The leaves' colours, as a share of the leaves, from each photo."
     display = "palette"
-    version = 2  # 2: bands of hue with their colours, not green, yellowing and brown
+    # 2: bands of hue with their colours, not green, yellowing and brown
+    # 3: a hue that rounds to 360° is in the first band, not left out
+    version = 3
 
     def __init__(self, exclude: tuple[str, ...] = ()):
         """`exclude`: what SAM 3 should cut out of the plant as not leaves, such as fruit."""
@@ -105,7 +107,8 @@ class LeafColour(Analysis):
             bgr.reshape(-1, 1, 3).astype(np.float32) / 255, cv2.COLOR_BGR2LAB
         ).reshape(-1, 3)
         hue = np.degrees(np.arctan2(lab[:, 2], lab[:, 1])) % 360
-        band = (hue // HUE_STEP).astype(int) * HUE_STEP
+        # % 360 again: a hue just under 0° wraps to 360.0 in float32
+        band = (hue // HUE_STEP).astype(int) * HUE_STEP % 360
 
         metrics: dict[str, float | None] = {}
         swatches = {}

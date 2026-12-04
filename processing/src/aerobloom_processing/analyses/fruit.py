@@ -21,7 +21,8 @@ class FruitCount(Analysis):
     display = "trend"
     # 2: fruit counts if it touches a plant, not if its centre is in the plant's box
     # 3: a fruit SAM 3 found twice, or a mask around several, counts once
-    version = 3
+    # 4: a fruit found three times, or with pieces of it, still counts once
+    version = 4
     counts_fruit = True
 
     def __init__(self, fruit: str, label: str):
